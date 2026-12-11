@@ -77,6 +77,19 @@ class WithReferenceTest(NamesTestCase):
         self.assertEqual(ids({"rarity": 3}), [30901, 30902])
         self.assertEqual(ids({"rarity": 1}), [])
 
+    def test_import_summary_names_the_objects(self) -> None:
+        # Essai de bout en bout : l'aperçu d'un premier import listait « 100101, 100102… » ; illisible pour vérifier
+        # qu'une nouvelle uma de bannière est bien arrivée.
+        other = self.add_account("autre")
+        with db.transaction(self.db_path) as conn:
+            summary = importer.preview(conn, other, parser.parse_files(named_export()))
+        self.assertEqual(summary["umas"]["names"]["900101"], "[Dawn Test] Alpha Runner")
+        self.assertEqual(summary["supports"]["names"]["30901"], "[Test Card] Beta Comet")
+        self.assertEqual(summary["veterans"]["names"]["7001"], "[Dawn Test] Alpha Runner")
+        with db.transaction(self.db_path) as conn:
+            again = importer.preview(conn, self.account_id, parser.parse_files(named_export()))
+        self.assertEqual(again["umas"]["names"], {})
+
     def test_veteran_factor_colour(self) -> None:
         vet = self.get("veteran", 7001)
         self.assertEqual([(f["factor_id"], f["color"]) for f in vet["factors"]], [(101, "blue"), (3301, "pink")])

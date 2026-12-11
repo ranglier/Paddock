@@ -124,7 +124,9 @@ Deux temps (`roster/importer.py`) : `preview(conn, account_id, parsed)` calcule 
 Résumé renvoyé : `families`, `changes` (nombre de lignes touchées), `warnings` (avertissements en français, liste
 souvent vide), et par famille `new`, `changed` (avec valeurs
 avant et après pour les étoiles, l'éveil, le niveau et les limit breaks), `removed` ; pour les vétérans `new`,
-`changed`, `left`, `restored`. `apply` ajoute `import_id`, `imported_at`, `origin`.
+`changed`, `left`, `restored`. Chaque famille porte aussi `names` : `{identifiant: nom du référentiel}` des objets
+cités (200 au plus ; un vétéran est nommé par sa carte), vide sans référentiel. `apply` ajoute `import_id`,
+`imported_at`, `origin`.
 
 ## Connecteur
 

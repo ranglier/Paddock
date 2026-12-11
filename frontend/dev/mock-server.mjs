@@ -427,10 +427,12 @@ let uploadToken = { exists: false, created_at: null, last_used_at: null };
 const SUMMARY = {
   families: ['umas', 'supports', 'veterans'], changes: 4,
   umas: { new: [900301], changed: [{ card_id: 900101, before: { rarity: 3, talent_level: 2 },
-    after: { rarity: 4, talent_level: 2 } }], removed: [], updated_quietly: 0, total: 3 },
+    after: { rarity: 4, talent_level: 2 } }], removed: [], updated_quietly: 0, total: 3,
+    names: { 900301: umaName(900301), 900101: umaName(900101) } },
   supports: { new: [], changed: [{ support_card_id: 70002, before: { limit_break_count: 1, level: 35 },
-    after: { limit_break_count: 2, level: 40 } }], removed: [], updated_quietly: 1, total: 3 },
-  veterans: { new: [105], changed: [], left: [], restored: [], total: 5 },
+    after: { limit_break_count: 2, level: 40 } }], removed: [], updated_quietly: 1, total: 3,
+    names: { 70002: supportName(70002) } },
+  veterans: { new: [105], changed: [], left: [], restored: [], total: 5, names: { 105: umaName(900101) } },
 };
 
 async function api(req, res, url) {

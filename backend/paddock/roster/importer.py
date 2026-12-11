@@ -112,7 +112,44 @@ def _plan(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport) -> _P
         changes += len(new) + len(left) + len(set(restored) | set(changed))
     summary["changes"] = changes
     summary["warnings"] = list(parsed.warnings)
+    _name_summary(conn, account_id, parsed, summary)
     return plan
+
+
+NAMED_MAX = 200
+
+
+def _name_summary(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport, summary: dict[str, Any]) -> None:
+    """Ajoute à chaque famille names {identifiant: nom du référentiel} pour les objets cités (nouveaux, modifiés,
+    retirés, sortis, revenus), NAMED_MAX au plus ; vide sans référentiel. Un vétéran est nommé par sa carte."""
+    def ref_name(table: str, ident: int) -> str | None:
+        try:
+            row = conn.execute(f"SELECT name FROM {table} WHERE id = ?", (ident,)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        return row[0] if row is not None else None
+
+    def cited(part: dict[str, Any], key: str) -> list[int]:
+        ids: list[int] = []
+        for name in ("new", "changed", "removed", "left", "restored"):
+            ids += [i[key] if isinstance(i, dict) else i for i in part.get(name, [])]
+        return ids[:NAMED_MAX]
+
+    if "umas" in summary:
+        part = summary["umas"]
+        part["names"] = {str(i): n for i in cited(part, "card_id") if (n := ref_name("ref_uma_cards", i))}
+    if "supports" in summary:
+        part = summary["supports"]
+        part["names"] = {str(i): n for i in cited(part, "support_card_id")
+                         if (n := ref_name("ref_support_cards", i))}
+    if "veterans" in summary:
+        part = summary["veterans"]
+        cards = {v.trained_chara_id: v.card_id for v in parsed.veterans or []}
+        cards.update({r[0]: r[1] for r in conn.execute(
+            "SELECT trained_chara_id, card_id FROM roster_veterans WHERE account_id = ?", (account_id,))
+            if r[0] not in cards})
+        part["names"] = {str(i): n for i in cited(part, "trained_chara_id")
+                         if i in cards and (n := ref_name("ref_uma_cards", cards[i]))}
 
 
 def preview(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport) -> dict[str, Any]:

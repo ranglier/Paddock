@@ -13,20 +13,46 @@ function size(bytes) {
   return `${(bytes / 1024 / 1024).toFixed(1)} Mio`;
 }
 
-function Change({ change, idKey }) {
+function Change({ change, idKey, names }) {
   const fields = Object.keys(change.after || {}).filter((k) => change.before?.[k] !== change.after[k]);
   return (
     <li className="small">
-      {change[`${idKey.replace(/_id$/, '')}_name`] || `${idKey === 'card_id' ? 'uma' : 'carte'} ${change[idKey]}`} :
+      {names?.[String(change[idKey])] || `${idKey === 'card_id' ? 'uma' : 'carte'} ${change[idKey]}`} :
       {' '}{fields.map((f) => `${FIELD_LABELS[f] || f} ${change.before?.[f]} > ${change.after[f]}`).join(', ')}
     </li>
   );
 }
 
-function ids(list) {
+// Objets cités, par leur nom du référentiel (names du résumé) quand il est connu.
+function ids(list, names) {
   if (!list?.length) return null;
-  const shown = list.slice(0, 12).join(', ');
+  const label = (i) => names?.[String(i)] || String(i);
+  const shown = list.slice(0, 12).map(label).join(', ');
   return list.length > 12 ? `${shown}… (+${list.length - 12})` : shown;
+}
+
+const REFERENCE_STATUS = { will_import: 'sera importé dans le référentiel du jeu', imported: 'importé' };
+
+function ReferenceResult({ reference }) {
+  if (!reference) return null;
+  if (reference.status === 'refused') {
+    return <p className="warning small">master.mdb ignoré : {reference.reason}</p>;
+  }
+  const unchanged = reference.import && reference.import.changed === false;
+  return (
+    <div className="small">
+      <p>master.mdb : {REFERENCE_STATUS[reference.status] || reference.status}
+        {reference.status === 'imported' && (unchanged ? ' (référentiel inchangé)' : ' (référentiel mis à jour)')}.
+      </p>
+      {reference.comparison?.changed && (
+        <p className="warning">Objets du jeu modifiés : {Object.entries(reference.comparison.objects_count || {})
+          .map(([k, n]) => `${k} ${n}`).join(', ')}. Alerte de veille créée
+          {reference.flagged_notes ? ` ; ${reference.flagged_notes} note(s) à revoir` : ''}.</p>
+      )}
+      {reference.warnings?.length > 0 && <ul className="plain warning">{reference.warnings.map((w) => (
+        <li key={w}>{w}</li>))}</ul>}
+    </div>
+  );
 }
 
 function Summary({ summary }) {
@@ -44,12 +70,12 @@ function Summary({ summary }) {
             </h3>
             <ul className="plain small">
               <li>Nouveaux : {part.new?.length || 0}
-                {part.new?.length ? <span className="muted"> ({ids(part.new)})</span> : null}</li>
+                {part.new?.length ? <span className="muted"> ({ids(part.new, part.names)})</span> : null}</li>
               {family === 'veterans' ? (
                 <>
                   <li>Modifiés : {part.changed?.length || 0}</li>
                   <li>Sortis du jeu : {part.left?.length || 0}{part.left?.length
-                    ? <span className="muted"> ({ids(part.left)})</span> : null}</li>
+                    ? <span className="muted"> ({ids(part.left, part.names)})</span> : null}</li>
                   <li>Revenus : {part.restored?.length || 0}</li>
                 </>
               ) : (
@@ -57,11 +83,12 @@ function Summary({ summary }) {
                   <li>Modifiés : {part.changed?.length || 0}</li>
                   {part.changed?.length > 0 && (
                     <li><ul className="plain indent">
-                      {part.changed.slice(0, 30).map((c) => <Change key={c[idKey]} change={c} idKey={idKey} />)}
+                      {part.changed.slice(0, 30).map((c) => <Change key={c[idKey]} change={c} idKey={idKey}
+                        names={part.names} />)}
                     </ul></li>
                   )}
                   <li>Retirés : {part.removed?.length || 0}{part.removed?.length
-                    ? <span className="muted"> ({ids(part.removed)})</span> : null}</li>
+                    ? <span className="muted"> ({ids(part.removed, part.names)})</span> : null}</li>
                   {part.updated_quietly > 0 && (
                     <li className="muted">Mises à jour mineures : {part.updated_quietly}</li>
                   )}
@@ -71,9 +98,9 @@ function Summary({ summary }) {
           </div>
         );
       })}
-      {summary.not_handled?.includes(MASTER) && (
-        <p className="small">master.mdb : transmis à l'import du référentiel du jeu.</p>
-      )}
+      <ReferenceResult reference={summary.reference} />
+      {summary.warnings?.length > 0 && <ul className="plain small warning">{summary.warnings.map((w) => (
+        <li key={w}>{w}</li>))}</ul>}
     </>
   );
 }
@@ -98,7 +125,8 @@ function Upload({ isAdmin }) {
       setStep({ name: 'choose', error });
     }
   };
-  const hasExport = files.some((f) => EXPORT_FILES.includes(f.name));
+  // master.mdb seul (administrateur) : mise à jour du référentiel sans fichier d'export.
+  const hasExport = files.some((f) => EXPORT_FILES.includes(f.name) || (isAdmin && f.name === MASTER));
 
   return (
     <section className="card">
@@ -140,7 +168,8 @@ function Upload({ isAdmin }) {
       )}
       {step.name === 'upload' && (
         <div className="notice">
-          <p className="success" role="status">Import enregistré le {formatDate(step.result.imported_at)}.</p>
+          <p className="success" role="status">Import enregistré le {formatDate(step.result.imported_at
+            || step.result.reference?.import?.imported_at)}.</p>
           <Summary summary={step.result} />
           <button type="button" onClick={() => { setFiles([]); setStep({ name: 'choose' }); }}>Nouvel import</button>
         </div>
