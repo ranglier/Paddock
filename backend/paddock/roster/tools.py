@@ -9,18 +9,19 @@ from typing import Any
 
 from paddock.core.toolkit import Kind, Tool, ToolContext, clamp_limit, register_kind, register_tool, \
     require_account
-from paddock.roster import queries
+from paddock.roster import names, queries
 
 
-def _list(fn):
+def _list(kind: str, fn):
     def handler(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
-        return fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit))
+        result = fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit))
+        return names.page(ctx.conn, kind, result)
     return handler
 
 
-def _get(fn):
+def _get(kind: str, fn):
     def handler(ctx: ToolContext, ident: Any) -> dict[str, Any]:
-        return fn(ctx.conn, require_account(ctx), ident)
+        return names.one(ctx.conn, kind, fn(ctx.conn, require_account(ctx), ident))
     return handler
 
 
@@ -36,14 +37,16 @@ def _search(fn):
     return handler
 
 
+NAME_HELP = "nom contient (carte, tenue ou personnage ; référentiel importé requis)"
 APTITUDE_HELP = "aptitude minimale, lettre G à S ou nombre 1 à 8 (7 = A, 8 = S) ; A par défaut"
 
 register_kind(Kind(
     name="owned_uma", scope="account",
-    description="Umas possédées par le compte : carte (card_id du jeu), étoiles (rarity), niveau d'éveil "
-                "(talent_level), date d'obtention. id = card_id.",
-    list=_list(queries.list_umas), get=_get(queries.get_uma), search=_search(queries.search_umas),
-    filters={"card_id": "identifiant de carte d'uma"},
+    description="Umas possédées par le compte : carte (card_id du jeu, avec nom, tenue et personnage), étoiles "
+                "(rarity), niveau d'éveil (talent_level), date d'obtention. id = card_id.",
+    list=_list("owned_uma", queries.list_umas), get=_get("owned_uma", queries.get_uma),
+    search=_search(queries.search_umas),
+    filters={"card_id": "identifiant de carte d'uma", "name": NAME_HELP},
     freshness=_freshness("umas"),
 ))
 
@@ -51,8 +54,9 @@ register_kind(Kind(
     name="owned_support", scope="account",
     description="Cartes support possédées : niveau, niveau maximal, limit breaks (0 à 4), expérience. "
                 "id = support_card_id.",
-    list=_list(queries.list_supports), get=_get(queries.get_support), search=_search(queries.search_supports),
-    filters={"support_card_id": "identifiant de carte support",
+    list=_list("owned_support", queries.list_supports),
+    get=_get("owned_support", queries.get_support), search=_search(queries.search_supports),
+    filters={"support_card_id": "identifiant de carte support", "name": NAME_HELP,
              "min_limit_break": "nombre minimal de limit breaks (0 à 4)"},
     freshness=_freshness("supports"),
 ))
@@ -62,10 +66,12 @@ register_kind(Kind(
     description="Vétérans (umas entraînées) du compte : stats, aptitudes, score, scénario, skills, facteurs, "
                 "lignée de six ancêtres avec leurs facteurs et victoires, deck de la run, annotation. "
                 "id = trained_chara_id. Un vétéran sorti du jeu reste visible avec status=left.",
-    list=_list(queries.list_veterans), get=_get(queries.get_veteran), search=_search(queries.search_veterans),
+    list=_list("veteran", queries.list_veterans), get=_get("veteran", queries.get_veteran),
+    search=_search(queries.search_veterans),
     filters={
         "status": "in_game (défaut), left (sorti du jeu) ou all",
         "card_id": "identifiant de carte d'uma",
+        "name": NAME_HELP,
         "min_score": "score d'évaluation minimal (rank_score)",
         "distance": "short, mile, middle ou long", "distance_min": APTITUDE_HELP,
         "style": "front, pace, late ou end", "style_min": APTITUDE_HELP,

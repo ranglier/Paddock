@@ -55,7 +55,7 @@ class KindsTest(RosterToolsTestCase):
         self.assertEqual(self.ids(result), [900101, 900201, 900301])
         self.assertIn("last_import_at", result["freshness"])
         item = self.call_get("owned_uma", 900301)
-        self.assertEqual((item["rarity"], item["skills"]), (5, [{"skill_id": 1, "level": 3}]))
+        self.assertEqual((item["rarity"], [(k["skill_id"], k["level"]) for k in item["skills"]]), (5, [(1, 3)]))
         self.assertIn("freshness", item)
         self.assertEqual(self.ids(self.call_list("owned_uma", {"card_id": "900201"})), [900201])
 
@@ -128,7 +128,7 @@ class VeteranFiltersTest(RosterToolsTestCase):
         self.assertEqual([a["position_id"] for a in vet["ancestors"]], [10, 20, 11, 12, 21, 22])
         parent2 = vet["ancestors"][1]
         self.assertEqual(parent2["lender_viewer_id"], LENDER_A)
-        self.assertEqual(parent2["factors"], [{"factor_id": 101, "level": 0}])
+        self.assertEqual([(f["factor_id"], f["level"]) for f in parent2["factors"]], [(101, 0)])
         self.assertEqual(parent2["saddles"], [1, 2])
         self.assertEqual(len(vet["deck"]), 6)
         self.assertEqual(vet["saddles"], [1, 3, 5])
