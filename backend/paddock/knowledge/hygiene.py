@@ -25,12 +25,13 @@ from collections.abc import Callable, Iterable
 from datetime import datetime
 from typing import Any
 
+from paddock.core.vocab import STATUSES
 from paddock.knowledge import model
 
 DOCUMENT_MAX_DAYS = 182
 META_MAX_DAYS = 61
 STATE_RANK = {"validated": 0, "to_validate": 1, "to_fix": 2, "stale": 3}
-STATUS_RANK = {"verified_in_game": 0, "document": 1, "guide": 2, "heuristic": 3}
+STATUS_RANK = {status: rank for rank, status in enumerate(STATUSES)}
 VERDICTS = {"still_true": "toujours vrai", "to_fix": "à corriger", "stale": "périmée"}
 
 CmEndLoader = Callable[[sqlite3.Connection, list[str]], dict[str, str]]

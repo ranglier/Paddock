@@ -22,12 +22,14 @@ class WatchToolsTest(DbTestCase):
     def call(self, name, args, account_id=None):
         tool = TOOLS[name]
         with db.transaction(self.db_path, write=tool.write) as conn:
-            return tool.handler(ToolContext(conn, account_id or self.account_id), args)
+            account = account_id or self.account_id
+            return tool.handler(ToolContext(conn, account, is_admin=account == self.admin_id), args)
 
     def test_registered(self):
         self.assertIs(TOOLS["watch_status"], watch_tools.WATCH_STATUS)
         self.assertFalse(TOOLS["watch_status"].write)
         self.assertTrue(TOOLS["watch_ack"].write)
+        self.assertTrue(TOOLS["watch_ack"].admin_only)
 
     def test_status_empty(self):
         result = self.call("watch_status", {})

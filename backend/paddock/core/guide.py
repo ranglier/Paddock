@@ -50,7 +50,9 @@ def guide_text() -> str:
     if not toolkit.TOOLS:
         lines.append("Aucun pour l'instant.")
     for tool in sorted(toolkit.TOOLS.values(), key=lambda t: t.name):
-        lines.append(f"- {tool.name}{' (écriture)' if tool.write else ''} : {tool.description}")
+        marks = [m for m, on in (("écriture", tool.write), ("administrateurs", tool.admin_only)) if on]
+        suffix = " (" + ", ".join(marks) + ")" if marks else ""
+        lines.append(f"- {tool.name}{suffix} : {tool.description}")
     lines += ["", "## Pagination", f"list : offset et limit (au plus {toolkit.MAX_LIMIT}, {toolkit.DEFAULT_LIMIT} par "
               "défaut) ; total donne le nombre d'objets. Préférer filtres et search à de longues listes."]
     return "\n".join(lines)

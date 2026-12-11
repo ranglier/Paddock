@@ -151,7 +151,7 @@ class ParentSearchToolTest(DbTestCase):
                 os.environ.pop("PADDOCK_UMAMOE_API_KEY", None)
                 os.environ.pop("PADDOCK_UMAMOE_API_KEY_FILE", None)
             with db.transaction(self.db_path, write=tool.write) as conn:
-                return tool.handler(ToolContext(conn, self.account_id), args)
+                return tool.handler(ToolContext(conn, self.account_id, db_path=self.db_path), args)
 
     def test_registered_read_only(self):
         self.assertFalse(TOOLS["parent_search"].write)

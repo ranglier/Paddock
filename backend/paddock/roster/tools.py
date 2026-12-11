@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, clamp_limit, register_kind, register_tool, require_account
+from paddock.core.toolkit import Kind, Tool, ToolContext, clamp_limit, register_kind, register_tool, \
+    require_account
 from paddock.roster import queries
 
 
@@ -20,6 +21,12 @@ def _list(fn):
 def _get(fn):
     def handler(ctx: ToolContext, ident: Any) -> dict[str, Any]:
         return fn(ctx.conn, require_account(ctx), ident)
+    return handler
+
+
+def _freshness(family: str):
+    def handler(ctx: ToolContext) -> dict[str, Any]:
+        return queries.freshness(ctx.conn, require_account(ctx), family)
     return handler
 
 
@@ -37,6 +44,7 @@ register_kind(Kind(
                 "(talent_level), date d'obtention. id = card_id.",
     list=_list(queries.list_umas), get=_get(queries.get_uma), search=_search(queries.search_umas),
     filters={"card_id": "identifiant de carte d'uma"},
+    freshness=_freshness("umas"),
 ))
 
 register_kind(Kind(
@@ -46,6 +54,7 @@ register_kind(Kind(
     list=_list(queries.list_supports), get=_get(queries.get_support), search=_search(queries.search_supports),
     filters={"support_card_id": "identifiant de carte support",
              "min_limit_break": "nombre minimal de limit breaks (0 à 4)"},
+    freshness=_freshness("supports"),
 ))
 
 register_kind(Kind(
@@ -65,6 +74,7 @@ register_kind(Kind(
         "skill_id": "possède ce skill",
         "factor_id": "porte ce facteur en propre (hors ancêtres)",
     },
+    freshness=_freshness("veterans"),
 ))
 
 
