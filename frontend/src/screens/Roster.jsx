@@ -145,9 +145,10 @@ function Factors({ factors }) {
   );
 }
 
-// Victoires (selles) : noms fournis par le serveur dans wins, sinon le nombre d'identifiants de saddles.
+// Victoires (selles) : noms fournis par le serveur dans win_saddles, sinon le nombre d'identifiants de saddles.
+// wins est le nombre de victoires en course du vétéran, distinct des selles.
 function Wins({ item, compact = false }) {
-  const named = Array.isArray(item.wins) ? item.wins : null;
+  const named = Array.isArray(item.win_saddles) ? item.win_saddles : null;
   const count = named ? named.length : item.saddles?.length || 0;
   if (!count) return null;
   if (compact || !named) return <p className="muted small">{count} victoire(s) enregistrée(s)</p>;

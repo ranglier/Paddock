@@ -96,8 +96,8 @@ const VETERANS = EMPTY ? [] : [
 ];
 function veteranDetail(v) {
   return {
-    ...v, chara_grade: 1, rarity: 3, talent_level: 3, fans: 182000, locked: true,
-    wins: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 },
+    ...v, chara_grade: 1, rarity: 3, talent_level: 3, fans: 182000, locked: true, wins: 7,
+    win_saddles: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 },
       { saddle_id: 5002, name: 'Grand prix inventé', win_saddle_type: 1 }],
     skills: [{ skill_id: 80005, name: skillName(80005), level: 3 },
       { skill_id: 80001, name: skillName(80001), level: 1 },
@@ -109,7 +109,7 @@ function veteranDetail(v) {
         21: 'parent 1 du parent 2', 22: 'parent 2 du parent 2' }[p],
       card_id: UMAS[i % 3].id, name: UMAS[i % 3].name, rank: 10, rarity: 3, talent_level: 2,
       factors: [factor(1 + i % 3, ['Speed', 'Stamina', 'Power'][i % 3], 1 + (i % 3)), factor(13, 'Medium', 1)],
-      saddles: [5001], wins: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 }],
+      saddles: [5001], win_saddles: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 }],
       lender_viewer_id: p === 20 ? 123456789 : null })),
     deck: [1, 2, 3, 4, 5, 6].map((slot) => ({ slot, support_card_id: SUPPORTS[slot % 3].id,
       name: SUPPORTS[slot % 3].name, limit_break_count: 4 - slot % 3, exp: 0 })),

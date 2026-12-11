@@ -124,10 +124,10 @@ def veteran(names: Names, item: dict[str, Any]) -> dict[str, Any]:
     if "factors" in item:
         out["factors"] = _factors(names, item["factors"])
     if "saddles" in item:
-        out["wins"] = [names.saddle(s) for s in item["saddles"]]
+        out["win_saddles"] = [names.saddle(s) for s in item["saddles"]]   # « wins » reste le nombre de victoires
     if "ancestors" in item:
         out["ancestors"] = [{**a, **names.uma_card(a["card_id"]), "factors": _factors(names, a["factors"]),
-                             "wins": [names.saddle(s) for s in a["saddles"]]} for a in item["ancestors"]]
+                             "win_saddles": [names.saddle(s) for s in a["saddles"]]} for a in item["ancestors"]]
     if "deck" in item:
         out["deck"] = [{**d, **names.support_card(d["support_card_id"])} for d in item["deck"]]
     return out

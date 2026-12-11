@@ -73,12 +73,15 @@ class WithReferenceTest(NamesTestCase):
         self.assertEqual([(f["factor_id"], f["name"], f["factor_type"], f["stars"]) for f in vet["factors"]],
                          [(101, "Speed", 1, 1), (3301, "Medium", 2, 1)])
         self.assertEqual(vet["saddles"], [1, 777])
-        self.assertEqual([(w["saddle_id"], w["name"]) for w in vet["wins"]], [(1, "Test Crown"), (777, None)])
+        self.assertEqual([(w["saddle_id"], w["name"]) for w in vet["win_saddles"]], [(1, "Test Crown"), (777, None)])
+        self.assertIsInstance(vet["wins"], int)
+        self.assertNotIsInstance(vet["wins"], bool)
         parent = vet["ancestors"][0]
         self.assertEqual((parent["position_id"], parent["name"], parent["chara_name"]),
                          (10, "[Iron Test] Beta Comet", "Beta Comet"))
         self.assertEqual(parent["factors"][0]["stars"], 3)
-        self.assertEqual(parent["wins"][0]["name"], "Test Crown")
+        self.assertEqual(parent["win_saddles"][0]["name"], "Test Crown")
+        self.assertNotIn("wins", parent)
         self.assertEqual(vet["deck"][0]["name"], "[Test Card] Beta Comet")
 
     def test_name_filter(self) -> None:
@@ -113,7 +116,8 @@ class WithoutReferenceTest(NamesTestCase):
         self.assertIsNone(result["items"][0]["name"])
         vet = self.get("veteran", 7001)
         self.assertIsNone(vet["skills"][0]["name"])
-        self.assertEqual(vet["wins"][0], {"saddle_id": 1, "name": None, "win_saddle_type": None})
+        self.assertEqual(vet["win_saddles"][0], {"saddle_id": 1, "name": None, "win_saddle_type": None})
+        self.assertIsInstance(vet["wins"], int)
         self.assertFalse(vet["reference"]["available"])
         self.assertEqual(self.list("owned_uma", {"name": "alpha"})["total"], 0)
         self.assertEqual([r["id"] for r in self.search("owned_uma", "900101")], [900101])
