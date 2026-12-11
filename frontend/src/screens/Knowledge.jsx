@@ -52,7 +52,10 @@ function NoteCard({ note, onReviewed, full }) {
       </ul>
       <p className="small">Source : {note.source?.url ? (
         <a href={note.source.url} target="_blank" rel="noreferrer noopener">{note.source.label}</a>
-      ) : (note.source?.label || 'non indiquée')}{note.source?.date ? `, ${formatDay(note.source.date)}` : ''}</p>
+      ) : (note.source?.label || 'non indiquée')}{note.source?.date ? `, ${formatDay(note.source.date)}` : ''}
+        {(note.source_section_id ?? note.source_note_id) != null && (
+          <> · <a href={`#/notes/section/${note.source_section_id ?? note.source_note_id}`}>lire la section</a></>
+        )}</p>
       <p className="muted small">{age(note)}{note.updated_at ? ` · modifiée le ${formatDay(note.updated_at)}` : ''}
         {note.author ? ` · auteur ${note.author === 'claude' ? 'Claude' : note.author === 'player' ? 'joueur'
           : note.author}` : ''}</p>
@@ -63,7 +66,8 @@ function NoteCard({ note, onReviewed, full }) {
         <ul className="chips" aria-label="Objets rattachés">
           {note.links.map((l) => {
             const href = linkHref(l);
-            const text = `${LINK_LABELS[l.type] || l.type} ${l.key}`;
+            const prefix = ['cm', 'track'].includes(l.type) || !l.name ? `${LINK_LABELS[l.type] || l.type} ` : '';
+            const text = `${prefix}${l.name || l.key}`;
             return <li key={`${l.type}-${l.key}`} className="chip">{href ? <a href={href}>{text}</a> : text}</li>;
           })}
         </ul>

@@ -184,6 +184,9 @@ tbody th { color: var(--text); text-align: left; }
 .chip.accent { color: var(--accent); border-color: var(--accent); }
 .chip.amber { color: var(--amber); border-color: var(--amber); }
 .chip.coral { color: var(--coral); border-color: var(--coral); }
+/* Étincelles : bleues (stats) et roses (aptitudes), couleur et fond pour ne pas dépendre de la seule teinte. */
+.chip.blue { color: #8EC5FF; border-color: #8EC5FF; background: rgba(142, 197, 255, 0.10); }
+.chip.pink { color: #FFA3CF; border-color: #FFA3CF; background: rgba(255, 163, 207, 0.10); }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 10px; }
 .kv dt { color: var(--muted); font-size: 14px; }
 .kv dd { margin: 0; }

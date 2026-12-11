@@ -132,12 +132,19 @@ function VeteranList() {
   );
 }
 
+// Étincelles bleues (stats) et roses (aptitudes) d'abord, en couleur ; les autres ensuite, dans l'ordre reçu.
+const COLOR_ORDER = { blue: 0, pink: 1 };
+const COLOR_TEXT = { blue: 'bleue', pink: 'rose' };
+
 function Factors({ factors }) {
   if (!factors?.length) return <p className="muted small">Aucun facteur.</p>;
+  const sorted = factors.map((f, i) => [f, i])
+    .sort(([a, i], [b, j]) => (COLOR_ORDER[a.color] ?? 2) - (COLOR_ORDER[b.color] ?? 2) || i - j);
   return (
     <ul className="chips">
-      {factors.map((f, i) => (
-        <li key={`${f.factor_id}-${i}`} className="chip">
+      {sorted.map(([f, i]) => (
+        <li key={`${f.factor_id}-${i}`} className={`chip ${f.color || ''}`}
+          title={COLOR_TEXT[f.color] ? `étincelle ${COLOR_TEXT[f.color]}` : undefined}>
           {nameOf(f, 'factor_id', 'facteur')} <Stars count={f.stars ?? f.factor_stars ?? null} />
         </li>
       ))}
@@ -364,14 +371,22 @@ function OwnedSupports() {
   const [offset, setOffset] = useState(0);
   const [minLb, setMinLb] = useState('');
   const [name, setName] = useState('');
-  const load = useLoad(() => bridge.list('owned_support', { name, min_limit_break: minLb }, offset, PAGE),
-    [offset, minLb, name]);
+  const [rarity, setRarity] = useState('');
+  const [type, setType] = useState('');
+  const load = useLoad(() => bridge.list('owned_support', { name, min_limit_break: minLb, rarity, type }, offset,
+    PAGE), [offset, minLb, name, rarity, type]);
+  const reset = (set) => (v) => { set(v); setOffset(0); };
   return (
     <>
       <div className="filters">
-        <NameFilter id="sf-name" value={name} onChange={(v) => { setName(v); setOffset(0); }} />
-        <Select id="sf-lb" label="Limit breaks" value={minLb} onChange={(v) => { setMinLb(v); setOffset(0); }}
+        <NameFilter id="sf-name" value={name} onChange={reset(setName)} />
+        <Select id="sf-lb" label="Limit breaks" value={minLb} onChange={reset(setMinLb)}
           options={[['', 'Tous'], ...[1, 2, 3, 4].map((n) => [String(n), `${n} ou plus`])]} />
+        <Select id="sf-rarity" label="Rareté" value={rarity} onChange={reset(setRarity)}
+          options={[['', 'Toutes'], ['3', 'SSR'], ['2', 'SR'], ['1', 'R']]} />
+        <Select id="sf-type" label="Type" value={type} onChange={reset(setType)}
+          options={[['', 'Tous'], ['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'], ['guts', 'Guts'],
+            ['wit', 'Wit']]} />
       </div>
       <Loaded load={load}>{(data) => (
         <>

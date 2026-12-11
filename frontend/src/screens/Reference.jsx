@@ -115,6 +115,27 @@ function RefLinks({ title, items, kind, extra }) {
   );
 }
 
+// Cartes qui donnent le skill en indice, avec celles du roster du compte marquées (niveau de limit break).
+function HintFrom({ skill }) {
+  const owned = useLoad(() => (skill.hint_from?.length
+    ? bridge.list('owned_support', { hint_skill_id: skill.id }, 0, 100) : Promise.resolve({ items: [] })), [skill.id]);
+  const mine = new Map((owned.data?.items || []).map((c) => [String(c.support_card_id), c]));
+  return (
+    <RefLinks title="Indice donné par" items={skill.hint_from} kind="support_card"
+      extra={(c) => (mine.has(String(c.id)) ? <strong className="small"> · possédée, LB {
+        mine.get(String(c.id)).limit_break_count}</strong> : null)} />
+  );
+}
+
+// Carte du roster du compte : niveau et limit breaks, ou « non possédée ».
+function OwnedLine({ id }) {
+  const owned = useLoad(() => bridge.list('owned_support', { support_card_id: id }, 0, 1), [id]);
+  if (!owned.data) return null;
+  const c = owned.data.items?.[0];
+  return (<><dt>Roster</dt><dd>{c ? `possédée · niveau ${c.level}/${c.max_level} · LB ${c.limit_break_count}`
+    : 'non possédée'}</dd></>);
+}
+
 function ConditionBlock({ block }) {
   const duration = block.duration_kind === 'timed' ? `${block.duration_base_s} s de base`
     : DURATION[block.duration_kind] || '-';
@@ -194,7 +215,7 @@ function SkillSheet({ id }) {
             <RefLinks title="Unique de" items={s.unique_of} kind="uma" />
             <RefLinks title="Skill propre de" items={s.own_skill_of} kind="uma"
               extra={(u) => (u.need_rank ? ` (rang ${u.need_rank})` : '')} />
-            <RefLinks title="Indice donné par" items={s.hint_from} kind="support_card" />
+            <HintFrom skill={s} />
             {!s.unique_of?.length && !s.own_skill_of?.length && !s.hint_from?.length && (
               <p className="muted small">Aucune uma ni carte enregistrée.</p>
             )}
@@ -279,6 +300,7 @@ function SupportSheet({ id }) {
               <dt>Rareté</dt><dd>{SUPPORT_RARITY[c.rarity] || c.rarity}</dd>
               <dt>Type</dt><dd>{c.type_label || `type ${c.support_card_type}`}</dd>
               <dt>Identifiant</dt><dd>{c.id}</dd>
+              <OwnedLine id={c.id} />
             </dl>
           </section>
           <section className="card">

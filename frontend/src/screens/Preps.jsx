@@ -130,6 +130,11 @@ function TargetCard({ prep }) {
         <p className="warning small">CM {cm.id} absent du référentiel (référentiel vide ou CM inconnu).</p>
       ) : (
         <p><strong>{cm.name}</strong><br />
+          {cm.track_name && (
+            <>{[cm.track_name, cm.distance && `${cm.distance} m`, APTITUDE_LABELS[cm.surface] || cm.surface,
+              cm.turn_label && `sens ${DIRECTION[cm.turn_label] || cm.turn_label}`].filter(Boolean).join(' · ')}
+            <br /></>
+          )}
           <span className="muted small">{datesLine(cm)}{cm.date_source ? ` · source ${cm.date_source}` : ''}</span></p>
       ))}
       <dl className="kv">
@@ -195,7 +200,7 @@ function PrepTree({ id }) {
                           <strong>{r.label || `Run ${r.id}`}</strong>
                           <span className="muted small">
                             {r.kind === 'parent' ? `parent : ${cardName(r.uma, r.card_id, 'uma')}` : 'build'}
-                            {' · '}{r.veterans?.length || 0} vétéran(s) rattaché(s)
+                            {' · '}{r.veterans_total ?? r.veterans?.length ?? 0} vétéran(s) rattaché(s)
                           </span>
                         </a>
                       </li>
@@ -400,7 +405,9 @@ function Attachment({ a, onChanged }) {
 }
 
 function AttachForm({ run, onChanged }) {
-  const veterans = useLoad(() => bridge.list('veteran', { status: 'in_game' }, 0, 100), []);
+  const [sameUma, setSameUma] = useState(true);
+  const veterans = useLoad(() => bridge.listAll('veteran', sameUma ? { status: 'in_game', card_id: run.card_id }
+    : { status: 'in_game' }), [sameUma, run.card_id]);
   const [veteranId, setVeteranId] = useState('');
   const [label, setLabel] = useState('candidate');
   const [error, setError] = useState(null);
@@ -417,15 +424,21 @@ function AttachForm({ run, onChanged }) {
       setError(err);
     }
   };
-  const items = (veterans.data?.items || []).filter((v) => !already.has(String(v.id)));
+  // Plus récents d'abord : on rattache en général la run qu'on vient de finir.
+  const items = (veterans.data?.items || []).filter((v) => !already.has(String(v.id)))
+    .sort((x, y) => String(y.created_at || '').localeCompare(String(x.created_at || '')));
   return (
     <form onSubmit={submit}>
       <h3>Rattacher un vétéran</h3>
+      <label className="switch">
+        <input type="checkbox" checked={sameUma} onChange={(e) => { setSameUma(e.target.checked); setVeteranId(''); }} />
+        {' '}Seulement {cardName(run.uma, run.card_id, 'uma')}
+      </label>
       {veterans.error && <ErrorBox error={veterans.error} onRetry={veterans.reload} />}
       {veterans.loading && !veterans.data && <Loading />}
-      {veterans.data && (items.length === 0 ? <p className="muted small">Aucun autre vétéran en jeu.</p> : (
+      {veterans.data && (items.length === 0 ? <p className="muted small">Aucun autre vétéran en jeu{sameUma ? ' pour cette uma' : ''}.</p> : (
         <>
-          <label htmlFor={`attach-${run.id}`}>Vétéran (les plus récents imports en fin de liste)</label>
+          <label htmlFor={`attach-${run.id}`}>Vétéran ({items.length}, les plus récents en tête)</label>
           <select id={`attach-${run.id}`} value={veteranId} onChange={(e) => setVeteranId(e.target.value)}>
             <option value="">Choisir…</option>
             {items.map((v) => (
@@ -473,14 +486,18 @@ function Parents({ run }) {
 }
 
 function RunSheet({ prepId, runId }) {
-  const load = useLoad(() => bridge.get(PREP_KIND, prepId), [prepId]);
+  // La préparation ne montre que les premiers rattachements de chaque run : la run entière se lit par run:<id>.
+  const load = useLoad(() => Promise.all([bridge.get(PREP_KIND, prepId), bridge.get(PREP_KIND, `run:${runId}`)])
+    .then(([prep, node]) => ({ prep, run: node.item })), [prepId, runId]);
   return (
     <>
       <Back href={`#/preps/${prepId}`}>Préparation</Back>
-      <Loaded load={load}>{(prep) => {
+      <Loaded load={load}>{({ prep, run }) => {
         const found = findRun(prep, runId);
-        if (!found) return <ErrorBox error={{ message: 'Run introuvable dans cette préparation.' }} />;
-        const { candidate, run } = found;
+        if (!found || String(run.preparation_id) !== String(prep.id)) {
+          return <ErrorBox error={{ message: 'Run introuvable dans cette préparation.' }} />;
+        }
+        const { candidate } = found;
         return (
           <>
             <h1>{run.label || `Run ${run.id}`}</h1>

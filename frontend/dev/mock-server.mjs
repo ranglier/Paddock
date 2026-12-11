@@ -75,7 +75,10 @@ const OWNED_SUPPORTS = EMPTY ? [] : SUPPORTS.map((c, i) => ({ id: c.id, support_
   name: c.name, title: c.title, limit_break_count: [4, 2, 0][i], level: [50, 40, 25][i], max_level: [50, 45, 35][i],
   exp: 1000 * i, stock: 0, favorite: i === 0, obtained_at: '2026-06-01T09:00:00', source: 'umadump',
   updated_at: ago(1) }));
-const factor = (id, name, stars) => ({ factor_id: id, name, stars, level: 0 });
+// color : comme le serveur (roster/names.py), blue pour factor_type 1, pink pour 2, null sinon.
+const FACTOR_TYPES = { Speed: 1, Stamina: 1, Power: 1, Gazon: 2, Medium: 2 };
+const factor = (id, name, stars) => ({ factor_id: id, name, stars, level: 0, factor_type: FACTOR_TYPES[name] || 4,
+  color: { 1: 'blue', 2: 'pink' }[FACTOR_TYPES[name]] || null });
 function veteran(id, cardId, score, apt, extra = {}) {
   return {
     id, card_id: cardId, name: umaName(cardId), title: null, created_at: ago(10 + id % 7), scenario_id: 1,
@@ -122,20 +125,21 @@ const NOTES = [
   { id: 11, level: 'fact', level_label: 'fait', title: 'Durée des skills', text: 'La durée d\'un skill dépend de la '
     + 'longueur de la course (note inventée pour la démonstration).', status: 'document', status_label: 'document',
   state: 'to_validate', state_label: 'à valider', author: 'claude', scope: 'account', scope_label: 'compte',
-  source: { label: 'Document de référence (démo)', url: null, date: '2025-11-14' }, links: [{ type: 'skill',
-    key: '80001' }], age_days: 0, created_at: ago(0), updated_at: ago(0), reviewed_at: null, due: true,
+  source: { label: 'Document de référence (démo)', url: null, date: '2025-11-14' }, source_note_id: 501,
+  source_section_id: 501, links: [{ type: 'skill', key: '80001', name: 'Souffle long' }], age_days: 0, created_at: ago(0), updated_at: ago(0), reviewed_at: null, due: true,
   due_reasons: ['proposée par Claude'] },
   { id: 12, level: 'rule', level_label: 'règle', title: null, text: 'Toujours vérifier l\'aptitude Medium avant de '
     + 'garder une run (règle inventée).', status: 'heuristic', status_label: 'heuristique', state: 'validated',
   state_label: 'validée', author: 'player', scope: 'account', scope_label: 'compte',
-  source: { label: 'Joueur', url: null, date: null },
+  source: { label: 'Joueur', url: null, date: null }, source_note_id: null, source_section_id: null,
   links: [], age_days: 200, created_at: ago(200), updated_at: ago(200), reviewed_at: ago(200), due: true,
   due_reasons: ['six mois sans revue'] },
   { id: 13, level: 'fact', level_label: 'fait', title: 'Effet de piste', text: 'Fait inventé, vérifié en jeu pour '
     + 'la démonstration.', status: 'verified_in_game', status_label: 'vérifié en jeu', state: 'to_fix',
   state_label: 'à corriger', author: 'player', scope: 'account', scope_label: 'compte',
   source: { label: 'Essai en jeu', url: null,
-    date: '2026-11-30' }, links: [{ type: 'cm', key: '3' }], age_days: 11, created_at: ago(11), updated_at: ago(11),
+    date: '2026-11-30' }, source_note_id: null, source_section_id: null,
+  links: [{ type: 'cm', key: '3', name: 'Coupe de démonstration' }], age_days: 11, created_at: ago(11), updated_at: ago(11),
   reviewed_at: ago(11), due: true, due_reasons: ['marquée à corriger'] },
 ];
 const SECTIONS = [
@@ -186,14 +190,24 @@ const RUN = {
   parents: { owned: { veteran_id: 101, veteran: vetSummary(101) },
     borrowed: { lender_id: '000000000001', description: '3 étoiles Stamina, 2 étoiles Medium (inventé)' } },
   reasons: 'Raisons rédigées par Claude (texte inventé pour la démonstration).',
-  position: 1, revision: 4, created_at: ago(5), updated_at: ago(1),
+  position: 1, revision: 4, created_at: ago(5), updated_at: ago(1), detail: true,
   veterans: [attach(77, 102, 'candidate', 'Medium S'), attach(77, 103, 'reserve')],
 };
+// Comme le serveur : get d'une préparation montre les 5 premiers rattachements par run (veterans_total,
+// veterans_more) ; get run:<id> rend la run entière.
+const PREVIEW = 5;
+const runOut = (run, preview) => ({ ...run, veterans: preview ? run.veterans.slice(0, PREVIEW) : run.veterans,
+  veterans_total: run.veterans.length, veterans_more: preview && run.veterans.length > PREVIEW
+    ? `${PREVIEW} sur ${run.veterans.length} : liste entière par get (kind preparation, id run:${run.id})` : null });
+const prepOut = (p) => ({ ...p, trimmed: null, limits: { candidates: 8, runs_per_candidate: 6, veterans_per_run: 60,
+  veterans_shown_per_run: PREVIEW },
+candidates: p.candidates.map((c) => ({ ...c, runs: c.runs.map((r) => runOut(r, true)) })) });
 const PREPS = EMPTY ? [] : [{
   id: 1, title: 'CM inventé, Pace', state: 'in_progress', state_label: 'en cours',
   notes: 'Notes libres de la préparation.', revision: 3, created_at: ago(6), updated_at: ago(1),
   target: { cm_id: 3, cm: { id: 3, name: 'Coupe de démonstration', start_at: ago(-10), end_at: ago(-17),
-    date_status: 'confirmed', date_source: 'master.mdb', found: true },
+    date_status: 'confirmed', date_source: 'master.mdb', found: true, track_name: 'Hippodrome inventé',
+    distance: 2200, surface: 'turf', turn_label: 'right' },
   description: { racecourse: 'Hippodrome inventé', surface: 'turf', distance: 2200, distance_category: 'medium',
     direction: 'right', season: 'winter', weather: 'sunny', ground_condition: 'firm', start_at: null, end_at: null,
     date_status: null } },
@@ -236,10 +250,19 @@ function listKind(kind, url) {
     case 'uma': return page(EMPTY ? [] : UMAS.filter((s) => like(s.name)), url, { freshness: refFresh });
     case 'support_card': return page(EMPTY ? [] : SUPPORTS.filter((s) => like(s.name)), url, { freshness: refFresh });
     case 'owned_uma': return page(OWNED_UMAS.filter((u) => like(u.name)), url, { freshness: rosterFresh('umas') });
-    case 'owned_support': return page(OWNED_SUPPORTS.filter((c) => !f.min_limit_break
-      || c.limit_break_count >= Number(f.min_limit_break)), url, { freshness: rosterFresh('supports') });
+    case 'owned_support': return page(OWNED_SUPPORTS.filter((c) => {
+      const ref = SUPPORTS.find((x) => x.id === c.support_card_id) || {};
+      return (!f.min_limit_break || c.limit_break_count >= Number(f.min_limit_break))
+        && (!f.support_card_id || c.support_card_id === Number(f.support_card_id))
+        // Indices factices : chaque carte donne les quatre premiers skills (voir getKind support_card).
+        && (!f.hint_skill_id || SKILLS.slice(0, 4).some((s) => s.id === Number(f.hint_skill_id)))
+        && (!f.rarity || ref.rarity === Number(f.rarity))
+        && (!f.type || String(ref.type_label).toLowerCase() === String(f.type).toLowerCase());
+    }), url, { freshness: rosterFresh('supports') });
     case 'veteran': {
       const status = f.status || 'in_game';
+      if (f.card_id) return page(VETERANS.filter((v) => v.card_id === Number(f.card_id)
+        && (status === 'all' || v.status === status)), url, { freshness: rosterFresh('veterans') });
       const order = 'GFEDCBAS';
       const items = VETERANS.filter((v) => (status === 'all' || v.status === status) && like(v.name)
         && (!f.tag || v.annotation.tags.includes(f.tag))
@@ -282,7 +305,15 @@ function getKind(kind, id) {
     case 'veteran': { const v = VETERANS.find((x) => x.id === n); return v && veteranDetail(v); }
     case 'note': return NOTES.find((x) => x.id === n);
     case 'doc_section': { const s = SECTIONS.find((x) => x.id === n); return s && { ...s, text: s.excerpt.repeat(4) }; }
-    case PREP_KIND: return PREPS.find((x) => x.id === n);
+    case PREP_KIND: {
+      const node = String(id).match(/^(run|candidate):(\d+)$/);
+      if (node && node[1] === 'run') {
+        return Number(node[2]) === RUN.id ? { node: 'run', item: runOut(RUN, false), freshness: PREPS[0].freshness }
+          : null;
+      }
+      const p = PREPS.find((x) => x.id === n);
+      return p && prepOut(p);
+    }
     default: return undefined;
   }
 }
@@ -377,7 +408,7 @@ function prepTool(name, args) {
       const satisfied = rule.some((r) => r.result === 'not_met') ? false : rule.every((r) => r.result === 'met')
         ? true : null;
       return { veteran_id: a.veteran_id, label: a.label, label_text: a.label_text, note: a.note,
-        attached_at: a.created_at, found: true, veteran: v, stats, rule, rule_satisfied: satisfied,
+        revision: a.revision, attached_at: a.created_at, found: true, veteran: v, stats, rule, rule_satisfied: satisfied,
         skills: { present: [sk(80002)], absent: a.veteran_id === 102 ? [sk(80003)] : [sk(80003), sk(80004)] } };
     });
     return { run: { id: RUN.id, kind: RUN.kind, label: RUN.label, card_id: RUN.card_id, uma: RUN.uma,
@@ -428,10 +459,15 @@ async function api(req, res, url) {
   if (p === '/api/roster/preview' || p === '/api/roster/upload') {
     const body = (await readBody(req)).toString('latin1');
     if (body.includes('filename="casse.json"')) {
-      return sendJson(res, 400, { error: 'casse.json : nom de fichier refusé' });
+      return sendJson(res, 400, { detail: 'casse.json : nom de fichier refusé' });
     }
-    const master = body.includes('filename="master.mdb"') ? ['master.mdb'] : [];
-    const out = { ...SUMMARY, not_handled: master };
+    // Comme le serveur (docs/fr/roster.md) : master.mdb traité par la chaîne du référentiel, bloc reference.
+    const master = body.includes('filename="master.mdb"');
+    const reference = !master ? null : p.endsWith('preview') ? { status: 'will_import' }
+      : { status: 'imported', import: { import_id: 4, imported_at: new Date().toISOString(), sha256: 'f'.repeat(64),
+        duration_ms: 300, changed: false }, warnings: [], comparison: { changed: false, objects: {},
+        objects_count: {}, objects_truncated: false }, alert_id: null, flagged_notes: 0, notified: 0 };
+    const out = { ...SUMMARY, warnings: [], not_handled: [], reference };
     if (p.endsWith('upload')) Object.assign(out, { import_id: 5, imported_at: new Date().toISOString(),
       origin: 'manual' });
     return sendJson(res, 200, out);
@@ -450,7 +486,8 @@ async function api(req, res, url) {
     if (kinds.includes('note')) for (const n of NOTES) if (n.text.toLowerCase().includes(q)) {
       items.push({ kind: 'note', id: n.id, label: n.title || n.text.slice(0, 80), snippet: n.text });
     }
-    return sendJson(res, 200, { items });
+    const found = Object.fromEntries(kinds.map((k) => [k, items.filter((i) => i.kind === k).length]));
+    return sendJson(res, 200, { items, searched: kinds, found, truncated: false });
   }
   let m = p.match(/^\/api\/k\/([a-z_]+)\/(.+)$/);
   if (m) {
