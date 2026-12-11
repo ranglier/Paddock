@@ -247,3 +247,7 @@ thead th.sticky { background: var(--bg); }
 .rows.links a::after {
   content: '>'; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); color: var(--muted);
 }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+button.primary.auto { width: auto; }
+.section-title { margin-top: 18px; }
+.note h2 { font-size: 17px; }
