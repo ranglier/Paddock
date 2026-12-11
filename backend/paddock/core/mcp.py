@@ -222,27 +222,31 @@ def check_admin(user: dict[str, Any], tool: Generic | toolkit.Tool) -> None:
 
 
 def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[str, Any],
-         base_url: str | None = None) -> Any:
+         base_url: str | None = None) -> dict[str, Any]:
+    """Appelle l'outil et sérialise son résultat avant la fin de la transaction : un résultat trop volumineux lève
+    ToolError, ce qui annule l'écriture d'un outil write=True au lieu de la valider puis d'annoncer un échec (revue
+    de sécurité, A7)."""
     check_admin(user, tool)
     with db.transaction(path, write=tool.write) as conn:
         if not connector.is_enabled(conn):
             raise ToolError(SUSPENDED)
         ctx = context(conn, user, path, base_url)
-        if isinstance(tool, Generic):
-            return tool.handler(ctx, args, user)
-        return tool.handler(ctx, args)
+        result = tool.handler(ctx, args, user) if isinstance(tool, Generic) else tool.handler(ctx, args)
+        out = _text_result(result)
+        size = len(out["content"][0]["text"])
+        if size > RESULT_MAX:
+            written = " ; rien n'a été écrit" if tool.write else ""
+            raise ToolError(f"Résultat trop volumineux ({size} caractères){written} : préciser la demande "
+                            "(filtres, pagination).")
+        return out
 
 
 async def _call_tool(request: Request, user: dict[str, Any], name: str, args: dict[str, Any]) -> dict[str, Any]:
     tool = GENERICS.get(name) or toolkit.TOOLS.get(name)
     path = settings(request).db_path
     try:
-        result = await db.run_db(_run, path, user, tool, args, connector.public_base(request), write=tool.write)
-        out, ok, detail = _text_result(result), True, ""
-        size = len(out["content"][0]["text"])
-        if size > RESULT_MAX:
-            detail = f"Résultat trop volumineux ({size} caractères)"
-            out, ok = _text_result(f"{detail} : préciser la demande (filtres, pagination).", True), False
+        out = await db.run_db(_run, path, user, tool, args, connector.public_base(request), write=tool.write)
+        ok, detail = True, ""
     except ToolError as exc:
         out, ok, detail = _text_result(str(exc), True), False, str(exc)
     except sqlite3.OperationalError as exc:

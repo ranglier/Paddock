@@ -183,3 +183,25 @@ class RefreshReplayTest(ServerTestCase):
         tokens = oauth_tokens(self.server, alice, "alice", "alice-mot-de-passe")
         self.assertEqual(self.refresh(tokens, "inconnu")[0], 400)
         self.assertFalse(call_tool(self.server, tokens["access_token"], "ping")[0])
+
+
+class WriteResultSizeTest(ServerTestCase):
+    """A7 : un outil d'écriture dont le résultat dépasse la taille maximale n'écrit rien."""
+
+    def test_oversized_write_is_rolled_back(self) -> None:
+        from paddock.core import mcp as core_mcp, toolkit
+
+        def handler(ctx, args):
+            ctx.conn.execute("UPDATE users SET display_name = 'modifie' WHERE id = ?", (ctx.account_id,))
+            return {"blob": "x" * (core_mcp.RESULT_MAX + 10)}
+        toolkit.TOOLS["essai_ecriture_volumineuse"] = toolkit.Tool(
+            "essai_ecriture_volumineuse", "essai", {"type": "object", "properties": {}}, handler, write=True)
+        self.addCleanup(toolkit.TOOLS.pop, "essai_ecriture_volumineuse", None)
+        alice = self.login_user("alice")
+        self.server.admin.call("PUT", "/api/admin/connector", {"enabled": True})
+        token = oauth_tokens(self.server, alice, "alice", "alice-mot-de-passe")["access_token"]
+        is_error, message = call_tool(self.server, token, "essai_ecriture_volumineuse")
+        self.assertTrue(is_error)
+        self.assertIn("trop volumineux", message)
+        self.assertIn("rien n'a été écrit", message)
+        self.assertEqual(self.query("SELECT display_name FROM users WHERE username = 'alice'"), [("alice",)])

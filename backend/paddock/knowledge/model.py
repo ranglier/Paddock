@@ -28,6 +28,11 @@ OBJECT_TYPES = {
 }
 MAX_BODY = 20000
 MAX_LINKS = 50
+# Bornes des champs courts, mêmes à la création et en mise à jour (revue de sécurité, A7).
+MAX_TITLE = 300
+MAX_URL = 2000
+MAX_DATE = 40
+SHORT_FIELDS = {"title": MAX_TITLE, "source_label": MAX_TITLE, "source_url": MAX_URL, "source_date": MAX_DATE}
 
 NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
@@ -93,7 +98,18 @@ def _check(value: str, allowed: dict[str, str], what: str) -> None:
         raise ValueError(f"{what} inconnu : {value!r} (attendu : {', '.join(allowed)})")
 
 
+def _short(name: str, value: Any) -> str | None:
+    """Champ court : texte sans blancs autour, tronqué à sa borne ; None reste None (URL, date facultatives)."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f"{name} : texte attendu")
+    return value.strip()[:SHORT_FIELDS[name]]
+
+
 def _check_body(body: str) -> str:
+    if body is not None and not isinstance(body, str):
+        raise ValueError("Texte attendu")
     body = (body or "").strip()
     if not body:
         raise ValueError("Texte de la note vide")
@@ -113,8 +129,9 @@ def create_note(conn: sqlite3.Connection, *, level: str, account_id: int | None,
     _check(author, AUTHORS, "Auteur")
     pairs = normalize_links(links)
     data: dict[str, Any] = {
-        "level": level, "account_id": account_id, "title": (title or "").strip()[:300], "body": _check_body(body),
-        "source_label": (source_label or "").strip()[:300], "source_url": source_url, "source_date": source_date,
+        "level": level, "account_id": account_id, "title": _short("title", title or ""), "body": _check_body(body),
+        "source_label": _short("source_label", source_label or ""), "source_url": _short("source_url", source_url),
+        "source_date": _short("source_date", source_date),
         "status": status, "state": state, "author": author, "source_note_id": source_note_id,
     }
     data.update(extra or {})
@@ -146,6 +163,9 @@ def update_note(conn: sqlite3.Connection, note_id: int, fields: dict[str, Any]) 
         _check(data["state"], STATES, "État")
     if "body" in data:
         data["body"] = _check_body(data["body"])
+    for name in SHORT_FIELDS.keys() & data.keys():
+        data[name] = _short(name, data[name] if data[name] is not None or name in ("source_url", "source_date")
+                            else "")
     db.update(conn, "knowledge_notes", note_id, data)
     if "links" in fields:
         set_links(conn, note_id, fields["links"])

@@ -79,3 +79,31 @@ class KnowledgeModelTest(DbTestCase):
     def test_fts_query_quotes_words(self) -> None:
         self.assertEqual(model.fts_query("Oguri Cap (Christmas)"), '"Oguri"* "Cap"* "Christmas"*')
         self.assertIsNone(model.fts_query("  ( ) "))
+
+
+class NoteBoundsTest(DbTestCase):
+    """Revue de sécurité, A7 : titre et libellé de source bornés en mise à jour comme à la création."""
+
+    def test_update_bounds_text_fields(self) -> None:
+        with db.transaction(self.db_path) as conn:
+            note_id = model.create_note(conn, level="fact", account_id=self.account_id, body="Un fait factice",
+                                        source_label="Essai", status="guide", author="player")
+            model.update_note(conn, note_id, {"title": "t" * 10_000, "source_label": "s" * 10_000,
+                                              "source_url": "https://exemple.invalid/" + "u" * 10_000,
+                                              "source_date": "d" * 10_000})
+            row = conn.execute("SELECT * FROM knowledge_notes WHERE id = ?", (note_id,)).fetchone()
+        self.assertEqual(len(row["title"]), model.MAX_TITLE)
+        self.assertEqual(len(row["source_label"]), model.MAX_TITLE)
+        self.assertLessEqual(len(row["source_url"]), model.MAX_URL)
+        self.assertLessEqual(len(row["source_date"]), model.MAX_DATE)
+
+    def test_non_text_values_refused(self) -> None:
+        with db.transaction(self.db_path) as conn:
+            note_id = model.create_note(conn, level="fact", account_id=self.account_id, body="Un fait factice",
+                                        source_label="Essai", status="guide", author="player")
+            for field in ("title", "source_label", "source_url", "source_date", "body"):
+                with self.subTest(field=field), self.assertRaises(ValueError):
+                    model.update_note(conn, note_id, {field: {"objet": 1}})
+            with self.assertRaises(ValueError):
+                model.create_note(conn, level="fact", account_id=self.account_id, body="x", source_label="Essai",
+                                  status="guide", author="player", source_url=["liste"])
