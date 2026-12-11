@@ -14,8 +14,9 @@ export function prepStateLabel(prep) {
   return prep?.state_label || PREP_STATES[prep?.state] || prep?.state || '';
 }
 
-// Nom d'une uma ou d'une carte d'après {name, title} ; identifiant si le référentiel ne l'a pas traduit.
+// Nom d'une uma ou d'une carte : name est le nom complet du référentiel (tenue comprise) ; identifiant si le
+// référentiel ne l'a pas traduit.
 export function cardName(named, id, prefix = 'carte') {
-  if (named?.name) return named.title ? `${named.title} ${named.name}` : named.name;
+  if (named?.name) return named.name;
   return `${prefix} ${id ?? '?'}`;
 }

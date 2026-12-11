@@ -67,17 +67,18 @@ function skillDetail(s) {
 // --- Roster factice ---
 const rosterFresh = (family) => ({ family, source: 'umadump', last_import_at: EMPTY ? null : ago(1),
   origin: EMPTY ? null : 'sync' });
-const OWNED_UMAS = EMPTY ? [] : UMAS.map((u, i) => ({ id: u.id, card_id: u.id, card_name: u.name, rarity: 3 + i % 3,
+const OWNED_UMAS = EMPTY ? [] : UMAS.map((u, i) => ({ id: u.id, card_id: u.id, name: u.name, title: u.title,
+  rarity: 3 + i % 3,
   talent_level: 1 + i, obtained_at: '2026-05-0' + (i + 1) + 'T10:00:00', skills: [], source: 'umadump',
   updated_at: ago(1) }));
 const OWNED_SUPPORTS = EMPTY ? [] : SUPPORTS.map((c, i) => ({ id: c.id, support_card_id: c.id,
-  support_card_name: c.name, limit_break_count: [4, 2, 0][i], level: [50, 40, 25][i], max_level: [50, 45, 35][i],
+  name: c.name, title: c.title, limit_break_count: [4, 2, 0][i], level: [50, 40, 25][i], max_level: [50, 45, 35][i],
   exp: 1000 * i, stock: 0, favorite: i === 0, obtained_at: '2026-06-01T09:00:00', source: 'umadump',
   updated_at: ago(1) }));
-const factor = (id, name, stars) => ({ factor_id: id, factor_name: name, stars, level: 0 });
+const factor = (id, name, stars) => ({ factor_id: id, name, stars, level: 0 });
 function veteran(id, cardId, score, apt, extra = {}) {
   return {
-    id, card_id: cardId, card_name: umaName(cardId), created_at: ago(10 + id % 7), scenario_id: 1,
+    id, card_id: cardId, name: umaName(cardId), title: null, created_at: ago(10 + id % 7), scenario_id: 1,
     scenario_name: 'Scénario inventé', rank: 12, rank_score: score,
     stats: { speed: 1100 + id % 90, stamina: 720 + id % 50, power: 900, guts: 410, wiz: 650 },
     aptitudes: { turf: 'A', dirt: 'G', short: 'C', mile: 'B', middle: apt, long: 'B', front: 'C', pace: 'A',
@@ -95,20 +96,23 @@ const VETERANS = EMPTY ? [] : [
 ];
 function veteranDetail(v) {
   return {
-    ...v, chara_grade: 1, rarity: 3, talent_level: 3, fans: 182000, wins: 9, locked: true,
-    skills: [{ skill_id: 80005, skill_name: skillName(80005), level: 3 },
-      { skill_id: 80001, skill_name: skillName(80001), level: 1 },
-      { skill_id: 80002, skill_name: skillName(80002), level: 1 }, { skill_id: 99999, level: 1 }],
+    ...v, chara_grade: 1, rarity: 3, talent_level: 3, fans: 182000, locked: true,
+    wins: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 },
+      { saddle_id: 5002, name: 'Grand prix inventé', win_saddle_type: 1 }],
+    skills: [{ skill_id: 80005, name: skillName(80005), level: 3 },
+      { skill_id: 80001, name: skillName(80001), level: 1 },
+      { skill_id: 80002, name: skillName(80002), level: 1 }, { skill_id: 99999, level: 1 }],
     factors: [factor(1, 'Speed', 3), factor(12, 'Gazon', 2), factor(300, 'Souffle long', 1)],
     saddles: [5001, 5002],
     ancestors: [10, 20, 11, 12, 21, 22].map((p, i) => ({
       position_id: p, role: { 10: 'parent 1', 20: 'parent 2', 11: 'parent 1 du parent 1', 12: 'parent 2 du parent 1',
         21: 'parent 1 du parent 2', 22: 'parent 2 du parent 2' }[p],
-      card_id: UMAS[i % 3].id, card_name: UMAS[i % 3].name, rank: 10, rarity: 3, talent_level: 2,
+      card_id: UMAS[i % 3].id, name: UMAS[i % 3].name, rank: 10, rarity: 3, talent_level: 2,
       factors: [factor(1 + i % 3, ['Speed', 'Stamina', 'Power'][i % 3], 1 + (i % 3)), factor(13, 'Medium', 1)],
-      saddles: [5001], lender_viewer_id: p === 20 ? 123456789 : null })),
+      saddles: [5001], wins: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 }],
+      lender_viewer_id: p === 20 ? 123456789 : null })),
     deck: [1, 2, 3, 4, 5, 6].map((slot) => ({ slot, support_card_id: SUPPORTS[slot % 3].id,
-      support_card_name: SUPPORTS[slot % 3].name, limit_break_count: 4 - slot % 3, exp: 0 })),
+      name: SUPPORTS[slot % 3].name, limit_break_count: 4 - slot % 3, exp: 0 })),
     first_seen_at: ago(12), source: 'umadump', updated_at: ago(1), freshness: rosterFresh('veterans'),
   };
 }
@@ -155,13 +159,15 @@ const attach = (runId, vid, label, note = '') => ({ run_id: runId, veteran_id: v
 const sk = (id) => ({ skill_id: id, name: skillName(id) });
 const RUN = {
   id: 77, candidate_id: 40, preparation_id: 1, kind: 'build', label: 'Run principale', card_id: 900301,
-  uma: { name: 'Perle des Dunes', title: '[Lanterne]' }, scenario_id: 1, scenario: { name: 'Scénario inventé' },
+  uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
+  scenario_id: 1, scenario: { name: 'Scénario inventé' },
   deck: [
-    { support_card_id: 70001, source: 'owned', name: 'Brume d\'Avril', title: '[Thé du matin]', type_label: 'Speed',
+    { support_card_id: 70001, source: 'owned', name: '[Thé du matin] Brume d\'Avril', title: '[Thé du matin]',
+      type_label: 'Speed',
       owned: { level: 50, limit_break_count: 4 } },
-    { support_card_id: 70002, source: 'owned', name: 'Perle des Dunes', title: '[Carnet bleu]',
+    { support_card_id: 70002, source: 'owned', name: '[Carnet bleu] Perle des Dunes', title: '[Carnet bleu]',
       type_label: 'Stamina', owned: { level: 40, limit_break_count: 2 } },
-    { support_card_id: 70003, source: 'borrowed', name: 'Comète Tranquille', title: '[Pas de côté]',
+    { support_card_id: 70003, source: 'borrowed', name: '[Pas de côté] Comète Tranquille', title: '[Pas de côté]',
       type_label: 'Wit', owned: null }],
   stat_targets: { speed: 1150, stamina: 750, power: 900, wiz: 600 },
   keep_rule: [
@@ -190,7 +196,8 @@ const PREPS = EMPTY ? [] : [{
     direction: 'right', season: 'winter', weather: 'sunny', ground_condition: 'firm', start_at: null, end_at: null,
     date_status: null } },
   counts: { candidates: 1, runs: 1, veterans: 2 },
-  candidates: [{ id: 40, preparation_id: 1, card_id: 900301, uma: { name: 'Perle des Dunes', title: '[Lanterne]' },
+  candidates: [{ id: 40, preparation_id: 1, card_id: 900301,
+    uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
     owned: true, role: 'as', style: 'pace', position: 1, revision: 1, runs: [RUN] }],
   freshness: { reference: refFresh, veterans: rosterFresh('veterans') },
 }, { id: 2, title: 'Brouillon de démonstration', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
@@ -226,13 +233,13 @@ function listKind(kind, url) {
     case 'skill': return page(EMPTY ? [] : SKILLS.filter((s) => like(s.name)), url, { freshness: refFresh });
     case 'uma': return page(EMPTY ? [] : UMAS.filter((s) => like(s.name)), url, { freshness: refFresh });
     case 'support_card': return page(EMPTY ? [] : SUPPORTS.filter((s) => like(s.name)), url, { freshness: refFresh });
-    case 'owned_uma': return page(OWNED_UMAS, url, { freshness: rosterFresh('umas') });
+    case 'owned_uma': return page(OWNED_UMAS.filter((u) => like(u.name)), url, { freshness: rosterFresh('umas') });
     case 'owned_support': return page(OWNED_SUPPORTS.filter((c) => !f.min_limit_break
       || c.limit_break_count >= Number(f.min_limit_break)), url, { freshness: rosterFresh('supports') });
     case 'veteran': {
       const status = f.status || 'in_game';
       const order = 'GFEDCBAS';
-      const items = VETERANS.filter((v) => (status === 'all' || v.status === status)
+      const items = VETERANS.filter((v) => (status === 'all' || v.status === status) && like(v.name)
         && (!f.tag || v.annotation.tags.includes(f.tag))
         && (!f.distance || order.indexOf(v.aptitudes[f.distance]) >= order.indexOf(f.distance_min || 'A'))
         && (!f.style || order.indexOf(v.aptitudes[f.style]) >= order.indexOf(f.style_min || 'A')));

@@ -430,7 +430,7 @@ function AttachForm({ run, onChanged }) {
             <option value="">Choisir…</option>
             {items.map((v) => (
               <option key={v.id} value={v.id}>
-                {v.id} · {v.card_name || `carte ${v.card_id}`} · score {v.rank_score} · {formatDay(v.created_at)}
+                {v.id} · {v.name || `carte ${v.card_id}`} · score {v.rank_score} · {formatDay(v.created_at)}
               </option>
             ))}
           </select>

@@ -13,7 +13,7 @@ const GROUPS = [['Surface', ['turf', 'dirt']], ['Distance', ['short', 'mile', 'm
 const GRADES = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 
 // Filtres gardés le temps de la page : on retrouve sa liste en revenant d'une fiche.
-let savedFilters = { status: 'in_game', tag: '', distance: '', distance_min: 'A', style: '', style_min: 'A' };
+let savedFilters = { name: '', status: 'in_game', tag: '', distance: '', distance_min: 'A', style: '', style_min: 'A' };
 
 function Select({ id, label, value, onChange, options }) {
   return (
@@ -31,24 +31,46 @@ function VeteranFilters({ filters, setFilters }) {
   const grades = GRADES.slice(0, 6).map((g) => [g, `${g} ou mieux`]);
   return (
     <form className="filters" onSubmit={(e) => e.preventDefault()} aria-label="Filtres des vétérans">
+      <NameFilter id="vf-name" value={filters.name} onChange={set('name')} />
       <Select id="vf-status" label="Présence" value={filters.status} onChange={set('status')}
         options={[['in_game', 'En jeu'], ['left', 'Sortis du jeu'], ['all', 'Tous']]} />
       <Select id="vf-tag" label="Étiquette" value={filters.tag} onChange={set('tag')}
         options={[['', 'Toutes'], ...Object.entries(TAG_LABELS)]} />
-      <Select id="vf-dist" label="Distance" value={filters.distance} onChange={set('distance')}
-        options={[['', 'Toutes'], ...['short', 'mile', 'middle', 'long'].map((k) => [k, APTITUDE_LABELS[k]])]} />
-      <Select id="vf-dist-min" label="Aptitude distance" value={filters.distance_min}
-        onChange={set('distance_min')} options={grades} />
-      <Select id="vf-style" label="Style" value={filters.style} onChange={set('style')}
-        options={[['', 'Tous'], ...['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_LABELS[k]])]} />
-      <Select id="vf-style-min" label="Aptitude style" value={filters.style_min} onChange={set('style_min')}
-        options={grades} />
+      <details className="span2 more" open={Boolean(filters.distance || filters.style)}>
+        <summary>Aptitudes de distance et de style</summary>
+        <div className="filters">
+          <Select id="vf-dist" label="Distance" value={filters.distance} onChange={set('distance')}
+            options={[['', 'Toutes'], ...['short', 'mile', 'middle', 'long'].map((k) => [k, APTITUDE_LABELS[k]])]} />
+          <Select id="vf-dist-min" label="Aptitude distance" value={filters.distance_min}
+            onChange={set('distance_min')} options={grades} />
+          <Select id="vf-style" label="Style" value={filters.style} onChange={set('style')}
+            options={[['', 'Tous'], ...['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_LABELS[k]])]} />
+          <Select id="vf-style-min" label="Aptitude style" value={filters.style_min} onChange={set('style_min')}
+            options={grades} />
+        </div>
+      </details>
     </form>
   );
 }
 
+// Filtre par nom (carte, tenue ou personnage) : appliqué à la validation ou après une courte pause de frappe.
+function NameFilter({ id, value, onChange }) {
+  const [text, setText] = useState(value || '');
+  useEffect(() => {
+    const timer = setTimeout(() => { if (text !== (value || '')) onChange(text.trim()); }, 400);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return (
+    <div className="span2">
+      <label htmlFor={id}>Nom</label>
+      <input id={id} type="search" value={text} placeholder="carte ou personnage" autoCapitalize="none"
+        onChange={(e) => setText(e.target.value)} />
+    </div>
+  );
+}
+
 function bridgeFilters(f) {
-  const out = { status: f.status, tag: f.tag };
+  const out = { name: f.name, status: f.status, tag: f.tag };
   if (f.distance) Object.assign(out, { distance: f.distance, distance_min: f.distance_min });
   if (f.style) Object.assign(out, { style: f.style, style_min: f.style_min });
   return out;
@@ -124,13 +146,31 @@ function Factors({ factors }) {
   );
 }
 
+// Victoires (selles) : noms fournis par le serveur dans wins, sinon le nombre d'identifiants de saddles.
+function Wins({ item, compact = false }) {
+  const named = Array.isArray(item.wins) ? item.wins : null;
+  const count = named ? named.length : item.saddles?.length || 0;
+  if (!count) return null;
+  if (compact || !named) return <p className="muted small">{count} victoire(s) enregistrée(s)</p>;
+  return (
+    <>
+      <h3>Victoires ({count})</h3>
+      <ul className="chips">
+        {named.map((w, i) => (
+          <li key={`${w.saddle_id}-${i}`} className="chip">{w.name || `victoire ${w.saddle_id}`}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 function Ancestor({ a }) {
   if (!a) return null;
   return (
     <div className="ancestor">
       <p><strong>{nameOf(a, 'card_id', 'Carte')}</strong> <span className="muted small">{a.role}</span></p>
       <Factors factors={a.factors} />
-      {a.saddles?.length > 0 && <p className="muted small">{a.saddles.length} victoire(s) enregistrée(s)</p>}
+      <Wins item={a} compact />
       {a.lender_viewer_id && <p className="muted small">Emprunté (prêteur {a.lender_viewer_id})</p>}
     </div>
   );
@@ -215,9 +255,7 @@ function VeteranSheet({ id }) {
                 <dt>Run du</dt><dd>{formatDay(v.created_at)}</dd>
                 <dt>Présence</dt><dd>{v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu'}
                   {v.locked ? ' · verrouillé' : ''}</dd>
-                {v.fans !== undefined && (
-                  <><dt>Fans</dt><dd>{v.fans?.toLocaleString('fr-FR')} · {v.wins} victoire(s)</dd></>
-                )}
+                {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans?.toLocaleString('fr-FR')}</dd></>}
                 <dt>Identifiant</dt><dd>{v.id}</dd>
               </dl>
               <TableWrap label="Stats">
@@ -258,7 +296,7 @@ function VeteranSheet({ id }) {
               ) : <Empty>Aucun skill.</Empty>}
               <h3>Facteurs propres</h3>
               <Factors factors={v.factors} />
-              {v.saddles?.length > 0 && <p className="muted small">{v.saddles.length} victoire(s) enregistrée(s)</p>}
+              <Wins item={v} />
             </section>
 
             <section className="card">
@@ -304,9 +342,14 @@ function VeteranSheet({ id }) {
 
 function OwnedUmas() {
   const [offset, setOffset] = useState(0);
-  const load = useLoad(() => bridge.list('owned_uma', {}, offset, PAGE), [offset]);
+  const [name, setName] = useState('');
+  const load = useLoad(() => bridge.list('owned_uma', { name }, offset, PAGE), [offset, name]);
   return (
-    <Loaded load={load}>{(data) => (
+    <>
+      <div className="filters">
+        <NameFilter id="uf-name" value={name} onChange={(v) => { setName(v); setOffset(0); }} />
+      </div>
+      <Loaded load={load}>{(data) => (
       <>
         <Fresh label="Umas possédées" at={freshnessAt(data.freshness)} extra={`${data.total} carte(s)`} />
         {data.items.length === 0 ? <Empty>Aucune uma importée.</Empty> : (
@@ -327,18 +370,21 @@ function OwnedUmas() {
         )}
         <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
       </>
-    )}</Loaded>
+      )}</Loaded>
+    </>
   );
 }
 
 function OwnedSupports() {
   const [offset, setOffset] = useState(0);
   const [minLb, setMinLb] = useState('');
-  const load = useLoad(() => bridge.list('owned_support', { min_limit_break: minLb }, offset, PAGE),
-    [offset, minLb]);
+  const [name, setName] = useState('');
+  const load = useLoad(() => bridge.list('owned_support', { name, min_limit_break: minLb }, offset, PAGE),
+    [offset, minLb, name]);
   return (
     <>
       <div className="filters">
+        <NameFilter id="sf-name" value={name} onChange={(v) => { setName(v); setOffset(0); }} />
         <Select id="sf-lb" label="Limit breaks" value={minLb} onChange={(v) => { setMinLb(v); setOffset(0); }}
           options={[['', 'Tous'], ...[1, 2, 3, 4].map((n) => [String(n), `${n} ou plus`])]} />
       </div>
