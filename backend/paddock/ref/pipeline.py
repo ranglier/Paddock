@@ -13,12 +13,14 @@ Le référentiel est commun à l'instance : qui peut envoyer master.mdb est déc
 
 from __future__ import annotations
 
+import contextlib
+import fcntl
 import logging
 import os
 import shutil
 import sqlite3
 import threading
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,7 @@ INCOMING = "master.incoming.mdb"
 REQUIRED_TABLES = ("text_data", "skill_data", "card_data")
 RESPONSE_IDS = 50
 POLICY_ENV = "PADDOCK_REF_UPLOAD"
+LOCK_FILE = ".import.lock"
 _lock = threading.Lock()
 
 
@@ -64,6 +67,23 @@ def reference_dir(data_dir: Path) -> Path:
     path = Path(data_dir) / REFERENCE_DIR
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def lock_path(data_dir: Path) -> Path:
+    return reference_dir(data_dir) / LOCK_FILE
+
+
+@contextlib.contextmanager
+def import_lock(data_dir: Path) -> Iterator[None]:
+    """Un seul import à la fois : verrou du processus (fils de travail du serveur) et verrou de fichier dans le
+    dossier de données (fcntl.flock), qu'une commande import-ref lancée à côté du serveur prend aussi (intégration
+    C9). Attente sans limite : un import dure quelques secondes."""
+    with _lock, lock_path(data_dir).open("a+", encoding="utf-8") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def check_master(path: Path) -> None:
@@ -102,7 +122,9 @@ def install_master(db_path: Path, data_dir: Path, source: Path, *, move: bool = 
     Lève MasterError si le fichier n'est pas reconnu (rien n'est importé)."""
     folder = reference_dir(data_dir)
     incoming, current, previous = folder / INCOMING, folder / CURRENT, folder / PREVIOUS
-    with _lock:
+    # Import, renommages, comparaison et alerte sous le même verrou : un second envoi ne remplace pas les copies
+    # pendant que la comparaison les lit.
+    with import_lock(data_dir):
         try:
             if move:
                 os.replace(source, incoming)
@@ -118,20 +140,20 @@ def install_master(db_path: Path, data_dir: Path, source: Path, *, move: bool = 
             os.replace(current, previous)
         os.replace(incoming, current)
 
-    out: dict[str, Any] = {
-        "status": "imported",
-        "import": {k: imported[k] for k in ("import_id", "imported_at", "sha256", "duration_ms", "changed")},
-        "warnings": imported["warnings"],
-        "comparison": None, "alert_id": None, "flagged_notes": 0, "notified": 0,
-    }
-    if had_previous:
-        summary = diff.compare(previous, current)
-        out["comparison"] = _comparison(summary)
-        with db.transaction(db_path) as conn:
-            out["alert_id"] = diff.record_reference_change(conn, summary)
-            if summary["changed"]:
-                out["flagged_notes"] = hygiene.flag_after_reference_change(
-                    conn, _objects_for_knowledge(summary["objects"]))
+        out: dict[str, Any] = {
+            "status": "imported",
+            "import": {k: imported[k] for k in ("import_id", "imported_at", "sha256", "duration_ms", "changed")},
+            "warnings": imported["warnings"],
+            "comparison": None, "alert_id": None, "flagged_notes": 0, "notified": 0,
+        }
+        if had_previous:
+            summary = diff.compare(previous, current)
+            out["comparison"] = _comparison(summary)
+            with db.transaction(db_path) as conn:
+                out["alert_id"] = diff.record_reference_change(conn, summary)
+                if summary["changed"]:
+                    out["flagged_notes"] = hygiene.flag_after_reference_change(
+                        conn, _objects_for_knowledge(summary["objects"]))
     try:
         conn = db.connect(db_path)
         try:

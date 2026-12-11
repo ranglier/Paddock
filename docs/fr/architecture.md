@@ -181,7 +181,9 @@ Trois voies, un seul traitement (`roster.api.process`) :
    Sinon le fichier est ignoré et signalé (`reference.status = "refused"`).
 5. Réponse : résumé de l'import du roster et bloc `reference` (voir `docs/fr/roster.md`).
 
-La commande `python -m paddock import-ref <master.mdb>` passe par la même chaîne (étape 4).
+La commande `python -m paddock import-ref <master.mdb>` passe par la même chaîne (étape 4). Un seul import à la
+fois, entre processus aussi : verrou de fichier `<données>/reference/.import.lock` (`fcntl.flock`) pris de l'import
+jusqu'à l'alerte comprise, en plus du verrou du serveur ; une commande lancée pendant un envoi attend sa fin.
 
 Lien de dépôt : ticket haché (table `upload_tickets`), valable 10 minutes, à usage unique ; le lien suffit, sans
 session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort). Un dépôt refusé
