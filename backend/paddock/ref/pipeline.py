@@ -86,6 +86,29 @@ def import_lock(data_dir: Path) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def clean_leftovers(data_dir: Path) -> int:
+    """Au démarrage : retire les fichiers reçus restés après un arrêt brutal (master.*.part, master.incoming.mdb).
+    Rien n'est retiré si un import tient le verrou (commande import-ref lancée à côté). Renvoie le nombre retiré."""
+    folder = reference_dir(data_dir)
+    if not _lock.acquire(blocking=False):
+        return 0
+    try:
+        with lock_path(data_dir).open("a+", encoding="utf-8") as handle:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0
+            removed = 0
+            for path in [*folder.glob("master.*.part"), folder / INCOMING]:
+                if path.is_file():
+                    path.unlink(missing_ok=True)
+                    removed += 1
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            return removed
+    finally:
+        _lock.release()
+
+
 def check_master(path: Path) -> None:
     """Lève MasterError si le fichier n'est pas une base SQLite du jeu."""
     try:

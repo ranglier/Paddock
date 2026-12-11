@@ -46,9 +46,11 @@ limits.ROUTE_LIMITS.append((re.compile(re.escape(PREVIEW_PATH) + "|" + re.escape
 
 @dataclass
 class Received:
-    """Fichiers d'un envoi : exports en mémoire, master.mdb dans un fichier temporaire du dossier de données."""
+    """Fichiers d'un envoi : exports en mémoire, master.mdb dans un fichier temporaire du dossier de données.
+    master_ignored : master.mdb joint par un compte qui ne peut pas l'importer ; ni écrit sur disque ni ouvert."""
     exports: dict[str, bytes] = field(default_factory=dict)
     master: Path | None = None
+    master_ignored: bool = False
 
     def discard(self) -> None:
         if self.master is not None:
@@ -56,8 +58,9 @@ class Received:
             self.master = None
 
 
-async def read_files(request: Request, data_dir: Path) -> Received:
-    """Lit le multipart (champ files répété). 400 si un nom est inconnu, répété, ou si aucun fichier n'est joint."""
+async def read_files(request: Request, data_dir: Path, keep_master: bool = True) -> Received:
+    """Lit le multipart (champ files répété). 400 si un nom est inconnu, répété, ou si aucun fichier n'est joint.
+    keep_master False (compte qui ne peut pas envoyer master.mdb) : master.mdb est noté mais ni écrit ni ouvert."""
     received = Received()
     form = await request.form(max_files=len(ALLOWED_FILES), max_fields=len(ALLOWED_FILES))
     try:
@@ -67,9 +70,12 @@ async def read_files(request: Request, data_dir: Path) -> Received:
             name = value.filename or ""
             if name not in ALLOWED_FILES:
                 raise HTTPException(400, f"Fichier refusé : {name[:80]!r} (attendus : {', '.join(ALLOWED_FILES)})")
-            if name in received.exports or (name == upload.MASTER_FILE and received.master is not None):
+            if name in received.exports or (name == upload.MASTER_FILE and (received.master is not None
+                                                                          or received.master_ignored)):
                 raise HTTPException(400, f"Fichier envoyé deux fois : {name}")
-            if name == upload.MASTER_FILE:
+            if name == upload.MASTER_FILE and not keep_master:
+                received.master_ignored = True
+            elif name == upload.MASTER_FILE:
                 received.master = await run_in_threadpool(_spool_master, value, data_dir)
             else:
                 content = await value.read(upload.MAX_JSON_BYTES + 1)
@@ -81,7 +87,7 @@ async def read_files(request: Request, data_dir: Path) -> Received:
         raise
     finally:
         await form.close()
-    if not received.exports and received.master is None:
+    if not received.exports and received.master is None and not received.master_ignored:
         received.discard()
         raise HTTPException(400, "Aucun fichier reçu (champ « files »)")
     return received
@@ -120,10 +126,14 @@ async def authenticate(request: Request) -> tuple[dict[str, Any], str]:
     return auth.current_user(request), "manual"
 
 
+def may_send_master(user: dict[str, Any]) -> bool:
+    return pipeline.may_upload(user["role"] == "admin")
+
+
 def reference_block(user: dict[str, Any], received: Received, will_import: bool = False) -> dict[str, Any] | None:
-    if received.master is None:
+    if received.master is None and not received.master_ignored:
         return None
-    if not pipeline.may_upload(user["role"] == "admin"):
+    if received.master_ignored or not may_send_master(user):
         return {"status": "refused", "reason": pipeline.REFUSED}
     return {"status": "will_import"} if will_import else None
 
@@ -166,7 +176,7 @@ def process(db_path: Path, data_dir: Path, user: dict[str, Any], received: Recei
 async def _send(request: Request, preview: bool) -> Response:
     user, origin = await authenticate(request)
     cfg = settings(request)
-    received = await read_files(request, cfg.data_dir)
+    received = await read_files(request, cfg.data_dir, keep_master=may_send_master(user))
     try:
         out = await db.run_db(process, cfg.db_path, cfg.data_dir, user, received, origin, preview)
     finally:

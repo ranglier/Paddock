@@ -13,6 +13,7 @@ et ne permet que le dépôt dans le compte qui l'a demandé. Un compte désactiv
 from __future__ import annotations
 
 import json
+import logging
 import re
 import secrets
 import sqlite3
@@ -26,7 +27,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Route
 
-from paddock.core import db, limits
+from paddock.core import accounts, db, limits
 from paddock.core.connector import digest
 from paddock.core.web import in_tx, settings
 from paddock.ref import pipeline
@@ -39,6 +40,33 @@ USED = "Ce lien de dépôt a déjà servi : demandez-en un nouveau à Claude."
 BUSY = "Un dépôt est déjà en cours sur ce lien."
 
 limits.ROUTE_LIMITS.append((re.compile(r"/depot/[A-Za-z0-9_-]{1,100}(/preview)?"), 64 * limits.MIB))
+
+
+TOKEN_IN_PATH = re.compile(r"/depot/(?!depot\.js\b)[^/?#\s]+")
+
+
+class AccessLogFilter(logging.Filter):
+    """Masque le jeton du lien de dépôt dans le journal d'accès d'uvicorn (le lien vaut accès pendant 10 minutes)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) >= 3 and isinstance(record.args[2], str):
+            path = record.args[2]
+            if "/depot/" in path:
+                record.args = (*record.args[:2], TOKEN_IN_PATH.sub("/depot/<jeton>", path), *record.args[3:])
+        return True
+
+
+if not any(isinstance(f, AccessLogFilter) for f in logging.getLogger("uvicorn.access").filters):
+    logging.getLogger("uvicorn.access").addFilter(AccessLogFilter())
+
+
+def expire_tickets(conn: sqlite3.Connection, account_id: int) -> None:
+    """Perte d'accès du compte (mot de passe changé, désactivation, suppression) : ses liens en attente meurent."""
+    conn.execute("UPDATE upload_tickets SET state = 'expired' WHERE account_id = ? AND state = 'pending'",
+                 (account_id,))
+
+
+accounts.ACCESS_LOST_HOOKS.append(expire_tickets)
 
 
 def iso(epoch: int) -> str:
@@ -168,7 +196,8 @@ SCRIPT = """'use strict';
 })();
 """
 
-NO_STORE = {"Cache-Control": "no-store"}
+# Ni cache ni Referer : l'adresse de la page porte le jeton.
+NO_STORE = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
 
 
 def _page(body: str, status: int = 200) -> HTMLResponse:
@@ -203,7 +232,7 @@ async def _deposit(request: Request, preview: bool) -> Response:
         _check_pending(row)
         return user
     user = await in_tx(request, check, write=False)
-    received = await api.read_files(request, cfg.data_dir)
+    received = await api.read_files(request, cfg.data_dir, keep_master=api.may_send_master(user))
     if preview:
         try:
             out = await db.run_db(api.process, cfg.db_path, cfg.data_dir, user, received, "manual", True)

@@ -32,6 +32,7 @@ import paddock
 from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
 from paddock.core.config import Settings, check_server, load_settings
 from paddock.core.web import RequestValidationError
+from paddock.ref import pipeline
 from paddock.watch import versions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -98,6 +99,9 @@ def create_app(cfg: Settings | None = None) -> Starlette:
     try:
         db.migrate(cfg.db_path)
         throttle.load_known(cfg.db_path)
+        removed = pipeline.clean_leftovers(cfg.data_dir)
+        if removed:
+            log.warning("Référentiel : %s fichier(s) reçu(s) incomplet(s) retiré(s) (arrêt pendant un envoi)", removed)
         domains = load_domains()
         mcp.check_registries()
         return _build_app(cfg, lock, domains)

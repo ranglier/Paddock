@@ -142,7 +142,10 @@ class SecurityHeadersMiddleware:
 
         async def send_with_headers(message):
             if message["type"] == "http.response.start":
-                message.setdefault("headers", []).extend(self.HEADERS)
+                headers = message.setdefault("headers", [])
+                present = {k.lower() for k, _ in headers}
+                # Un en-tête posé par la route (Referrer-Policy plus strict de la page de dépôt) n'est pas doublé.
+                headers.extend((k, v) for k, v in self.HEADERS if k not in present)
             await send(message)
 
         await self.app(scope, receive, send_with_headers)

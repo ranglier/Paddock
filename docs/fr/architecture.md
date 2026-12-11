@@ -167,7 +167,9 @@ Trois voies, un seul traitement (`roster.api.process`) :
 
 1. Authentification (jeton d'envoi, session, ou ticket de dépôt), puis lecture du multipart : noms permis
    `card_data.json`, `support_card_data.json`, `trained_chara_data.json`, `master.mdb` ; 64 Mio au plus en tout.
-   `master.mdb` est écrit dans un fichier temporaire du dossier de données.
+   `master.mdb` est écrit dans un fichier temporaire du dossier de données (nom choisi par le serveur), seulement si
+   le compte peut l'importer : sinon il n'est ni écrit ni ouvert, et la réponse le signale (`refused`). Les fichiers
+   temporaires laissés par un arrêt brutal sont retirés au démarrage.
 2. `master.mdb` reconnu comme base du jeu (`ref.pipeline.check_master`), sinon 400 et rien n'est écrit.
 3. Fichiers d'export : `roster.upload.receive_upload` (ou `preview_upload`) dans une transaction d'écriture ; un
    fichier mal formé donne 400 et rien n'est écrit.
@@ -186,7 +188,9 @@ fois, entre processus aussi : verrou de fichier `<données>/reference/.import.lo
 jusqu'à l'alerte comprise, en plus du verrou du serveur ; une commande lancée pendant un envoi attend sa fin.
 
 Lien de dépôt : ticket haché (table `upload_tickets`), valable 10 minutes, à usage unique ; le lien suffit, sans
-session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort). Un dépôt refusé
+session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort ; mot de passe
+changé ou compte supprimé : liens en attente expirés). Pages et réponses du dépôt en `Cache-Control: no-store` et
+`Referrer-Policy: no-referrer` ; le jeton est masqué (`/depot/<jeton>`) dans le journal d'accès d'uvicorn. Un dépôt refusé
 (fichier mal formé) rend le ticket ; Claude rappelle `request_upload` avec `ticket` pour connaître le résultat.
 
 ## Sessions et jetons

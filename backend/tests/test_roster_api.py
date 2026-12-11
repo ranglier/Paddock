@@ -200,10 +200,14 @@ class UploadTest(RosterApiTestCase):
         self.assertEqual(status, 400)
         self.assertIn("autre.txt", out["detail"])
         self.assertEqual(send(alice, "/api/roster/upload", {})[0], 400)
-        status, out = send(alice, "/api/roster/upload", {**export(umas=[uma(1)]), "master.mdb": b"pas une base"})
+        status, out = send(self.server.admin, "/api/roster/upload",
+                           {**export(umas=[uma(1)]), "master.mdb": b"pas une base"})
         self.assertEqual(status, 400)
         self.assertIn("master.mdb", out["detail"])
         self.assertEqual(self.query("SELECT COUNT(*) FROM roster_imports"), [(0,)])
+        # Compte ordinaire : master.mdb n'est ni écrit ni ouvert, seulement signalé (seconde passe de sécurité).
+        status, out = send(alice, "/api/roster/upload", {**export(umas=[uma(1)]), "master.mdb": b"pas une base"})
+        self.assertEqual((status, out["reference"]["status"]), (200, "refused"))
 
 
 class MasterUploadTest(RosterApiTestCase):
