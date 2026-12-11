@@ -1,0 +1,10 @@
+{
+  "name": "Paddock",
+  "short_name": "Paddock",
+  "lang": "fr",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0E1411",
+  "theme_color": "#0E1411",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}

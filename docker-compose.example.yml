@@ -1,0 +1,50 @@
+# Exemple générique : copier en docker-compose.yml et régler les valeurs dans un fichier .env à côté (jamais dans le
+# dépôt). Voir docs/fr/installation.md.
+services:
+  paddock:
+    build:
+      context: .
+      args:
+        PADDOCK_VERSION: ${PADDOCK_VERSION:-dev}
+    image: paddock:latest
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Écoute locale seulement : le reverse proxy (HTTPS) est sur la même machine. Ne jamais publier sur 0.0.0.0 :
+    # les ports publiés par Docker contournent le pare-feu de l'hôte.
+    ports:
+      - "${PADDOCK_BIND:-127.0.0.1}:${PADDOCK_PORT:-8000}:8000"
+    environment:
+      # Adresse publique, en HTTPS (obligatoire, le serveur refuse de démarrer sans elle) : adresses OAuth du
+      # connecteur Claude et origine attendue des requêtes.
+      PADDOCK_PUBLIC_URL: ${PADDOCK_PUBLIC_URL:?adresse publique de Paddock à régler dans .env}
+      # Cookie de session réservé à HTTPS (false seulement pour un essai en HTTP local, avec une adresse http).
+      PADDOCK_COOKIE_SECURE: ${PADDOCK_COOKIE_SECURE:-true}
+      PADDOCK_SESSION_DAYS: ${PADDOCK_SESSION_DAYS:-30}
+      PADDOCK_BACKUP_KEEP: ${PADDOCK_BACKUP_KEEP:-14}
+      # Adresse(s) du reverse proxy dont uvicorn croit les en-têtes X-Forwarded-*. Recommandé : l'adresse exacte du
+      # proxy vue du conteneur (docs/fr/installation.md) ; le défaut fait confiance à tout le réseau privé.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1,fc00::/7}
+      # Clé de signature des cookies : facultative (générée et gardée dans le volume sinon). Pour la fournir par un
+      # secret Docker, décommenter ces lignes et la section secrets plus bas.
+      # PADDOCK_SECRET_KEY_FILE: /run/secrets/paddock_secret_key
+      # Envoi de master.mdb (référentiel commun) : admin (défaut) ou any (tout compte).
+      PADDOCK_REF_UPLOAD: ${PADDOCK_REF_UPLOAD:-admin}
+      # Veille de la version du jeu (un relevé par jour sur uma.moe) : désactivée par défaut.
+      PADDOCK_WATCH_ENABLED: ${PADDOCK_WATCH_ENABLED:-false}
+      PADDOCK_WATCH_INTERVAL_HOURS: ${PADDOCK_WATCH_INTERVAL_HOURS:-24}
+      # Notification des alertes (facultative) : adresse et, s'il en faut un, fichier du jeton (secret Docker).
+      PADDOCK_NOTIFY_URL: ${PADDOCK_NOTIFY_URL:-}
+      # PADDOCK_NOTIFY_TOKEN_FILE: /run/secrets/paddock_notify_token
+      # Recherche de parents sur uma.moe (outil parent_search) : clé API par un secret Docker.
+      # PADDOCK_UMAMOE_API_KEY_FILE: /run/secrets/paddock_umamoe_api_key
+    # secrets:
+    #   - paddock_secret_key
+    volumes:
+      - paddock-data:/data
+
+# secrets:
+#   paddock_secret_key:
+#     file: ./secrets/paddock_secret_key.txt
+
+volumes:
+  paddock-data:

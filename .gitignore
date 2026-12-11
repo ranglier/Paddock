@@ -1,0 +1,18 @@
+__pycache__/
+*.pyc
+node_modules/
+frontend/dist/
+/data/
+*.db
+*.db-wal
+*.db-shm
+# Données de jeu et données personnelles : jamais dans le dépôt.
+master.mdb
+*.mdb
+umadump/
+export/
+trained_chara_data.json
+card_data.json
+support_card_data.json
+.env
+secrets/

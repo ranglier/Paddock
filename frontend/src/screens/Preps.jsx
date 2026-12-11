@@ -1,0 +1,652 @@
+// Préparations de Champions Meeting (contrat : docs/fr/preparations.md). La rédaction passe surtout par Claude ;
+// l'écran affiche et permet des corrections simples (titre, état, notes, étiquette d'un vétéran rattaché).
+import { useEffect, useState } from 'react';
+import { bridge, formatDate, formatDay } from '../api.js';
+import {
+  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, Pager, STAT_LABELS, Segments, TableWrap,
+  freshnessAt, useLoad,
+} from '../ui.jsx';
+import {
+  ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
+} from './prepModel.js';
+
+const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
+const PAGE = 25;
+const WEATHER = { sunny: 'ensoleillé', cloudy: 'nuageux', rainy: 'pluvieux', snowy: 'neigeux' };
+const SEASON = { spring: 'printemps', summer: 'été', fall: 'automne', winter: 'hiver' };
+const GROUND = { firm: 'Firm', good: 'Good', soft: 'Soft', heavy: 'Heavy' };
+const DIRECTION = { right: 'droite', left: 'gauche' };
+
+// Achats cochés pendant le jeu : gardés dans la mémoire de la page, jamais envoyés au serveur.
+const checked = new Map();
+
+function targetLine(t) {
+  if (!t) return '';
+  const parts = [];
+  const name = t.cm_name || t.cm?.name;
+  if (name) parts.push(name);
+  if (t.racecourse) parts.push(t.racecourse);
+  if (t.surface) parts.push(APTITUDE_LABELS[t.surface] || t.surface);
+  if (t.distance) parts.push(`${t.distance} m`);
+  return parts.join(' · ');
+}
+
+function datesLine(t) {
+  if (!t?.start_at && !t?.end_at) return '';
+  const status = t.date_status === 'confirmed' ? 'confirmées' : t.date_status === 'estimated' ? 'estimées' : '';
+  return `du ${formatDay(t.start_at)} au ${formatDay(t.end_at)}${status ? ` (dates ${status})` : ''}`;
+}
+
+// --- Liste ---------------------------------------------------------------------------------------------------
+
+function PrepList({ filter }) {
+  const [offset, setOffset] = useState(0);
+  const state = filter === 'all' ? '' : filter;
+  useEffect(() => setOffset(0), [filter]);
+  const load = useLoad(() => bridge.list(PREP_KIND, { state }, offset, PAGE), [state, offset]);
+  return (
+    <>
+      <h1>Préparations</h1>
+      <Segments base="preps" current={filter === 'in_progress' ? '' : filter} label="État des préparations"
+        items={[['', 'En cours'], ['draft', 'Brouillons'], ['done', 'Terminées'], ['all', 'Toutes']]} />
+      <Loaded load={load}>{(data) => (
+        <>
+          {data.items.length === 0 ? (
+            <Empty>Aucune préparation{state ? ` ${PREP_STATES[state]}` : ''}. Les préparations se rédigent avec
+              Claude, par le connecteur.</Empty>
+          ) : (
+            <ul className="rows links">
+              {data.items.map((p) => (
+                <li key={p.id}>
+                  <a href={`#/preps/${p.id}`}>
+                    <span className="row-head">
+                      <strong>{prepTitle(p)}</strong>
+                      <span className="chip">{prepStateLabel(p)}</span>
+                    </span>
+                    {targetLine(p.target) && <span className="small">{targetLine(p.target)}</span>}
+                    <span className="muted small">
+                      {p.candidates ?? 0} candidate(s) · {p.runs ?? 0} run(s) · modifiée le {formatDate(p.updated_at)}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+        </>
+      )}</Loaded>
+    </>
+  );
+}
+
+// --- Arbre d'une préparation ---------------------------------------------------------------------------------
+
+function PrepEdit({ prep, onSaved }) {
+  const [form, setForm] = useState({ title: prep.title || '', state: prep.state, notes: prep.notes || '' });
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setForm({ title: prep.title || '', state: prep.state, notes: prep.notes || '' }),
+    [prep.id, prep.revision]);
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const save = async (event) => {
+    event.preventDefault();
+    const changes = Object.fromEntries(Object.entries(form).filter(([k, v]) => v !== (prep[k] ?? '')));
+    if (!Object.keys(changes).length) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await bridge.tool('prep_update', { node: 'preparation', id: prep.id, base_revision: prep.revision, changes });
+      onSaved();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={save}>
+      <label htmlFor="pe-title">Titre</label>
+      <input id="pe-title" required maxLength={200} value={form.title} onChange={set('title')} />
+      <label htmlFor="pe-state">État</label>
+      <select id="pe-state" value={form.state} onChange={set('state')}>
+        {Object.entries(PREP_STATES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+      </select>
+      <label htmlFor="pe-notes">Notes</label>
+      <textarea id="pe-notes" maxLength={10000} value={form.notes} onChange={set('notes')} />
+      {error && <ErrorBox error={error} onRetry={error.status === 409 ? onSaved : undefined} />}
+      <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
+    </form>
+  );
+}
+
+function TargetCard({ prep }) {
+  const t = prep.target || {};
+  const d = t.description || {};
+  const cm = t.cm;
+  return (
+    <section className="card">
+      <h2>Cible</h2>
+      {cm && (cm.found === false ? (
+        <p className="warning small">CM {cm.id} absent du référentiel (référentiel vide ou CM inconnu).</p>
+      ) : (
+        <p><strong>{cm.name}</strong><br />
+          {cm.track_name && (
+            <>{[cm.track_name, cm.distance && `${cm.distance} m`, APTITUDE_LABELS[cm.surface] || cm.surface,
+              cm.turn_label && `sens ${DIRECTION[cm.turn_label] || cm.turn_label}`].filter(Boolean).join(' · ')}
+            <br /></>
+          )}
+          <span className="muted small">{datesLine(cm)}{cm.date_source ? ` · source ${cm.date_source}` : ''}</span></p>
+      ))}
+      <dl className="kv">
+        {d.racecourse && <><dt>Hippodrome</dt><dd>{d.racecourse}</dd></>}
+        {d.surface && <><dt>Surface</dt><dd>{APTITUDE_LABELS[d.surface] || d.surface}</dd></>}
+        {d.distance && (
+          <><dt>Distance</dt><dd>{d.distance} m{d.distance_category ? ` (${APTITUDE_LABELS[d.distance_category]
+            || d.distance_category})` : ''}</dd></>
+        )}
+        {d.direction && <><dt>Sens</dt><dd>{DIRECTION[d.direction] || d.direction}</dd></>}
+        {(d.season || d.weather || d.ground_condition) && (
+          <><dt>Conditions</dt><dd>{[SEASON[d.season], WEATHER[d.weather], GROUND[d.ground_condition]]
+            .filter(Boolean).join(', ')}</dd></>
+        )}
+        {(d.start_at || d.end_at) && <><dt>Dates</dt><dd>{datesLine(d)}</dd></>}
+      </dl>
+      {!cm && !Object.values(d).some((v) => v !== null && v !== undefined) && (
+        <p className="muted small">Cible non renseignée.</p>
+      )}
+    </section>
+  );
+}
+
+function PrepFreshness({ freshness }) {
+  if (!freshness) return null;
+  return (
+    <>
+      <Fresh label="Référentiel" at={freshnessAt(freshness.reference)} />
+      <Fresh label="Vétérans" at={freshnessAt(freshness.veterans)} />
+    </>
+  );
+}
+
+function PrepTree({ id }) {
+  const load = useLoad(() => bridge.get(PREP_KIND, id), [id]);
+  const [editing, setEditing] = useState(false);
+  return (
+    <>
+      <Back href="#/preps">Préparations</Back>
+      <Loaded load={load}>{(p) => (
+        <>
+          <h1>{prepTitle(p)}</h1>
+          <p className="small"><span className="chip accent">{prepStateLabel(p)}</span>
+            <span className="muted"> · modifiée le {formatDate(p.updated_at)}</span></p>
+          <PrepFreshness freshness={p.freshness} />
+          <TargetCard prep={p} />
+
+          <section className="card">
+            <h2>Candidates et runs</h2>
+            {!p.candidates?.length && <Empty>Aucune candidate pour l'instant.</Empty>}
+            {p.candidates?.map((c) => (
+              <div key={c.id} className="candidate">
+                <h3>{cardName(c.uma, c.card_id, 'uma')}</h3>
+                <p className="muted small">
+                  {[c.role, c.style && APTITUDE_LABELS[c.style], c.owned === false ? 'non possédée' : null]
+                    .filter(Boolean).join(' · ')}
+                </p>
+                {c.runs?.length ? (
+                  <ul className="rows links">
+                    {c.runs.map((r) => (
+                      <li key={r.id}>
+                        <a href={`#/preps/${p.id}/run/${r.id}`}>
+                          <strong>{r.label || `Run ${r.id}`}</strong>
+                          <span className="muted small">
+                            {r.kind === 'parent' ? `parent : ${cardName(r.uma, r.card_id, 'uma')}` : 'build'}
+                            {' · '}{r.veterans_total ?? r.veterans?.length ?? 0} vétéran(s) rattaché(s)
+                          </span>
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="muted small">Aucune run planifiée.</p>}
+              </div>
+            ))}
+          </section>
+
+          <section className="card">
+            <h2>Notes</h2>
+            {p.notes ? <p className="pre">{p.notes}</p> : <p className="muted">Aucune note.</p>}
+            {!editing && <button type="button" onClick={() => setEditing(true)}>Corriger titre, état, notes</button>}
+            {editing && <PrepEdit prep={p} onSaved={() => { setEditing(false); load.reload(); }} />}
+          </section>
+        </>
+      )}</Loaded>
+    </>
+  );
+}
+
+// --- Fiche d'une run -----------------------------------------------------------------------------------------
+
+function findRun(prep, runId) {
+  for (const c of prep.candidates || []) {
+    for (const r of c.runs || []) if (String(r.id) === String(runId)) return { candidate: c, run: r };
+  }
+  return null;
+}
+
+const skillNames = (skills, ids) => (skills?.length ? skills.map((s) => s.name || `skill ${s.skill_id}`)
+  : (ids || []).map((i) => `skill ${i}`)).join(', ');
+
+// Description mécanique d'une condition de la règle de conservation.
+export function describeCondition(c) {
+  switch (c.type) {
+    case 'aptitude_min': return `${APTITUDE_LABELS[c.aptitude] || c.aptitude} ${c.min} ou mieux`;
+    case 'stat_min': return `${STAT_LABELS[c.stat] || c.stat} ${c.min} ou plus`;
+    case 'skills_all': return `tous ces skills : ${skillNames(c.skills, c.skill_ids)}`;
+    case 'skills_count': return `au moins ${c.min} parmi : ${skillNames(c.skills, c.skill_ids)}`;
+    case 'factor_min': return `étincelle ${c.factor_name || `groupe ${c.factor_group_id}`} en propre, `
+      + `${c.min_stars} étoile(s) ou plus`;
+    default: return c.type;
+  }
+}
+
+function KeepRule({ rule }) {
+  return (
+    <section className="card keep" aria-labelledby="keep-title">
+      <h2 id="keep-title">Garder la run si elle a…</h2>
+      {rule?.length ? (
+        <ul className="plain">
+          {rule.map((c, i) => (
+            <li key={i}>
+              <strong>{c.label || describeCondition(c)}</strong>
+              {c.label && <span className="muted small"> : {describeCondition(c)}</span>}
+            </li>
+          ))}
+        </ul>
+      ) : <p className="muted">Aucune règle de conservation saisie.</p>}
+    </section>
+  );
+}
+
+function Purchases({ run }) {
+  const key = String(run.id);
+  const [marks, setMarks] = useState(() => checked.get(key) || {});
+  const toggle = (k) => {
+    const next = { ...marks, [k]: !marks[k] };
+    checked.set(key, next);
+    setMarks(next);
+  };
+  const clear = () => { checked.set(key, {}); setMarks({}); };
+  const list = run.purchases || [];
+  return (
+    <section className="card action" aria-labelledby="buy-title">
+      <h2 id="buy-title">Achats de skills, dans l'ordre</h2>
+      {list.length === 0 ? <p className="muted">Aucun achat planifié.</p> : (
+        <ol className="order">
+          {list.map((cat, ci) => (
+            <li key={`${cat.category}-${ci}`}>
+              <h3>{cat.label || cat.category}</h3>
+              {cat.reason && <p className="muted small pre">{cat.reason}</p>}
+              <ul className="checks buys">
+                {(cat.skills || []).map((s, si) => {
+                  const k = `${ci}:${s.skill_id}:${si}`;
+                  return (
+                    <li key={k}>
+                      <label>
+                        <input type="checkbox" checked={Boolean(marks[k])} onChange={() => toggle(k)} />
+                        <span>{s.name || `skill ${s.skill_id}`}
+                          {s.note && <span className="muted small"> · {s.note}</span>}</span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      )}
+      {Object.values(marks).some(Boolean) && (
+        <button type="button" className="small" onClick={clear}>Effacer les coches</button>
+      )}
+      <p className="muted small">Les coches restent sur ce téléphone le temps de la page ; rien n'est envoyé.</p>
+    </section>
+  );
+}
+
+function DeckAndStats({ run }) {
+  const targets = run.stat_targets || {};
+  const shown = STATS.filter((k) => targets[k] !== undefined && targets[k] !== null);
+  return (
+    <section className="card">
+      <h2>Deck</h2>
+      {run.deck?.length ? (
+        <TableWrap label="Deck de la run">
+          <thead><tr><th scope="col">Carte</th><th scope="col">Type</th><th scope="col">Source</th></tr></thead>
+          <tbody>
+            {run.deck.map((d) => (
+              <tr key={d.support_card_id}>
+                <td><a href={`#/ref/support_card/${d.support_card_id}`}>{cardName(d, d.support_card_id)}</a></td>
+                <td>{d.type_label || '-'}</td>
+                <td>{d.source === 'borrowed' ? <span className="warning">empruntée</span>
+                  : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </TableWrap>
+      ) : <p className="muted">Deck non renseigné.</p>}
+      {run.scenario_id && <p className="small">Scénario : {run.scenario?.name || `scénario ${run.scenario_id}`}</p>}
+      <h2>Cibles de stats</h2>
+      {shown.length ? (
+        <TableWrap label="Cibles de stats">
+          <thead><tr>{shown.map((k) => <th key={k} scope="col" className="num">{STAT_LABELS[k]}</th>)}</tr></thead>
+          <tbody><tr>{shown.map((k) => <td key={k} className="num">{targets[k]}</td>)}</tr></tbody>
+        </TableWrap>
+      ) : <p className="muted">Aucune cible de stats.</p>}
+    </section>
+  );
+}
+
+function VeteranSummary({ v }) {
+  if (!v) return <span className="muted">vétéran absent de la base</span>;
+  return (
+    <span className="small">
+      {cardName(v, v.card_id, 'carte')} · score {v.rank_score}{v.status === 'left' ? ' · sorti du jeu' : ''}
+    </span>
+  );
+}
+
+function Attachment({ a, onChanged }) {
+  const [label, setLabel] = useState(a.label);
+  const [note, setNote] = useState(a.note || '');
+  const [error, setError] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const dirty = label !== a.label || note !== (a.note || '');
+  const call = async (tool, args) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await bridge.tool(tool, args);
+      onChanged();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () => call('prep_attach_veteran',
+    { run_id: a.run_id, veteran_id: a.veteran_id, label, note, base_revision: a.revision });
+  const detach = () => {
+    if (window.confirm('Détacher ce vétéran de la run ? Le vétéran lui-même n\'est pas touché.')) {
+      call('prep_detach_veteran', { run_id: a.run_id, veteran_id: a.veteran_id, base_revision: a.revision });
+    }
+  };
+  const idBase = `att-${a.run_id}-${a.veteran_id}`;
+  return (
+    <li>
+      <p><a href={`#/roster/veterans/${a.veteran_id}`}>Vétéran {a.veteran_id}</a>{' '}
+        <span className={`chip ${a.label === 'discarded' ? 'coral' : a.label === 'reserve' ? 'amber' : 'accent'}`}>
+          {a.label_text || ATTACH_LABELS[a.label] || a.label}</span><br />
+        <VeteranSummary v={a.veteran} /></p>
+      <div className="filters">
+        <div>
+          <label htmlFor={`${idBase}-label`}>Étiquette</label>
+          <select id={`${idBase}-label`} value={label} onChange={(e) => setLabel(e.target.value)}>
+            {Object.entries(ATTACH_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+        </div>
+      </div>
+      <label htmlFor={`${idBase}-note`}>Note</label>
+      <input id={`${idBase}-note`} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+      {error && <ErrorBox error={error} onRetry={error.status === 409 ? onChanged : undefined} />}
+      <div className="actions">
+        <button type="button" className="small" disabled={!dirty || busy} onClick={save}>Enregistrer</button>
+        <button type="button" className="small danger" disabled={busy} onClick={detach}>Détacher</button>
+      </div>
+    </li>
+  );
+}
+
+function AttachForm({ run, onChanged }) {
+  const [sameUma, setSameUma] = useState(true);
+  const veterans = useLoad(() => bridge.listAll('veteran', sameUma ? { status: 'in_game', card_id: run.card_id }
+    : { status: 'in_game' }), [sameUma, run.card_id]);
+  const [veteranId, setVeteranId] = useState('');
+  const [label, setLabel] = useState('candidate');
+  const [error, setError] = useState(null);
+  const already = new Set((run.veterans || []).map((a) => String(a.veteran_id)));
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!veteranId) return;
+    setError(null);
+    try {
+      await bridge.tool('prep_attach_veteran', { run_id: run.id, veteran_id: Number(veteranId), label });
+      setVeteranId('');
+      onChanged();
+    } catch (err) {
+      setError(err);
+    }
+  };
+  // Plus récents d'abord : on rattache en général la run qu'on vient de finir.
+  const items = (veterans.data?.items || []).filter((v) => !already.has(String(v.id)))
+    .sort((x, y) => String(y.created_at || '').localeCompare(String(x.created_at || '')));
+  return (
+    <form onSubmit={submit}>
+      <h3>Rattacher un vétéran</h3>
+      <label className="switch">
+        <input type="checkbox" checked={sameUma} onChange={(e) => { setSameUma(e.target.checked); setVeteranId(''); }} />
+        {' '}Seulement {cardName(run.uma, run.card_id, 'uma')}
+      </label>
+      {veterans.error && <ErrorBox error={veterans.error} onRetry={veterans.reload} />}
+      {veterans.loading && !veterans.data && <Loading />}
+      {veterans.data && (items.length === 0 ? <p className="muted small">Aucun autre vétéran en jeu{sameUma ? ' pour cette uma' : ''}.</p> : (
+        <>
+          <label htmlFor={`attach-${run.id}`}>Vétéran ({items.length}, les plus récents en tête)</label>
+          <select id={`attach-${run.id}`} value={veteranId} onChange={(e) => setVeteranId(e.target.value)}>
+            <option value="">Choisir…</option>
+            {items.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.id} · {v.name || `carte ${v.card_id}`} · score {v.rank_score} · {formatDay(v.created_at)}
+              </option>
+            ))}
+          </select>
+          <label htmlFor={`attach-label-${run.id}`}>Étiquette</label>
+          <select id={`attach-label-${run.id}`} value={label} onChange={(e) => setLabel(e.target.value)}>
+            {Object.entries(ATTACH_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+          </select>
+          {error && <ErrorBox error={error} />}
+          <button type="submit" disabled={!veteranId}>Rattacher</button>
+        </>
+      ))}
+    </form>
+  );
+}
+
+function Parents({ run }) {
+  const p = run.parents || {};
+  return (
+    <section className="card">
+      <h2>Parents</h2>
+      <p className="muted small">Pour la construction du build.</p>
+      <h3>Parent possédé</h3>
+      {p.owned ? (
+        <p>
+          <a href={`#/roster/veterans/${p.owned.veteran_id}`}>Vétéran {p.owned.veteran_id}</a><br />
+          <VeteranSummary v={p.owned.veteran} />
+        </p>
+      ) : <p className="muted small">Non renseigné.</p>}
+      {p.owned?.veteran?.aptitudes && (
+        <p className="small apts">{Object.entries(p.owned.veteran.aptitudes).map(([k, g]) => (
+          <span key={k} className="apt">{APTITUDE_LABELS[k] || k} <Grade value={g} /></span>))}</p>
+      )}
+      <h3>Parent emprunté</h3>
+      {p.borrowed ? (
+        <p>{p.borrowed.description || <span className="muted">sans description</span>}
+          {p.borrowed.lender_id && <><br /><span className="muted small">Prêteur {p.borrowed.lender_id}</span></>}</p>
+      ) : <p className="muted small">Non renseigné.</p>}
+    </section>
+  );
+}
+
+function RunSheet({ prepId, runId }) {
+  // La préparation ne montre que les premiers rattachements de chaque run : la run entière se lit par run:<id>.
+  const load = useLoad(() => Promise.all([bridge.get(PREP_KIND, prepId), bridge.get(PREP_KIND, `run:${runId}`)])
+    .then(([prep, node]) => ({ prep, run: node.item })), [prepId, runId]);
+  return (
+    <>
+      <Back href={`#/preps/${prepId}`}>Préparation</Back>
+      <Loaded load={load}>{({ prep, run }) => {
+        const found = findRun(prep, runId);
+        if (!found || String(run.preparation_id) !== String(prep.id)) {
+          return <ErrorBox error={{ message: 'Run introuvable dans cette préparation.' }} />;
+        }
+        const { candidate } = found;
+        return (
+          <>
+            <h1>{run.label || `Run ${run.id}`}</h1>
+            <p className="small">
+              {cardName(run.uma, run.card_id, 'uma')}
+              {run.kind === 'parent' ? ' · run parent' : ''}
+              {candidate.style ? ` · ${APTITUDE_LABELS[candidate.style]}` : ''}
+              <span className="muted"> · {prepTitle(prep)}</span>
+            </p>
+            <KeepRule rule={run.keep_rule} />
+            <Purchases run={run} />
+            <DeckAndStats run={run} />
+            {run.reasons && (
+              <section className="card">
+                <h2>Raisons</h2>
+                <p className="pre">{run.reasons}</p>
+              </section>
+            )}
+            <section className="card">
+              <h2>Vétérans obtenus</h2>
+              {run.veterans?.length ? (
+                <>
+                  <a className="back" href={`#/preps/${prepId}/run/${run.id}/compare`}>Comparer ces vétérans {'>'}</a>
+                  <ul className="rows">
+                    {run.veterans.map((a) => (
+                      <Attachment key={a.veteran_id} a={{ ...a, run_id: a.run_id ?? run.id }} onChanged={load.reload} />
+                    ))}
+                  </ul>
+                </>
+              ) : <p className="muted">Aucun vétéran rattaché.</p>}
+              <AttachForm run={run} onChanged={load.reload} />
+            </section>
+            <Parents run={run} />
+            <PrepFreshness freshness={prep.freshness} />
+            <p className="muted small">Run modifiée le {formatDate(run.updated_at)}.</p>
+          </>
+        );
+      }}</Loaded>
+    </>
+  );
+}
+
+// --- Comparaison des runs ------------------------------------------------------------------------------------
+
+function ResultCell({ result }) {
+  const cls = result === 'met' ? 'yes' : result === 'not_met' ? 'no' : 'unknown';
+  return <td className={cls}>{RESULT_LABELS[result] || result || '-'}</td>;
+}
+
+function gapText(cell) {
+  if (!cell || cell.value === null || cell.value === undefined) return '-';
+  if (cell.gap === null || cell.gap === undefined) return String(cell.value);
+  return `${cell.value} (${cell.gap > 0 ? '+' : ''}${cell.gap})`;
+}
+
+function Compare({ prepId, runId }) {
+  const [offset, setOffset] = useState(0);
+  const load = useLoad(() => bridge.tool('run_compare', { run_id: Number(runId), offset, limit: PAGE }),
+    [runId, offset]);
+  return (
+    <>
+      <Back href={`#/preps/${prepId}/run/${runId}`}>Fiche de la run</Back>
+      <Loaded load={load}>{(data) => {
+        const items = data.veterans?.items || [];
+        const rule = data.keep_rule || [];
+        return (
+          <>
+            <h1>Comparaison : {data.run?.label || `run ${runId}`}</h1>
+            <p className="muted small">Valeurs et conditions de la règle saisie, vétéran par vétéran, dans l'ordre de
+              rattachement. Écart = valeur - cible.</p>
+            <PrepFreshness freshness={data.freshness} />
+            {items.length === 0 ? <Empty>Aucun vétéran rattaché à cette run.</Empty> : (
+              <TableWrap label="Comparaison des vétérans">
+                <thead>
+                  <tr>
+                    <th scope="col" className="sticky">Critère</th>
+                    {items.map((it) => (
+                      <th key={it.veteran_id} scope="col">
+                        <a href={`#/roster/veterans/${it.veteran_id}`}>{it.veteran_id}</a><br />
+                        <span className="muted">{it.label_text || ATTACH_LABELS[it.label]}</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><th scope="row" className="sticky">Uma</th>
+                    {items.map((it) => <td key={it.veteran_id}>{it.found === false ? 'absent'
+                      : cardName(it.veteran, it.veteran?.card_id)}</td>)}</tr>
+                  <tr><th scope="row" className="sticky">Score du jeu</th>
+                    {items.map((it) => (
+                      <td key={it.veteran_id} className="num">{it.veteran?.rank_score ?? '-'}</td>
+                    ))}</tr>
+                  {STATS.map((k) => (
+                    <tr key={k}>
+                      <th scope="row" className="sticky">{STAT_LABELS[k]}
+                        {data.stat_targets?.[k] ? <span className="muted"> / {data.stat_targets[k]}</span> : null}</th>
+                      {items.map((it) => {
+                        const cell = it.stats?.[k];
+                        return (
+                          <td key={it.veteran_id} className={`num ${cell?.gap < 0 ? 'no' : ''}`}>{gapText(cell)}</td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                  {rule.map((c, i) => (
+                    <tr key={`rule-${i}`}>
+                      <th scope="row" className="sticky">{c.label || describeCondition(c)}</th>
+                      {items.map((it) => {
+                        const r = (it.rule || []).find((x) => x.index === i);
+                        return <ResultCell key={it.veteran_id} result={r?.result} />;
+                      })}
+                    </tr>
+                  ))}
+                  <tr>
+                    <th scope="row" className="sticky">Toutes les conditions</th>
+                    {items.map((it) => (
+                      <ResultCell key={it.veteran_id} result={it.rule_satisfied === true ? 'met'
+                        : it.rule_satisfied === false ? 'not_met' : 'unknown'} />
+                    ))}
+                  </tr>
+                  {(data.expected_skills || []).map((s) => (
+                    <tr key={`skill-${s.skill_id}`}>
+                      <th scope="row" className="sticky">{s.name || `skill ${s.skill_id}`}</th>
+                      {items.map((it) => {
+                        const has = it.skills?.present?.some((x) => x.skill_id === s.skill_id);
+                        const lacks = it.skills?.absent?.some((x) => x.skill_id === s.skill_id);
+                        return (
+                          <td key={it.veteran_id} className={has ? 'yes' : lacks ? 'no' : 'unknown'}>
+                            {has ? 'oui' : lacks ? 'non' : '-'}</td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </TableWrap>
+            )}
+            <Pager offset={offset} limit={PAGE} total={data.veterans?.total} onChange={setOffset} />
+            {rule.length === 0 && <p className="muted small">Aucune règle de conservation saisie pour cette run.</p>}
+          </>
+        );
+      }}</Loaded>
+    </>
+  );
+}
+
+export default function Preps({ path }) {
+  const [first, second, third, fourth] = path;
+  if (!first || ['draft', 'done', 'all'].includes(first)) return <PrepList filter={first || 'in_progress'} />;
+  if (second === 'run' && third && fourth === 'compare') return <Compare prepId={first} runId={third} />;
+  if (second === 'run' && third) return <RunSheet prepId={first} runId={third} />;
+  return <PrepTree id={first} />;
+}
