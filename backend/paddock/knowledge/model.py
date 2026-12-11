@@ -229,3 +229,18 @@ def search_notes(conn: sqlite3.Connection, query: str, account_id: int | None,
              LIMIT ?""",
         [match, *levels, account_id, *extra_params, limit]).fetchall()
     return [dict(r) for r in rows]
+
+
+def flag_for_review(conn: sqlite3.Connection, note_ids: Iterable[int], reason: str) -> int:
+    """Signale des notes « à revoir » (raison, date). Ne touche ni aux règles ni aux notes périmées. Renvoie le
+    nombre de notes signalées."""
+    ids = sorted(set(note_ids))
+    count = 0
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        marks = ", ".join("?" for _ in chunk)
+        cur = conn.execute(
+            f"UPDATE knowledge_notes SET review_reason = ?, review_flagged_at = {NOW_SQL} "
+            f"WHERE id IN ({marks}) AND level = 'fact' AND state <> 'stale'", [reason[:300], *chunk])
+        count += cur.rowcount
+    return count
