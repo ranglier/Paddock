@@ -133,7 +133,8 @@ class RealAffinityLoaderTest(DbTestCase):
         with db.transaction(self.db_path) as conn:
             upload.receive_upload(conn, self.account_id, files, "sync")
         with closing(sqlite3.connect(f"file:{MASTER}?mode=ro&immutable=1", uri=True)) as mdb:
-            ref = {"relation_points": dict(mdb.execute("SELECT relation_type, relation_point FROM succession_relation")),
+            points = dict(mdb.execute("SELECT relation_type, relation_point FROM succession_relation"))
+            ref = {"relation_points": points,
                    "relation_members": {},
                    "g1_groups": dict(mdb.execute("SELECT id, group_id FROM single_mode_wins_saddle "
                                                  "WHERE win_saddle_type = 3")),

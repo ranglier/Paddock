@@ -26,7 +26,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from . import auth, db, mcp, toolkit
+from . import auth, connector, db, mcp, toolkit
 from .toolkit import ToolError
 from .web import loads, settings, threaded
 
@@ -48,7 +48,7 @@ def _run(request: Request, work, write: bool = False) -> Any:
     path = settings(request).db_path
     try:
         with db.transaction(path, write=write) as conn:
-            return work(mcp.context(conn, user, path), user)
+            return work(mcp.context(conn, user, path, connector.public_base(request)), user)
     except ToolError as exc:
         raise HTTPException(400, str(exc)) from None
     except sqlite3.OperationalError as exc:

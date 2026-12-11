@@ -30,7 +30,7 @@ from starlette.routing import Route
 from paddock.core import auth, db, limits
 from paddock.core.web import in_tx, settings, threaded, tx
 from paddock.ref import pipeline
-from paddock.roster import parser, tokens, upload
+from paddock.roster import depot, parser, tokens, upload
 from paddock.watch import http as watch_http
 
 UPLOAD_LIMIT = 64 * limits.MIB
@@ -215,4 +215,5 @@ routes = [
     Route("/api/roster/token", token_state),
     Route("/api/roster/token", token_create, methods=["POST"]),
     Route("/api/roster/token", token_revoke, methods=["DELETE"]),
+    *depot.routes,
 ]

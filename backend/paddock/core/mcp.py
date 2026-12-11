@@ -211,9 +211,9 @@ def _target(args: dict[str, Any]) -> str:
     return " ".join(parts)[:200]
 
 
-def context(conn: sqlite3.Connection, user: dict[str, Any], path) -> ToolContext:
+def context(conn: sqlite3.Connection, user: dict[str, Any], path, base_url: str | None = None) -> ToolContext:
     """Contexte d'un appel au nom d'un compte (connecteur ou pont HTTP)."""
-    return ToolContext(conn=conn, account_id=user["id"], db_path=path, is_admin=is_admin(user))
+    return ToolContext(conn=conn, account_id=user["id"], db_path=path, is_admin=is_admin(user), base_url=base_url)
 
 
 def check_admin(user: dict[str, Any], tool: Generic | toolkit.Tool) -> None:
@@ -221,12 +221,13 @@ def check_admin(user: dict[str, Any], tool: Generic | toolkit.Tool) -> None:
         raise ToolError(ADMIN_ONLY)
 
 
-def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[str, Any]) -> Any:
+def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[str, Any],
+         base_url: str | None = None) -> Any:
     check_admin(user, tool)
     with db.transaction(path, write=tool.write) as conn:
         if not connector.is_enabled(conn):
             raise ToolError(SUSPENDED)
-        ctx = context(conn, user, path)
+        ctx = context(conn, user, path, base_url)
         if isinstance(tool, Generic):
             return tool.handler(ctx, args, user)
         return tool.handler(ctx, args)
@@ -236,7 +237,7 @@ async def _call_tool(request: Request, user: dict[str, Any], name: str, args: di
     tool = GENERICS.get(name) or toolkit.TOOLS.get(name)
     path = settings(request).db_path
     try:
-        result = await db.run_db(_run, path, user, tool, args, write=tool.write)
+        result = await db.run_db(_run, path, user, tool, args, connector.public_base(request), write=tool.write)
         out, ok, detail = _text_result(result), True, ""
         size = len(out["content"][0]["text"])
         if size > RESULT_MAX:

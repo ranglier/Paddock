@@ -33,12 +33,14 @@ class ToolContext:
     """Contexte d'un appel. conn : connexion dans une transaction ouverte par le socle (écriture si l'outil ou
     le kind le demande). account_id : compte du jeton OAuth (ou de la session pour le pont HTTP) ; None seulement
     pour les tâches du serveur. db_path : chemin de la base, pour un outil qui doit écrire hors de sa transaction
-    (journal d'un appel sortant) ; None dans les tests qui n'en ont pas besoin. is_admin : rôle du compte."""
+    (journal d'un appel sortant) ; None dans les tests qui n'en ont pas besoin. is_admin : rôle du compte.
+    base_url : adresse publique de Paddock (PADDOCK_PUBLIC_URL, ou déduite de la requête), pour un lien."""
 
     conn: sqlite3.Connection
     account_id: int | None
     db_path: Path | None = None
     is_admin: bool = False
+    base_url: str | None = None
 
 
 @dataclass(frozen=True)

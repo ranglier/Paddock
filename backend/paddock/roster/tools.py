@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, clamp_limit, register_kind, register_tool, \
+from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
     require_account
-from paddock.roster import names, queries
+from paddock.roster import depot, names, queries
 
 
 def _list(kind: str, fn):
@@ -120,4 +120,44 @@ register_tool(Tool(
                 "origine du dernier import de chaque famille.",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     handler=_status,
+))
+
+
+def _request_upload(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    if "ticket" in args:
+        try:
+            ticket = int(args["ticket"])
+        except (TypeError, ValueError):
+            raise ToolError("ticket : identifiant entier attendu (donné seul, pour suivre un lien déjà demandé)") \
+                from None
+        try:
+            return depot.ticket_status(ctx.conn, account_id, ticket)
+        except LookupError as exc:
+            raise ToolError(str(exc)) from None
+    made = depot.create_ticket(ctx.conn, account_id)
+    minutes = depot.TICKET_SECONDS // 60
+    base = (ctx.base_url or "").rstrip("/")
+    return {
+        "ticket": made["id"], "url": f"{base}/depot/{made['token']}", "expires_at": depot.iso(made["expires_at"]),
+        "valid_minutes": minutes,
+        "next": (f"Donner ce lien au joueur (valable {minutes} minutes, une seule fois) : il l'ouvre dans son "
+                 "navigateur et y dépose les fichiers d'export d'umadump. Attendre qu'il dise l'avoir fait, puis "
+                 f"appeler request_upload avec ticket={made['id']} pour connaître le résultat de l'import."),
+    }
+
+
+register_tool(Tool(
+    name="request_upload",
+    description="Lien de dépôt pour les fichiers d'export du roster (card_data.json, support_card_data.json, "
+                "trained_chara_data.json ; master.mdb pour un administrateur) : Claude ne peut pas transmettre "
+                "lui-même des fichiers joints à la conversation. Crée un lien vers une page de Paddock, valable 10 "
+                "minutes et une seule fois, où le joueur dépose ses fichiers, importés dans ce compte. Rappeler "
+                "ensuite l'outil avec ticket seul : état (pending, used, expired) et résumé de l'import.",
+    input_schema={
+        "type": "object",
+        "properties": {"ticket": {"type": "integer", "description": "suivi d'un lien déjà demandé (à donner seul)"}},
+        "additionalProperties": False,
+    },
+    handler=_request_upload, write=True,
 ))
