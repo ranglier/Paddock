@@ -158,3 +158,38 @@ class BridgeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ErrorKindsTest(unittest.TestCase):
+    """Intégration C3 : « introuvable » et « conflit de révision » donnent 404 et 409 par le pont, une erreur d'outil
+    lisible par le connecteur."""
+
+    def setUp(self) -> None:
+        def missing(ctx, args):
+            raise toolkit.NotFound("Objet introuvable dans ce compte")
+
+        def conflict(ctx, args):
+            raise toolkit.Conflict("Révision périmée : relisez l'objet")
+        tools = [Tool(name="bridge_missing", description="introuvable", input_schema={"type": "object"},
+                      handler=missing),
+                 Tool(name="bridge_conflict", description="conflit", input_schema={"type": "object"},
+                      handler=conflict, write=True)]
+        for tool in tools:
+            toolkit.TOOLS[tool.name] = tool
+            self.addCleanup(toolkit.TOOLS.pop, tool.name, None)
+        self.server = Server()
+        self.addCleanup(self.server.stop)
+
+    def test_status_codes_and_mcp(self) -> None:
+        from tests.test_core_harness import call_tool, oauth_tokens
+        self.assertTrue(issubclass(toolkit.NotFound, ToolError))
+        self.assertTrue(issubclass(toolkit.Conflict, ToolError))
+        status, out, _ = self.server.admin.call("POST", "/api/t/bridge_missing", {})
+        self.assertEqual((status, out["detail"]), (404, "Objet introuvable dans ce compte"))
+        status, out, _ = self.server.admin.call("POST", "/api/t/bridge_conflict", {})
+        self.assertEqual((status, out["detail"]), (409, "Révision périmée : relisez l'objet"))
+        self.server.admin.call("PUT", "/api/admin/connector", {"enabled": True})
+        token = oauth_tokens(self.server, self.server.admin, "admin", "admin-mot-de-passe")["access_token"]
+        self.assertEqual(call_tool(self.server, token, "bridge_missing"), (True, "Objet introuvable dans ce compte"))
+        self.assertEqual(call_tool(self.server, token, "bridge_conflict"),
+                         (True, "Révision périmée : relisez l'objet"))

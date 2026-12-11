@@ -11,8 +11,8 @@ import json
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_overview, \
-    register_tool, require_account
+from paddock.core.toolkit import Conflict, Kind, NotFound, Tool, ToolContext, ToolError, clamp_limit, register_kind, \
+    register_overview, register_tool, require_account
 from paddock.knowledge import hygiene, model
 from paddock.ref import queries as ref_queries
 
@@ -111,7 +111,7 @@ def _section_get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
     except (TypeError, ValueError):
         row = None
     if row is None:
-        raise ToolError("Section introuvable")
+        raise NotFound("Section introuvable")
     return _section_out(row, text=True)
 
 
@@ -165,7 +165,7 @@ def _ordered_page(conn: sqlite3.Connection, rows: list[sqlite3.Row], offset: Any
 def _note_get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
     note = model.get_note(ctx.conn, ident, require_account(ctx))
     if note is None or note["level"] == "source":
-        raise ToolError("Note introuvable")
+        raise NotFound("Note introuvable")
     return _note_out(hygiene.order_notes(ctx.conn, [note])[0], full=True)
 
 
@@ -244,9 +244,9 @@ def note_update(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     except (TypeError, ValueError):
         row = None
     if row is None:
-        raise ToolError("Note introuvable ou commune à l'instance (non modifiable depuis un compte)")
+        raise NotFound("Note introuvable ou commune à l'instance (non modifiable depuis un compte)")
     if args.get("base_updated_at") and args["base_updated_at"] != row["updated_at"]:
-        raise ToolError(f"La note a changé depuis (modifiée le {row['updated_at']}) : relisez-la avant de la modifier")
+        raise Conflict(f"La note a changé depuis (modifiée le {row['updated_at']}) : relisez-la avant de la modifier")
     fields = {UPDATE_FIELDS[k]: v for k, v in args.items() if k in UPDATE_FIELDS}
     if not fields:
         raise ToolError("Aucun champ à modifier")

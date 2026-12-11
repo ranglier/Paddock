@@ -113,7 +113,7 @@ function PrepEdit({ prep, onSaved }) {
       </select>
       <label htmlFor="pe-notes">Notes</label>
       <textarea id="pe-notes" maxLength={10000} value={form.notes} onChange={set('notes')} />
-      {error && <ErrorBox error={error} onRetry={/périmée/i.test(error.message) ? onSaved : undefined} />}
+      {error && <ErrorBox error={error} onRetry={error.status === 409 ? onSaved : undefined} />}
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
     </form>
   );
@@ -390,7 +390,7 @@ function Attachment({ a, onChanged }) {
       </div>
       <label htmlFor={`${idBase}-note`}>Note</label>
       <input id={`${idBase}-note`} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-      {error && <ErrorBox error={error} onRetry={/périmée/i.test(error.message) ? onChanged : undefined} />}
+      {error && <ErrorBox error={error} onRetry={error.status === 409 ? onChanged : undefined} />}
       <div className="actions">
         <button type="button" className="small" disabled={!dirty || busy} onClick={save}>Enregistrer</button>
         <button type="button" className="small danger" disabled={busy} onClick={detach}>Détacher</button>

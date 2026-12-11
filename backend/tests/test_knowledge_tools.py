@@ -110,9 +110,9 @@ class KnowledgeToolsTest(DbTestCase):
                                             "base_updated_at": note["updated_at"]})["note"]
         self.assertEqual(updated["text"], "Texte corrigé")
         self.assertEqual(updated["state"], "to_validate")
-        with self.assertRaises(ToolError):
+        with self.assertRaises(toolkit.Conflict):
             self.call("note_update", {"id": note["id"], "text": "x", "base_updated_at": "2000-01-01T00:00:00Z"})
-        with self.assertRaises(ToolError):
+        with self.assertRaises(toolkit.NotFound):
             self.call("note_update", {"id": note["id"], "text": "x"}, account_id=self.other_id)
         with self.assertRaises(ToolError):
             self.call("note_update", {"id": note["id"], "state": "validated"})

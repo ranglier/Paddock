@@ -28,6 +28,15 @@ class ToolError(Exception):
     """Erreur à renvoyer telle quelle à l'appelant (message en français, sans détail interne)."""
 
 
+class NotFound(ToolError):
+    """Objet introuvable dans ce compte (ou inexistant) : 404 par le pont HTTP, erreur d'outil pour le connecteur."""
+
+
+class Conflict(ToolError):
+    """Révision périmée ou état incompatible : l'objet a changé depuis sa lecture, le relire avant de réessayer.
+    409 par le pont HTTP, erreur d'outil pour le connecteur."""
+
+
 @dataclass
 class ToolContext:
     """Contexte d'un appel. conn : connexion dans une transaction ouverte par le socle (écriture si l'outil ou

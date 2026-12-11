@@ -10,7 +10,7 @@ import json
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import ToolError
+from paddock.core.toolkit import NotFound, ToolError
 from paddock.roster import names as ref_names
 from paddock.roster.parser import ANCESTOR_POSITIONS, APTITUDE_KEYS
 
@@ -242,7 +242,7 @@ def get_veteran(conn: sqlite3.Connection, account_id: int, ident: Any) -> dict[s
     row = conn.execute(f"{VETERAN_SELECT} WHERE v.account_id = ? AND v.trained_chara_id = ?",
                        (account_id, trained_id)).fetchone()
     if row is None:
-        raise ToolError("Vétéran introuvable dans ce compte")
+        raise NotFound("Vétéran introuvable dans ce compte")
     key = (account_id, trained_id)
     factors: dict[int, list[dict[str, int]]] = {}
     for r in conn.execute("SELECT position_id, factor_id, level FROM roster_veteran_factors "
@@ -357,7 +357,7 @@ def annotate_veteran(conn: sqlite3.Connection, account_id: int, trained_chara_id
     trained_id = _ident(trained_chara_id, "Vétéran")
     if not conn.execute("SELECT 1 FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
                         (account_id, trained_id)).fetchone():
-        raise ToolError("Vétéran introuvable dans ce compte")
+        raise NotFound("Vétéran introuvable dans ce compte")
     values: dict[str, Any] = {}
     if "tags" in changes:
         tags = changes["tags"]

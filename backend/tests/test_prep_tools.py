@@ -83,7 +83,7 @@ class TreeTest(PrepTestCase):
         self.assertEqual(out["item"]["target"]["description"]["weather"], "rainy")
         self.assertIsNone(out["item"]["target"]["description"]["start_at"])
         self.assertEqual(out["item"]["target"]["description"]["surface"], "turf")
-        with self.assertRaisesRegex(ToolError, "Révision périmée"):
+        with self.assertRaisesRegex(toolkit.Conflict, "Révision périmée"):
             self.tool("prep_update", {"node": "preparation", "id": ids["prep"], "base_revision": 1,
                                       "changes": {"title": "x"}})
         run = self.tool("prep_update", {"node": "run", "id": ids["run"], "base_revision": 1,
@@ -116,7 +116,7 @@ class TreeTest(PrepTestCase):
         out = self.tool("prep_attach_veteran", {"run_id": ids["run"], "veteran_id": 5003, "label": "discarded",
                                                 "base_revision": 1})
         self.assertEqual((out["item"]["label"], out["item"]["revision"]), ("discarded", 2))
-        with self.assertRaisesRegex(ToolError, "Révision périmée"):
+        with self.assertRaisesRegex(toolkit.Conflict, "Révision périmée"):
             self.tool("prep_detach_veteran", {"run_id": ids["run"], "veteran_id": 5003, "base_revision": 1})
         self.tool("prep_detach_veteran", {"run_id": ids["run"], "veteran_id": 5003})
         self.assertEqual(self.get(ids["prep"])["counts"]["veterans"], 1)
@@ -136,7 +136,7 @@ class TreeTest(PrepTestCase):
         ids = self.build_tree()
         self.tool("prep_remove", {"node": "run", "id": ids["parent_run"], "base_revision": 1})
         self.assertEqual(self.count("prep_runs"), 1)
-        with self.assertRaisesRegex(ToolError, "Révision périmée"):
+        with self.assertRaisesRegex(toolkit.Conflict, "Révision périmée"):
             self.tool("prep_remove", {"node": "preparation", "id": ids["prep"], "base_revision": 7})
         out = self.tool("prep_remove", {"node": "preparation", "id": ids["prep"], "base_revision": 1})
         self.assertEqual(out["removed"], {"node": "preparation", "id": ids["prep"]})
@@ -144,7 +144,7 @@ class TreeTest(PrepTestCase):
         for table in ("prep_preparations", "prep_candidates", "prep_runs", "prep_run_veterans"):
             self.assertEqual(self.count(table), 0, table)
         self.assertEqual(self.count("roster_veterans"), 4)
-        with self.assertRaisesRegex(ToolError, "introuvable"):
+        with self.assertRaisesRegex(toolkit.NotFound, "introuvable"):
             self.get(ids["prep"])
 
     def test_child_change_touches_preparation(self) -> None:
@@ -161,7 +161,7 @@ class IsolationTest(PrepTestCase):
         ids = self.build_tree()
         other = self.other_id
         self.assertEqual(self.list(account_id=other)["total"], 0)
-        with self.assertRaisesRegex(ToolError, "introuvable"):
+        with self.assertRaisesRegex(toolkit.NotFound, "introuvable"):
             self.get(ids["prep"], account_id=other)
         attempts = [
             ("prep_update", {"node": "preparation", "id": ids["prep"], "base_revision": 1,
@@ -175,15 +175,15 @@ class IsolationTest(PrepTestCase):
             ("run_compare", {"run_id": ids["run"]}),
         ]
         for name, args in attempts:
-            with self.assertRaisesRegex(ToolError, "introuvable", msg=name):
+            with self.assertRaisesRegex(toolkit.NotFound, "introuvable", msg=name):
                 self.tool(name, args, account_id=other)
         self.assertEqual(self.get(ids["prep"])["counts"], {"candidates": 1, "runs": 2, "veterans": 2})
 
     def test_cannot_use_veteran_of_another_account(self) -> None:
         ids = self.build_tree()
-        with self.assertRaisesRegex(ToolError, "Vétéran 6001 introuvable"):
+        with self.assertRaisesRegex(toolkit.NotFound, "Vétéran 6001 introuvable"):
             self.tool("prep_attach_veteran", {"run_id": ids["run"], "veteran_id": 6001})
-        with self.assertRaisesRegex(ToolError, "Vétéran 6001 introuvable"):
+        with self.assertRaisesRegex(toolkit.NotFound, "Vétéran 6001 introuvable"):
             self.tool("prep_update", {"node": "run", "id": ids["run"], "base_revision": 1,
                                       "changes": {"parents": {"owned": {"veteran_id": 6001}}}})
 
@@ -274,5 +274,5 @@ class WithoutReferenceTest(PrepTestCase):
         self.assertEqual(run["keep_rule"][0]["skills"], [{"skill_id": 123, "name": None}])
         got = self.get(prep_id)
         self.assertEqual(got["target"]["cm"], {"id": 99, "found": False})
-        with self.assertRaisesRegex(ToolError, "Vétéran 9999 introuvable"):
+        with self.assertRaisesRegex(toolkit.NotFound, "Vétéran 9999 introuvable"):
             self.tool("prep_attach_veteran", {"run_id": run["id"], "veteran_id": 9999})

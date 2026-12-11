@@ -12,7 +12,7 @@ Mêmes règles que le connecteur (mcp.py) : transaction en lecture seule sauf ou
 compte jamais pris dans un paramètre. Le contrôle de l'origine des POST est fait par le middleware. L'interrupteur
 du connecteur ne s'applique pas ici (il coupe Claude, pas l'interface) et les appels ne vont pas au journal du
 connecteur. Erreurs : {"detail": "message en français"} avec 400 (ToolError, paramètre invalide), 403 (outil
-réservé), 404 (kind ou outil inconnu).
+réservé), 404 (kind ou outil inconnu, toolkit.NotFound), 409 (toolkit.Conflict : révision périmée).
 """
 
 from __future__ import annotations
@@ -43,12 +43,17 @@ def _kind(name: str) -> toolkit.Kind:
 
 
 def _run(request: Request, work, write: bool = False) -> Any:
-    """work(ctx, user) dans une transaction ; ToolError -> 400, écriture interdite -> 500 explicite."""
+    """work(ctx, user) dans une transaction ; NotFound -> 404, Conflict -> 409, autre ToolError -> 400, écriture
+    interdite -> 500 explicite."""
     user = auth.current_user(request)
     path = settings(request).db_path
     try:
         with db.transaction(path, write=write) as conn:
             return work(mcp.context(conn, user, path, connector.public_base(request)), user)
+    except toolkit.NotFound as exc:
+        raise HTTPException(404, str(exc)) from None
+    except toolkit.Conflict as exc:
+        raise HTTPException(409, str(exc)) from None
     except ToolError as exc:
         raise HTTPException(400, str(exc)) from None
     except sqlite3.OperationalError as exc:

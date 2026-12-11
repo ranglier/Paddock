@@ -76,6 +76,8 @@ Un domaine n'écrit pas de code MCP ni de route générique. Dans `tools.py`, il
 - des `Kind` : familles d'objets servies par `search`, `list` et `get` (`name`, `scope` « ref » ou « account »,
   `description`, `list`, `get`, `search` facultatif, `filters`, `freshness` facultatif) ;
 - des `Tool` : outils propres (`name`, `description`, `input_schema`, `handler`, `write`, `admin_only`) ;
+- leurs erreurs : `ToolError`, ou ses sous-classes `NotFound` (introuvable dans ce compte) et `Conflict` (révision
+  périmée) ;
 - des blocs d'état de l'outil overview : `register_overview(nom, fn(ctx))`.
 
 Chaque fonction reçoit un `ToolContext` :
@@ -145,8 +147,10 @@ Toutes les routes sont sous `/api/`, donc protégées par la session ; le compte
 
 Mêmes règles que le connecteur : transaction en lecture seule sauf outil `write=True`, `admin_only` appliqué, compte
 jamais pris dans un paramètre (un filtre inconnu est refusé). Erreurs : `{"detail": "message en français"}` avec 400
-(`ToolError`, paramètre invalide), 403 (outil réservé, origine refusée), 404 (kind ou outil inconnu), 500 si un outil
-en lecture seule tente d'écrire. L'interrupteur du connecteur ne coupe pas le pont et les appels du pont ne vont pas
+(`ToolError`, paramètre invalide), 403 (outil réservé, origine refusée), 404 (kind ou outil inconnu,
+`toolkit.NotFound`), 409 (`toolkit.Conflict` : révision périmée, l'objet a changé depuis sa lecture), 500 si un outil
+en lecture seule tente d'écrire. Le connecteur rend ces deux sous-classes de `ToolError` comme toute erreur d'outil
+(`isError`, message en français). L'interrupteur du connecteur ne coupe pas le pont et les appels du pont ne vont pas
 au journal du connecteur.
 
 ## Envoi des fichiers, de bout en bout

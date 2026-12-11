@@ -11,7 +11,7 @@ import re
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import ToolError
+from paddock.core.toolkit import Conflict, NotFound, ToolError
 from paddock.prep import common, rules
 from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
@@ -255,7 +255,7 @@ def prep_row(conn: sqlite3.Connection, account_id: int, ident: Any) -> sqlite3.R
     row = conn.execute("SELECT * FROM prep_preparations WHERE id = ? AND account_id = ?",
                        (_ident(ident, "Préparation"), account_id)).fetchone()
     if row is None:
-        raise ToolError("Préparation introuvable dans ce compte")
+        raise NotFound("Préparation introuvable dans ce compte")
     return row
 
 
@@ -263,7 +263,7 @@ def candidate_row(conn: sqlite3.Connection, account_id: int, ident: Any) -> sqli
     row = conn.execute("SELECT * FROM prep_candidates WHERE id = ? AND account_id = ?",
                        (_ident(ident, "Candidate"), account_id)).fetchone()
     if row is None:
-        raise ToolError("Candidate introuvable dans ce compte")
+        raise NotFound("Candidate introuvable dans ce compte")
     return row
 
 
@@ -272,7 +272,7 @@ def run_row(conn: sqlite3.Connection, account_id: int, ident: Any) -> sqlite3.Ro
                           JOIN prep_candidates c ON c.id = r.candidate_id
                           WHERE r.id = ? AND r.account_id = ?""", (_ident(ident, "Run"), account_id)).fetchone()
     if row is None:
-        raise ToolError("Run introuvable dans ce compte")
+        raise NotFound("Run introuvable dans ce compte")
     return row
 
 
@@ -294,7 +294,7 @@ def check_revision(row: sqlite3.Row, base_revision: Any, label: str, required: b
     if isinstance(base_revision, bool) or not isinstance(base_revision, int):
         raise ToolError("base_revision : entier attendu")
     if base_revision != row["revision"]:
-        raise ToolError(f"Révision périmée : {label} est en révision {row['revision']} (base_revision "
+        raise Conflict(f"Révision périmée : {label} est en révision {row['revision']} (base_revision "
                         f"{base_revision}) ; relire puis réessayer")
 
 
@@ -402,7 +402,7 @@ def attach_veteran(conn: sqlite3.Connection, account_id: int, args: dict[str, An
                                             "trained_chara_id": veteran, **values})
     else:
         if args.get("base_revision") is None:
-            raise ToolError(f"Vétéran {veteran} déjà rattaché à cette run : fournir base_revision (révision "
+            raise Conflict(f"Vétéran {veteran} déjà rattaché à cette run : fournir base_revision (révision "
                             f"{existing['revision']}) pour modifier l'étiquette ou la note")
         check_revision(existing, args["base_revision"], f"rattachement du vétéran {veteran}")
         _update(conn, "prep_run_veterans", existing["id"], values)

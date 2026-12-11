@@ -10,7 +10,7 @@ import re
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import ToolError
+from paddock.core.toolkit import NotFound, ToolError
 
 STYLES = ("front", "pace", "late", "end")
 SURFACES = ("turf", "dirt")
@@ -185,5 +185,5 @@ def veteran_summary(row: sqlite3.Row, names: Names) -> dict[str, Any]:
 def require_veteran(conn: sqlite3.Connection, account_id: int, trained_id: Any) -> int:
     ident = integer(trained_id, "veteran_id")
     if veteran_row(conn, account_id, ident) is None:
-        raise ToolError(f"Vétéran {ident} introuvable dans ce compte")
+        raise NotFound(f"Vétéran {ident} introuvable dans ce compte")
     return ident

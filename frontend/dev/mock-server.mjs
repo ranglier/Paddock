@@ -331,7 +331,9 @@ function tool(name, args) {
 }
 
 function prepTool(name, args) {
-  const conflict = () => { throw new Error('Révision périmée : la préparation a changé, relisez-la.'); };
+  const conflict = () => {
+    throw Object.assign(new Error('Révision périmée : la préparation a changé, relisez-la.'), { status: 409 });
+  };
   if (name === 'prep_update' && args.node === 'preparation') {
     const p = PREPS.find((x) => x.id === args.id);
     if (!p) throw new Error('Préparation introuvable');

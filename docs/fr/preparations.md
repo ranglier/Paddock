@@ -30,7 +30,9 @@ préparation
 
 - Chaque nœud (préparation, candidate, run, rattachement) porte une `revision` (entier, 1 à la création, +1 à
   chaque modification du nœud lui-même). Toute modification et toute suppression fournit `base_revision` ; si le
-  nœud a changé entre-temps, l'outil refuse avec le message « Révision périmée … ». Relire, puis réessayer.
+  nœud a changé entre-temps, l'outil refuse avec le message « Révision périmée … » (`toolkit.Conflict` : 409 par le pont HTTP, erreur
+  d'outil pour le connecteur). Relire, puis réessayer. Un nœud d'un autre compte ou inexistant donne
+  `toolkit.NotFound` (404 par le pont).
 - Modifier un enfant ne change pas la révision du parent, mais met à jour `updated_at` de la préparation (date de
   modification affichée dans la liste).
 - Supprimer une préparation supprime ses candidates, leurs runs et les rattachements (cascade). Les vétérans
