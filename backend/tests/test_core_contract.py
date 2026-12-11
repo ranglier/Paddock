@@ -139,7 +139,7 @@ class ContractTest(unittest.TestCase):
 
 class SearchMergeTest(unittest.TestCase):
     def test_each_kind_gets_its_share(self) -> None:
-        # Essai de bout en bout : « Oguri » renvoyait 24 sections du document et aucune uma, aucun vétéran (les
+        # Essai de bout en bout : le nom d'une uma renvoyait 24 sections du document et aucune uma, aucun vétéran (les
         # résultats étaient pris kind après kind dans l'ordre alphabétique).
         from paddock.core import mcp
         per_kind = [("a", [{"id": i} for i in range(30)]), ("b", [{"id": "b1"}, {"id": "b2"}]), ("c", [])]
