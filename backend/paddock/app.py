@@ -6,6 +6,7 @@ core/PROVENANCE.md.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import importlib
@@ -31,6 +32,7 @@ import paddock
 from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
 from paddock.core.config import Settings, load_settings
 from paddock.core.web import RequestValidationError
+from paddock.watch import versions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("paddock")
@@ -163,9 +165,14 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
+        # Veille des versions du jeu (watch/versions.py) : ne fait rien sans PADDOCK_WATCH_ENABLED.
+        watch = asyncio.create_task(versions.run_forever(cfg.db_path), name="paddock-veille")
         try:
             yield
         finally:
+            watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watch
             lock.close()
 
     app = Starlette(
