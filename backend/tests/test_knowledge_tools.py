@@ -92,7 +92,10 @@ class KnowledgeToolsTest(DbTestCase):
         listed = self.kind_call("note", "list", {}, 0, 25)
         self.assertEqual(sorted(n["id"] for n in listed["items"]), sorted([mine["id"], common]))
         self.assertEqual(listed["total"], 2)
-        self.assertEqual(self.kind_call("note", "get", common)["scope"], "commune")
+        got = self.kind_call("note", "get", common)
+        self.assertEqual((got["scope"], got["scope_label"]), ("shared", "commune"))
+        mine_got = self.kind_call("note", "get", mine["id"])
+        self.assertEqual((mine_got["scope"], mine_got["scope_label"]), ("account", "compte"))
         with self.assertRaises(ToolError):
             self.kind_call("note", "get", theirs["id"])
         found = self.kind_call("note", "search", "factice", 10)

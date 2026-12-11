@@ -37,8 +37,8 @@ function NoteCard({ note, onReviewed, full }) {
     }
   };
   const proposed = note.state === 'to_validate' && note.author === 'claude';
-  // Une note commune à l'instance (scope « commune ») ne se revoit pas depuis un compte.
-  const reviewable = note.scope !== 'commune' && onReviewed;
+  // Une note commune à l'instance (scope « shared ») ne se revoit pas depuis un compte.
+  const reviewable = note.scope !== 'shared' && onReviewed;
   return (
     <article className="card note">
       {proposed && <p className="warning small">Proposée par Claude : à valider par vous.</p>}

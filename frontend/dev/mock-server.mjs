@@ -121,18 +121,20 @@ function veteranDetail(v) {
 const NOTES = [
   { id: 11, level: 'fact', level_label: 'fait', title: 'Durée des skills', text: 'La durée d\'un skill dépend de la '
     + 'longueur de la course (note inventée pour la démonstration).', status: 'document', status_label: 'document',
-  state: 'to_validate', state_label: 'à valider', author: 'claude', scope: 'compte',
+  state: 'to_validate', state_label: 'à valider', author: 'claude', scope: 'account', scope_label: 'compte',
   source: { label: 'Document de référence (démo)', url: null, date: '2025-11-14' }, links: [{ type: 'skill',
     key: '80001' }], age_days: 0, created_at: ago(0), updated_at: ago(0), reviewed_at: null, due: true,
   due_reasons: ['proposée par Claude'] },
   { id: 12, level: 'rule', level_label: 'règle', title: null, text: 'Toujours vérifier l\'aptitude Medium avant de '
     + 'garder une run (règle inventée).', status: 'heuristic', status_label: 'heuristique', state: 'validated',
-  state_label: 'validée', author: 'player', scope: 'compte', source: { label: 'Joueur', url: null, date: null },
+  state_label: 'validée', author: 'player', scope: 'account', scope_label: 'compte',
+  source: { label: 'Joueur', url: null, date: null },
   links: [], age_days: 200, created_at: ago(200), updated_at: ago(200), reviewed_at: ago(200), due: true,
   due_reasons: ['six mois sans revue'] },
   { id: 13, level: 'fact', level_label: 'fait', title: 'Effet de piste', text: 'Fait inventé, vérifié en jeu pour '
     + 'la démonstration.', status: 'verified_in_game', status_label: 'vérifié en jeu', state: 'to_fix',
-  state_label: 'à corriger', author: 'player', scope: 'compte', source: { label: 'Essai en jeu', url: null,
+  state_label: 'à corriger', author: 'player', scope: 'account', scope_label: 'compte',
+  source: { label: 'Essai en jeu', url: null,
     date: '2026-11-30' }, links: [{ type: 'cm', key: '3' }], age_days: 11, created_at: ago(11), updated_at: ago(11),
   reviewed_at: ago(11), due: true, due_reasons: ['marquée à corriger'] },
 ];

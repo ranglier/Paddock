@@ -23,8 +23,9 @@ Rattachements (`knowledge_links`, plusieurs par note) : type `skill`, `uma`, `su
 `general`, et identifiant du jeu ou clé libre (en texte). Un fait tiré d'une section de source garde le lien
 vers elle (`source_note_id`).
 
-Visibilité : un compte voit les notes communes et les siennes, jamais celles d'un autre compte. Il ne modifie et
-ne revoit que les siennes.
+Visibilité : un compte voit les notes communes et les siennes, jamais celles d'un autre compte. Chaque note renvoyée
+porte `scope` (`shared` : commune à l'instance, `account` : du compte ; valeur interne stable) et `scope_label`
+(« commune », « compte »). Il ne modifie et ne revoit que les siennes.
 
 Recherche plein texte : index FTS5 (`knowledge_notes_fts`, présent dans le `sqlite3` de Python 3.13), tenu à jour
 par déclencheurs, sans accents (`remove_diacritics`), chaque mot cherché en début de mot.

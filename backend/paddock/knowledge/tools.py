@@ -35,7 +35,7 @@ def _note_out(note: dict[str, Any], full: bool = False) -> dict[str, Any]:
         "text": text, "truncated": truncated,
         "status": note["status"], "status_label": note["status_label"],
         "state": note["state"], "state_label": note["state_label"],
-        "author": note["author"], "scope": note["scope"],
+        "author": note["author"], "scope": note["scope"], "scope_label": note["scope_label"],
         "source": {"label": note["source_label"], "url": note["source_url"], "date": note["source_date"]},
         "source_note_id": note.get("source_note_id"),
         "links": note.get("links", []),

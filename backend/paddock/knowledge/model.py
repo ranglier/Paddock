@@ -66,6 +66,10 @@ def age_days(value: str | None, now: datetime | None = None) -> int | None:
     return max(0, ((now or utc_now()) - moment).days)
 
 
+# Portée d'une note : valeur interne stable (anglais) -> libellé français.
+SCOPES = {"shared": "commune", "account": "compte"}
+
+
 def visible_clause(alias: str = "n") -> str:
     """Condition SQL de visibilité (un paramètre : le compte)."""
     return f"({alias}.account_id IS NULL OR {alias}.account_id = ?)"
@@ -194,7 +198,8 @@ def note_dict(row: sqlite3.Row, links: list[dict[str, str]] | None = None,
     data["status_label"] = STATUSES[data["status"]]
     data["state_label"] = STATES[data["state"]]
     data["author_label"] = AUTHORS[data["author"]]
-    data["scope"] = "commune" if data["account_id"] is None else "compte"
+    data["scope"] = "shared" if data["account_id"] is None else "account"
+    data["scope_label"] = SCOPES[data["scope"]]
     data["age_days"] = age_days(data.get("reviewed_at") or data.get("created_at"), now)
     if links is not None:
         data["links"] = links
