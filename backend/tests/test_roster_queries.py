@@ -147,20 +147,32 @@ class VeteranFiltersTest(RosterToolsTestCase):
 class ToolsTest(RosterToolsTestCase):
     def test_annotate_and_read_back(self) -> None:
         result = self.call_tool("annotate_veteran", {"id": 5001, "tags": ["keep_parent", "candidate"],
-                                                     "note": "à garder", "prep_id": 4})
+                                                     "note": "à garder"})
         self.assertEqual(result["annotation"]["tags"], ["keep_parent", "candidate"])
+        self.assertNotIn("prep_id", result["annotation"])
         result = self.call_tool("annotate_veteran", {"id": 5001, "note": "revu"})
         self.assertEqual(result["annotation"]["tags"], ["keep_parent", "candidate"])
-        self.assertEqual(result["annotation"]["prep_id"], 4)
-        result = self.call_tool("annotate_veteran", {"id": 5001, "prep_id": None, "tags": []})
-        self.assertEqual((result["annotation"]["tags"], result["annotation"]["prep_id"]), ([], None))
+        result = self.call_tool("annotate_veteran", {"id": 5001, "tags": []})
+        self.assertEqual(result["annotation"]["tags"], [])
         self.assertEqual(self.call_get("veteran", 5001)["annotation"]["note"], "revu")
+        self.assertNotIn("prep_id", self.call_get("veteran", 5001)["annotation"])
 
     def test_annotate_rejects_bad_input(self) -> None:
         for args in ({"id": 9999, "note": "x"}, {"id": 5001, "tags": ["favorite"]}, {"id": 5001},
-                     {"id": 5001, "note": 3}, {"id": 5001, "prep_id": "a"}):
+                     {"id": 5001, "note": 3}, {"id": 5001, "inconnu": 1}):
             with self.assertRaises(ToolError, msg=args):
                 self.call_tool("annotate_veteran", args)
+
+    def test_prep_id_no_longer_accepted(self) -> None:
+        """Revue de sécurité B3 et intégration C4 : prep_id n'était pas vérifié (préparation d'un autre compte) et
+        doublait les rattachements prep_run_veterans, qui font foi. Il est refusé et rien n'est écrit."""
+        for value in (4, None):
+            with self.assertRaises(ToolError) as caught:
+                self.call_tool("annotate_veteran", {"id": 5001, "note": "x", "prep_id": value})
+            self.assertIn("prep_id", str(caught.exception))
+        rows = self.conn().execute("SELECT COUNT(*) FROM roster_veteran_notes WHERE prep_id IS NOT NULL "
+                                   "OR note = 'x'").fetchone()[0]
+        self.assertEqual(rows, 0)
 
     def test_roster_status(self) -> None:
         self.import_files(modified(base_export(), "trained_chara_data.json", lambda d: d.pop()))

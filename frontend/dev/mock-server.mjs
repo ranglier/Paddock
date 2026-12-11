@@ -84,13 +84,13 @@ function veteran(id, cardId, score, apt, extra = {}) {
     aptitudes: { turf: 'A', dirt: 'G', short: 'C', mile: 'B', middle: apt, long: 'B', front: 'C', pace: 'A',
       late: 'B', end: 'E' },
     running_style: 2, status: 'in_game', left_at: null,
-    annotation: { tags: [], note: '', prep_id: null, updated_at: null }, ...extra,
+    annotation: { tags: [], note: '', updated_at: null }, ...extra,
   };
 }
 const VETERANS = EMPTY ? [] : [
   veteran(101, 900101, 14210, 'A', { annotation: { tags: ['keep_parent'], note: 'Bonne lignée Speed.',
-    prep_id: null, updated_at: ago(3) } }),
-  veteran(102, 900301, 13950, 'S', { annotation: { tags: ['candidate'], note: '', prep_id: 1, updated_at: ago(1) } }),
+    updated_at: ago(3) } }),
+  veteran(102, 900301, 13950, 'S', { annotation: { tags: ['candidate'], note: '', updated_at: ago(1) } }),
   veteran(103, 900201, 12020, 'B'),
   veteran(104, 900101, 11880, 'A', { status: 'left', left_at: ago(20) }),
 ];
@@ -322,7 +322,7 @@ function tool(name, args) {
     case 'annotate_veteran': {
       const v = VETERANS.find((x) => x.id === args.id);
       if (!v) throw new Error('Vétéran introuvable dans ce compte');
-      for (const k of ['tags', 'note', 'prep_id']) if (k in args) v.annotation[k] = args[k];
+      for (const k of ['tags', 'note']) if (k in args) v.annotation[k] = args[k];
       v.annotation.updated_at = new Date().toISOString();
       return { id: v.id, annotation: v.annotation, freshness: rosterFresh('veterans') };
     }

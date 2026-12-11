@@ -4,7 +4,6 @@ import {
   APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Pager, STAT_LABELS, Segments, Stars, TAG_LABELS,
   TableWrap, freshnessAt, nameOf, useLoad,
 } from '../ui.jsx';
-import { PREP_KIND, prepTitle } from './prepModel.js';
 
 const PAGE = 50;
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
@@ -180,11 +179,9 @@ function Annotation({ veteran, onSaved }) {
   const a = veteran.annotation || {};
   const [tags, setTags] = useState(a.tags || []);
   const [note, setNote] = useState(a.note || '');
-  const [prepId, setPrepId] = useState(a.prep_id ?? '');
   const [message, setMessage] = useState(null);
   const [busy, setBusy] = useState(false);
-  const preps = useLoad(() => bridge.list(PREP_KIND, {}, 0, 100), []);
-  useEffect(() => { setTags(a.tags || []); setNote(a.note || ''); setPrepId(a.prep_id ?? ''); },
+  useEffect(() => { setTags(a.tags || []); setNote(a.note || ''); },
     [veteran.id, a.updated_at]);
 
   const toggle = (t) => setTags(tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t]);
@@ -194,7 +191,7 @@ function Annotation({ veteran, onSaved }) {
     setMessage(null);
     try {
       const out = await bridge.tool('annotate_veteran',
-        { id: veteran.id, tags, note, prep_id: prepId === '' ? null : Number(prepId) });
+        { id: veteran.id, tags, note });
       onSaved(out.annotation);
       setMessage({ ok: true, text: 'Annotation enregistrée.' });
     } catch (err) {
@@ -203,7 +200,6 @@ function Annotation({ veteran, onSaved }) {
       setBusy(false);
     }
   };
-  const prepItems = preps.data?.items || [];
   return (
     <form onSubmit={save}>
       <fieldset className="plain">
@@ -217,19 +213,7 @@ function Annotation({ veteran, onSaved }) {
       </fieldset>
       <label htmlFor="ann-note">Note</label>
       <textarea id="ann-note" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-      <label htmlFor="ann-prep">Préparation rattachée</label>
-      {preps.error ? (
-        <input id="ann-prep" inputMode="numeric" value={prepId} placeholder="numéro de préparation"
-          onChange={(e) => setPrepId(e.target.value.replace(/\D/g, ''))} />
-      ) : (
-        <select id="ann-prep" value={prepId} onChange={(e) => setPrepId(e.target.value)}>
-          <option value="">Aucune</option>
-          {prepId !== '' && !prepItems.some((p) => String(p.id) === String(prepId)) && (
-            <option value={prepId}>Préparation {prepId}</option>
-          )}
-          {prepItems.map((p) => <option key={p.id} value={p.id}>{prepTitle(p)}</option>)}
-        </select>
-      )}
+      <p className="muted small">Le rattachement à une préparation se fait depuis l'écran Préparations (run).</p>
       {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
       {a.updated_at && <p className="muted small">Annotation modifiée le {formatDate(a.updated_at)}.</p>}

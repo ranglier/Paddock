@@ -86,7 +86,13 @@ register_kind(Kind(
 
 def _annotate(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     account_id = require_account(ctx)
-    changes = {k: args[k] for k in ("tags", "note", "prep_id") if k in args}
+    if "prep_id" in args:
+        raise ToolError("prep_id n'est plus accepté : un vétéran se rattache à une préparation par les outils de "
+                        "préparation (prep_attach_veteran)")
+    unknown = sorted(set(args) - {"id", "tags", "note"})
+    if unknown:
+        raise ToolError(f"Argument(s) inconnu(s) : {', '.join(unknown)} (attendus : id, tags, note)")
+    changes = {k: args[k] for k in ("tags", "note") if k in args}
     result = queries.annotate_veteran(ctx.conn, account_id, args.get("id"), changes)
     return {**result, "freshness": queries.freshness(ctx.conn, account_id, "veterans")}
 
@@ -98,7 +104,7 @@ def _status(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 register_tool(Tool(
     name="annotate_veteran",
     description="Pose l'annotation d'un vétéran du compte : étiquettes (keep_parent = parent à garder, candidate, "
-                "reserve), note libre, rattachement à une préparation. Seuls les champs fournis changent ; tags "
+                "reserve) et note libre. Seuls les champs fournis changent ; tags "
                 "remplace la liste. L'annotation survit aux imports et à la sortie du jeu du vétéran.",
     input_schema={
         "type": "object",
@@ -106,7 +112,6 @@ register_tool(Tool(
             "id": {"type": "integer", "description": "trained_chara_id du vétéran"},
             "tags": {"type": "array", "items": {"type": "string", "enum": list(queries.TAGS)}},
             "note": {"type": "string", "maxLength": queries.NOTE_MAX},
-            "prep_id": {"type": ["integer", "null"], "description": "préparation rattachée, null pour détacher"},
         },
         "required": ["id"],
         "additionalProperties": False,

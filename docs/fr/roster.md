@@ -102,7 +102,7 @@ Clés lues mais non gardées : `viewer_id`, `owner_viewer_id` du vétéran (0 da
 | `roster_supports` | cartes support possédées, clé (compte, carte) |
 | `roster_veterans` | vétérans, clé (compte, `trained_chara_id`) ; `left_at` : sorti du jeu |
 | `roster_veteran_skills`, `_factors`, `_ancestors`, `_saddles`, `_deck` | tables filles (position 0 : le vétéran) |
-| `roster_veteran_notes` | annotations : `keep_parent`, `candidate`, `reserve`, note, `prep_id` |
+| `roster_veteran_notes` | annotations : `keep_parent`, `candidate`, `reserve`, note ; `prep_id` obsolète (voir plus bas) |
 
 Chaque ligne d'import porte `source` (`umadump`), `import_id` (dernier import qui l'a modifiée) et `updated_at`.
 
@@ -141,9 +141,14 @@ scénario (`scenario_name`), cartes du deck, victoires (`wins` : `saddle_id`, `n
 pour chaque ancêtre. Un bloc `reference` indique si le référentiel est importé et sa date ; sans référentiel, les
 noms valent `null` et la réponse reste valide.
 
-Outils : `annotate_veteran` (écriture : `id`, `tags`, `note`, `prep_id`) et `roster_status` (volumes, date et
+Outils : `annotate_veteran` (écriture : `id`, `tags`, `note` ; `prep_id` refusé) et `roster_status` (volumes, date et
 origine du dernier import de chaque famille). Chaque réponse porte un bloc `freshness` (date du dernier import
 contenant le fichier de la famille).
+
+Rattachement d'un vétéran à une préparation : par les outils de préparation (`prep_attach_veteran`, table
+`prep_run_veterans`), qui font foi. La colonne `roster_veteran_notes.prep_id` est obsolète : ni lue ni écrite, gardée
+en base (pas de migration destructive). `annotate_veteran` refuse `prep_id` (il n'était pas vérifié comme
+appartenant au compte : revue de sécurité, B3).
 
 ## Envoi des fichiers
 

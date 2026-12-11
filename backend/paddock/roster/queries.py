@@ -173,7 +173,7 @@ VETERAN_BASE = ("roster_veterans v LEFT JOIN roster_veteran_notes n "
 
 def _annotation(row: sqlite3.Row) -> dict[str, Any]:
     tags = [t for t in TAGS if row[t]] if row["n_updated_at"] is not None else []
-    return {"tags": tags, "note": row["note"] or "", "prep_id": row["prep_id"], "updated_at": row["n_updated_at"]}
+    return {"tags": tags, "note": row["note"] or "", "updated_at": row["n_updated_at"]}
 
 
 def _veteran(row: sqlite3.Row) -> dict[str, Any]:
@@ -188,7 +188,7 @@ def _veteran(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-VETERAN_SELECT = (f"SELECT v.*, n.keep_parent, n.candidate, n.reserve, n.note, n.prep_id, "
+VETERAN_SELECT = (f"SELECT v.*, n.keep_parent, n.candidate, n.reserve, n.note, "
                   f"n.updated_at AS n_updated_at FROM {VETERAN_BASE}")
 
 
@@ -351,7 +351,9 @@ def search_veterans(conn: sqlite3.Connection, account_id: int, query: str, limit
 def annotate_veteran(conn: sqlite3.Connection, account_id: int, trained_chara_id: Any,
                      changes: dict[str, Any]) -> dict[str, Any]:
     """Pose ou modifie l'annotation d'un vétéran du compte. changes : tags (liste, remplace les étiquettes),
-    note (texte), prep_id (entier ou None). Seuls les champs présents changent."""
+    note (texte). Seuls les champs présents changent. Le rattachement à une préparation passe par les outils de
+    préparation (prep_attach_veteran, table prep_run_veterans, qui fait foi) : roster_veteran_notes.prep_id est
+    obsolète, ni lue ni écrite."""
     trained_id = _ident(trained_chara_id, "Vétéran")
     if not conn.execute("SELECT 1 FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
                         (account_id, trained_id)).fetchone():
@@ -367,13 +369,8 @@ def annotate_veteran(conn: sqlite3.Connection, account_id: int, trained_chara_id
         if not isinstance(note, str) or len(note) > NOTE_MAX:
             raise ToolError(f"note : texte de {NOTE_MAX} caractères au plus attendu")
         values["note"] = note
-    if "prep_id" in changes:
-        prep = changes["prep_id"]
-        if prep is not None and (isinstance(prep, bool) or not isinstance(prep, int)):
-            raise ToolError("prep_id : entier ou null attendu")
-        values["prep_id"] = prep
     if not values:
-        raise ToolError("Rien à modifier : indiquer tags, note ou prep_id")
+        raise ToolError("Rien à modifier : indiquer tags ou note")
     cols = list(values)
     conn.execute(
         f"INSERT INTO roster_veteran_notes (account_id, trained_chara_id, {', '.join(cols)}) "
