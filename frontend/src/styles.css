@@ -1,0 +1,108 @@
+/* Thème sombre, pensé pour le téléphone d'abord. Polices système. */
+:root {
+  color-scheme: dark;
+  --bg: #0E1411;
+  --surface: #18211C;
+  --line: #2A362F;
+  --text: #EAF1EC;
+  --muted: #A3B5A9;
+  --accent: #6FD79A;
+  --amber: #F3C063;
+  --coral: #F49A8C;
+  --radius: 12px;
+  --tap: 44px;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body {
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+h1 { font-size: 26px; margin: 0 0 4px; }
+h2 { font-size: 18px; margin: 0 0 10px; }
+p { margin: 0 0 10px; }
+a { color: var(--accent); }
+code { font: 14px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; word-break: break-all; }
+
+.muted { color: var(--muted); }
+.small { font-size: 14px; }
+.error { color: var(--coral); }
+.success { color: var(--accent); }
+.warning { color: var(--amber); }
+
+/* Mise en page : barre du haut, contenu, barre d'onglets en bas (à portée du pouce). */
+.shell { min-height: 100vh; display: flex; flex-direction: column; }
+.topbar {
+  position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px;
+  padding: calc(8px + env(safe-area-inset-top)) 16px 8px; background: var(--bg); border-bottom: 1px solid var(--line);
+}
+.brand { font-weight: 700; color: var(--accent); margin-right: auto; }
+.content {
+  flex: 1; width: 100%; max-width: 720px; margin: 0 auto;
+  padding: 16px 16px calc(80px + env(safe-area-inset-bottom));
+}
+.tabbar {
+  position: fixed; bottom: 0; left: 0; right: 0; display: flex; background: var(--surface);
+  border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom);
+}
+.tabbar a {
+  flex: 1; min-height: 56px; display: grid; place-items: center; color: var(--muted); text-decoration: none;
+  font-size: 14px;
+}
+.tabbar a.active { color: var(--accent); font-weight: 600; }
+.center { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 16px; margin-bottom: 14px;
+}
+.card.narrow { width: 100%; max-width: 400px; }
+
+/* Formulaires : cibles tactiles d'au moins 44 px, texte de 16 px (pas de zoom automatique sur iOS). */
+label { display: block; font-size: 14px; color: var(--muted); margin: 12px 0 4px; }
+input, select {
+  width: 100%; min-height: var(--tap); padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); font: inherit;
+}
+input:focus, select:focus, button:focus-visible, .tabbar a:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+button {
+  min-height: var(--tap); padding: 8px 14px; margin-top: 14px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+button:disabled { opacity: 0.6; cursor: default; }
+button.primary {
+  width: 100%; background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600;
+}
+button.danger { color: var(--coral); border-color: var(--coral); }
+button.ghost { background: transparent; border-color: transparent; margin: 0; color: var(--muted); }
+button.small { min-height: 36px; padding: 4px 10px; margin-top: 0; font-size: 14px; }
+
+.switch { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 16px; margin: 0; }
+.switch input { width: 24px; min-height: 24px; accent-color: var(--accent); }
+
+.copy {
+  display: flex; align-items: center; gap: 8px; margin: 6px 0 10px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg);
+}
+.copy code { flex: 1; }
+.reveal { margin-top: 12px; }
+.steps { margin: 0; padding-left: 20px; }
+.steps li { margin-bottom: 8px; }
+
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { padding: 10px 0; border-top: 1px solid var(--line); }
+.rows li:first-child { border-top: 0; }
+.rows li.failed strong { color: var(--coral); }
+.rows li.inactive { opacity: 0.6; }
+.row-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+
+@media (min-width: 720px) {
+  .topbar { order: -2; }
+  .tabbar { position: static; order: -1; justify-content: center; border-top: 0; border-bottom: 1px solid var(--line); }
+  .tabbar a { flex: 0 0 auto; padding: 0 20px; }
+  .content { padding-bottom: 32px; }
+}

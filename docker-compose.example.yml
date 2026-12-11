@@ -1,0 +1,38 @@
+# Exemple générique : copier en docker-compose.yml et régler les valeurs dans un fichier .env à côté (jamais dans le
+# dépôt). Voir docs/fr/installation.md.
+services:
+  paddock:
+    build:
+      context: .
+      args:
+        PADDOCK_VERSION: ${PADDOCK_VERSION:-dev}
+    image: paddock:latest
+    restart: unless-stopped
+    stop_grace_period: 30s
+    # Écoute locale seulement : le reverse proxy (HTTPS) est sur la même machine. Ne jamais publier sur 0.0.0.0 :
+    # les ports publiés par Docker contournent le pare-feu de l'hôte.
+    ports:
+      - "${PADDOCK_BIND:-127.0.0.1}:${PADDOCK_PORT:-8000}:8000"
+    environment:
+      # Adresse publique, en HTTPS : adresses OAuth du connecteur Claude et origine attendue des requêtes.
+      PADDOCK_PUBLIC_URL: ${PADDOCK_PUBLIC_URL:?adresse publique de Paddock à régler dans .env}
+      # Cookie de session réservé à HTTPS.
+      PADDOCK_COOKIE_SECURE: "true"
+      PADDOCK_SESSION_DAYS: ${PADDOCK_SESSION_DAYS:-30}
+      PADDOCK_BACKUP_KEEP: ${PADDOCK_BACKUP_KEEP:-14}
+      # Adresse(s) du reverse proxy dont uvicorn croit les en-têtes X-Forwarded-*.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1,fc00::/7}
+      # Clé de signature des cookies : facultative (générée et gardée dans le volume sinon). Pour la fournir par un
+      # secret Docker, décommenter ces lignes et la section secrets plus bas.
+      # PADDOCK_SECRET_KEY_FILE: /run/secrets/paddock_secret_key
+    # secrets:
+    #   - paddock_secret_key
+    volumes:
+      - paddock-data:/data
+
+# secrets:
+#   paddock_secret_key:
+#     file: ./secrets/paddock_secret_key.txt
+
+volumes:
+  paddock-data:
