@@ -34,6 +34,14 @@ docker compose logs -f paddock     # « Paddock prêt » puis Ctrl+C
 Le reverse proxy relaie tout le domaine vers `127.0.0.1:8000` (ou le port choisi), en transmettant les en-têtes
 `X-Forwarded-For` et `X-Forwarded-Proto`. Exemple Caddy : `paddock.example.org { reverse_proxy 127.0.0.1:8000 }`.
 
+`FORWARDED_ALLOW_IPS` : uvicorn ne croit les en-têtes `X-Forwarded-*` que des adresses listées. La valeur par défaut
+(tous les réseaux privés et locaux) fonctionne partout mais fait confiance à tout conteneur ou poste du réseau local,
+qui pourrait alors choisir son adresse apparente et contourner la limitation des tentatives de connexion. Valeur
+recommandée : l'adresse exacte du reverse proxy telle que le conteneur la voit (proxy sur l'hôte : passerelle du
+réseau Docker du conteneur, donnée par `docker network inspect` ; proxy en conteneur : son adresse sur le réseau
+commun). Si une requête HTTPS arrive d'un proxy non listé, Paddock l'écrit une fois dans son journal avec la valeur à
+ajouter (« Requête HTTPS relayée par … »).
+
 `PADDOCK_PUBLIC_URL` est obligatoire et doit être exacte (schéma et hôte, sans chemin) : elle sert d'adresse aux
 points OAuth du connecteur Claude et d'origine attendue pour toute requête qui modifie des données (une requête venue
 d'une autre origine est refusée). Sans elle, le serveur refuse de démarrer : ces adresses viendraient sinon de
@@ -49,7 +57,7 @@ l'en-tête `Host` de chaque requête. `PADDOCK_TEST_MODE=1` lève cette exigence
 | `PADDOCK_SESSION_DAYS` | durée d'une session | 30 |
 | `PADDOCK_SECRET_KEY` ou `PADDOCK_SECRET_KEY_FILE` | clé de signature des cookies | générée une fois dans le volume |
 | `PADDOCK_BACKUP_KEEP` | sauvegardes gardées | 14 |
-| `FORWARDED_ALLOW_IPS` | proxys de confiance pour uvicorn | réseaux privés et locaux |
+| `FORWARDED_ALLOW_IPS` | proxys de confiance pour uvicorn (régler l'adresse exacte du proxy, voir plus haut) | réseaux privés et locaux |
 | `PADDOCK_BIND`, `PADDOCK_PORT` | adresse et port publiés par Docker (exemple compose) | `127.0.0.1`, 8000 |
 | `PADDOCK_STATIC_DIR` | dossier de l'interface construite | `/app/static` dans l'image |
 | `PADDOCK_DB_WRITE_THREADS`, `PADDOCK_DB_READ_THREADS` | fils réservés à SQLite (écritures, lectures) | 5, 11 |

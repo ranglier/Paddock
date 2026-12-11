@@ -155,6 +155,7 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
 
     middleware_stack = [
         Middleware(middleware.SecurityHeadersMiddleware),
+        Middleware(middleware.ProxyCheckMiddleware),
         Middleware(limits.BodyLimitMiddleware),
         Middleware(middleware.OriginCheckMiddleware, public_url=cfg.public_url, exempt_paths=NO_COOKIE_PATHS,
                    bearer_paths=domains.bearer_paths),
@@ -184,6 +185,7 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
         lifespan=lifespan,
     )
     app.state.settings = cfg
+    app.state.untrusted_proxy = None
     app.state.data_lock = lock
     log.info("Paddock prêt : données dans %s", cfg.data_dir)
     return app

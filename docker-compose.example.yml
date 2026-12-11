@@ -21,7 +21,8 @@ services:
       PADDOCK_COOKIE_SECURE: "true"
       PADDOCK_SESSION_DAYS: ${PADDOCK_SESSION_DAYS:-30}
       PADDOCK_BACKUP_KEEP: ${PADDOCK_BACKUP_KEEP:-14}
-      # Adresse(s) du reverse proxy dont uvicorn croit les en-têtes X-Forwarded-*.
+      # Adresse(s) du reverse proxy dont uvicorn croit les en-têtes X-Forwarded-*. Recommandé : l'adresse exacte du
+      # proxy vue du conteneur (docs/fr/installation.md) ; le défaut fait confiance à tout le réseau privé.
       FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,::1,fc00::/7}
       # Clé de signature des cookies : facultative (générée et gardée dans le volume sinon). Pour la fournir par un
       # secret Docker, décommenter ces lignes et la section secrets plus bas.

@@ -205,3 +205,30 @@ class WriteResultSizeTest(ServerTestCase):
         self.assertIn("trop volumineux", message)
         self.assertIn("rien n'a été écrit", message)
         self.assertEqual(self.query("SELECT display_name FROM users WHERE username = 'alice'"), [("alice",)])
+
+
+class ProxyWarningTest(unittest.TestCase):
+    """B4 : requête HTTPS relayée par un proxy absent de FORWARDED_ALLOW_IPS, signalée une fois (repris de Maze)."""
+
+    def test_warning_once(self) -> None:
+        import asyncio
+        from types import SimpleNamespace
+
+        from paddock.core import middleware
+
+        calls = []
+
+        async def app(scope, receive, send):
+            calls.append(scope["path"])
+        state = SimpleNamespace(untrusted_proxy=None)
+        checker = middleware.ProxyCheckMiddleware(app)
+        scope = {"type": "http", "scheme": "http", "path": "/", "client": ("10.1.2.3", 5000),
+                 "headers": [(b"x-forwarded-proto", b"https")], "app": SimpleNamespace(state=state)}
+        with self.assertLogs("paddock", "WARNING") as logs:
+            asyncio.run(checker(scope, None, None))
+        self.assertIn("FORWARDED_ALLOW_IPS=10.1.2.3", logs.output[0])
+        self.assertEqual(state.untrusted_proxy, "10.1.2.3")
+        with self.assertNoLogs("paddock", "WARNING"):
+            asyncio.run(checker(scope, None, None))
+            asyncio.run(checker({**scope, "scheme": "https"}, None, None))
+        self.assertEqual(calls, ["/", "/", "/"])

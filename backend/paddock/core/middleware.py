@@ -7,6 +7,7 @@ pour Paddock (cadrage, section 8). Voir PROVENANCE.md.
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from urllib.parse import urlsplit
 
@@ -14,6 +15,8 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from . import auth, db
+
+log = logging.getLogger("paddock")
 
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
@@ -93,6 +96,29 @@ class OriginCheckMiddleware:
             if origin is None or origin != expected:
                 await JSONResponse({"detail": "Origine de la requête refusée"}, status_code=403)(scope, receive, send)
                 return
+        await self.app(scope, receive, send)
+
+
+class ProxyCheckMiddleware:
+    """Repris de Maze (ProxyCheckMiddleware de backend/maze/app.py ; revue de sécurité, B4). FORWARDED_ALLOW_IPS qui
+    ne contient pas l'adresse du reverse proxy : une requête annoncée en HTTPS par un proxy dont uvicorn n'a pas cru
+    les en-têtes arrive en http. Tous les clients ont alors l'adresse du proxy (limitation des tentatives commune).
+    Signalé une fois dans le journal ; app.state.untrusted_proxy garde l'adresse."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("scheme") == "http":
+            state = scope["app"].state
+            if getattr(state, "untrusted_proxy", None) is None:
+                for name, value in scope["headers"]:
+                    if name == b"x-forwarded-proto" and value.strip().lower() == b"https":
+                        peer = scope["client"][0] if scope.get("client") else "?"
+                        state.untrusted_proxy = peer
+                        log.warning("Requête HTTPS relayée par %s, absent de FORWARDED_ALLOW_IPS : ajoutez "
+                                    "FORWARDED_ALLOW_IPS=%s dans .env (docs/fr/installation.md)", peer, peer)
+                        break
         await self.app(scope, receive, send)
 
 
