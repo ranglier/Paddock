@@ -55,6 +55,25 @@ class ToolsTest(DbTestCase):
         with self.assertRaises(ToolError):
             kind.list(self.ctx, {"style": "flying"}, 0, 25)
 
+    def test_skill_condition_filter(self) -> None:
+        # Essai de bout en bout : retrouver l'unique « trois récupérations » sans filtre de condition demandait de
+        # parcourir toutes les umas possédées.
+        kind = self.kind("skill")
+        found = kind.list(self.ctx, {"condition": "activate_count_heal>=3"}, 0, 25)
+        self.assertEqual([i["id"] for i in found["items"]], [190011, 990011])
+        both = kind.list(self.ctx, {"condition": "running_style==2&phase_firsthalf_random==2"}, 0, 25)
+        self.assertEqual([i["id"] for i in both["items"]], [290001])
+        second_block = kind.list(self.ctx, {"condition": "order==1"}, 0, 25)
+        self.assertEqual([i["id"] for i in second_block["items"]], [290007])
+        self.assertEqual(kind.list(self.ctx, {"condition": "100%_"}, 0, 25)["total"], 0)
+
+    def test_cm_course_filters(self) -> None:
+        cm = self.kind("cm")
+        self.assertEqual(cm.list(self.ctx, {"surface": "dirt", "distance": 1600}, 0, 25)["total"], 1)
+        self.assertEqual(cm.list(self.ctx, {"surface": "turf"}, 0, 25)["total"], 0)
+        self.assertEqual(cm.list(self.ctx, {"track": "test race"}, 0, 25)["total"], 1)
+        self.assertEqual(cm.list(self.ctx, {"track": "autre"}, 0, 25)["total"], 0)
+
     def test_skill_get_by_id_or_name_with_reverse_lookups(self) -> None:
         kind = self.kind("skill")
         skill = kind.get(self.ctx, "Pressure Wave")

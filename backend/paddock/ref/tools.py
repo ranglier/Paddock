@@ -80,8 +80,9 @@ class Query:
         self.where.append(clause)
         self.params.extend(params)
 
-    def run(self, offset: int, limit: int) -> dict[str, Any]:
-        limit = clamp_limit(limit)
+    def run(self, offset: int, limit: int | None) -> dict[str, Any]:
+        """limit None : toutes les lignes (filtrage complété hors SQL par l'appelant, qui pagine lui-même)."""
+        limit = clamp_limit(limit) if limit is not None else -1
         offset = max(0, int(offset or 0))
         where = f"WHERE {' AND '.join(self.where)}" if self.where else ""
         total = self.ctx.conn.execute(f"SELECT COUNT(*) FROM {self.table} {where}", self.params).fetchone()[0]
@@ -136,6 +137,8 @@ SKILL_FILTERS = {
     "distance": "la condition exige cette distance (sprint, mile, medium, long ou 1 à 4)",
     "surface": "la condition exige cette surface (turf, dirt ou 1, 2)",
     "effect_type": "a un effet de ce type (ability_type, ex. 27 vitesse cible, 31 accélération, 9 récupération)",
+    "condition": "la condition ou la précondition contient ce texte tel quel (ex. activate_count_heal>=3, "
+                 "running_style==2&phase_firsthalf_random==2)",
 }
 
 
@@ -156,6 +159,10 @@ def skill_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: in
     if (effect := _int(filters, "effect_type")) is not None:
         q.add(f"EXISTS (SELECT 1 FROM ref_skill_effects e WHERE e.skill_id = t.id AND e.ability_type = ? "
               f"AND e.{ACTIVE})", effect)
+    if filters.get("condition"):
+        pattern = _like(str(filters["condition"]).strip())
+        q.add(f"EXISTS (SELECT 1 FROM ref_skill_conditions c WHERE c.skill_id = t.id AND c.{ACTIVE} AND "
+              "(c.condition LIKE ? ESCAPE '\\' OR c.precondition LIKE ? ESCAPE '\\'))", pattern, pattern)
     return q.run(offset, limit)
 
 
@@ -298,7 +305,9 @@ def race_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int
 
 
 CM_FILTERS = {"name": "nom contient", "start_from": "début à partir de (date ISO)",
-              "start_to": "début jusqu'à (date ISO)"}
+              "start_to": "début jusqu'à (date ISO)", "surface": "turf, dirt ou 1, 2",
+              "distance": "distance exacte en mètres", "track": "hippodrome : nom contient"}
+CM_COURSE_FILTERS = ("surface", "distance", "track")
 
 
 def cm_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
@@ -309,11 +318,32 @@ def cm_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) 
         q.add("t.start_at >= ?", str(filters["start_from"]))
     if filters.get("start_to"):
         q.add("t.start_at <= ?", str(filters["start_to"]))
-    result = q.run(offset, limit)
-    for item in result["items"]:
-        course = (queries.cm(ctx.conn, item["id"]) or {}).get("course") or {}
-        item.update({k: course.get(k) for k in ("track_name", "distance", "surface", "turn_label")})
-    return result
+    surface, distance = _code(filters, "surface"), _int(filters, "distance")
+    track = str(filters.get("track") or "").strip().lower()
+    if not any(filters.get(k) not in (None, "") for k in CM_COURSE_FILTERS):
+        result = q.run(offset, limit)
+        for item in result["items"]:
+            _cm_course(ctx, item)
+        return result
+    # Piste déduite des manches (une seule course par CM) : filtrée ici, quelques dizaines de CM au plus.
+    everything = q.run(0, None)
+    kept = []
+    for item in everything["items"]:
+        _cm_course(ctx, item)
+        if surface is not None and item["surface"] != queries.SURFACES.get(surface):
+            continue
+        if distance is not None and item["distance"] != distance:
+            continue
+        if track and track not in str(item["track_name"] or "").lower():
+            continue
+        kept.append(item)
+    limit, offset = clamp_limit(limit), max(0, int(offset or 0))
+    return {**everything, "items": kept[offset:offset + limit], "total": len(kept), "offset": offset, "limit": limit}
+
+
+def _cm_course(ctx: ToolContext, item: dict[str, Any]) -> None:
+    course = (queries.cm(ctx.conn, item["id"]) or {}).get("course") or {}
+    item.update({k: course.get(k) for k in ("track_name", "distance", "surface", "turn_label")})
 
 
 SCENARIO_FILTERS = {"name": "nom contient"}

@@ -177,8 +177,10 @@ tbody th { color: var(--text); text-align: left; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; padding: 0; list-style: none; }
 .chip {
   display: inline-block; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 13px;
-  color: var(--muted); white-space: nowrap;
+  color: var(--muted); white-space: nowrap; max-width: 100%;
 }
+/* Nom long (carte support à tenue longue) : retour à la ligne plutôt que débordement de l'écran. */
+.chip:has(a) { white-space: normal; overflow-wrap: anywhere; border-radius: 14px; }
 .chip.accent { color: var(--accent); border-color: var(--accent); }
 .chip.amber { color: var(--amber); border-color: var(--amber); }
 .chip.coral { color: var(--coral); border-color: var(--coral); }

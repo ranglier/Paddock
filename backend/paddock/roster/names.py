@@ -37,6 +37,11 @@ def support_card_clause(column: str, text: str) -> tuple[str, list[Any]]:
             [like, like, like])
 
 
+# factor_type 1 : stats (étincelles bleues), 2 : aptitudes (roses) ; vérifié par les noms des facteurs dans
+# master.mdb (même lecture que prep/common.py). Les autres types ne sont pas libellés : color vaut null.
+FACTOR_COLORS = {1: "blue", 2: "pink"}
+
+
 class Names:
     """Lectures des noms sur une connexion, avec cache (une réponse cite souvent plusieurs fois le même objet)."""
 
@@ -87,8 +92,9 @@ class Names:
     def factor(self, factor_id: Any) -> dict[str, Any]:
         row = self._one("factor", factor_id, "SELECT name, factor_type, rarity FROM ref_factors WHERE id = ?")
         if row is None:
-            return {"name": None, "factor_type": None, "stars": None}
-        return {"name": row["name"], "factor_type": row["factor_type"], "stars": row["rarity"]}
+            return {"name": None, "factor_type": None, "stars": None, "color": None}
+        return {"name": row["name"], "factor_type": row["factor_type"], "stars": row["rarity"],
+                "color": FACTOR_COLORS.get(row["factor_type"])}
 
     def saddle(self, saddle_id: Any) -> dict[str, Any]:
         row = self._one("saddle", saddle_id, "SELECT name, win_saddle_type FROM ref_win_saddles WHERE id = ?")

@@ -65,6 +65,23 @@ class WithReferenceTest(NamesTestCase):
         item = self.get("owned_support", 30901)
         self.assertEqual((item["name"], item["title"]), ("[Test Card] Beta Comet", "[Test Card]"))
 
+    def test_owned_support_hint_type_rarity_filters(self) -> None:
+        # Essai de bout en bout : croiser « cartes qui donnent ce skill » et « cartes possédées » demandait de lire
+        # les 218 cartes possédées.
+        ids = lambda filters: [i["support_card_id"] for i in self.list("owned_support", filters)["items"]]  # noqa: E731
+        self.assertEqual(ids({"hint_skill_id": 290002}), [30901])
+        self.assertEqual(ids({"hint_skill_id": 290001}), [30901, 30902])
+        self.assertEqual(ids({"hint_skill_id": 424242}), [])
+        self.assertEqual(ids({"type": "speed"}), [30901])
+        self.assertEqual(ids({"type": 105}), [30902])
+        self.assertEqual(ids({"rarity": 3}), [30901, 30902])
+        self.assertEqual(ids({"rarity": 1}), [])
+
+    def test_veteran_factor_colour(self) -> None:
+        vet = self.get("veteran", 7001)
+        self.assertEqual([(f["factor_id"], f["color"]) for f in vet["factors"]], [(101, "blue"), (3301, "pink")])
+        self.assertEqual([f["color"] for f in vet["ancestors"][0]["factors"]], ["blue"])
+
     def test_veteran_names(self) -> None:
         listed = self.list("veteran")["items"][0]
         self.assertEqual((listed["name"], listed["scenario_name"]), ("[Dawn Test] Alpha Runner", "Test Scenario"))

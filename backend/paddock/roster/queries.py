@@ -151,6 +151,23 @@ def list_supports(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
     if min_lb is not None:
         where.append("limit_break_count >= ?")
         args.append(min_lb)
+    hint = _int(filters, "hint_skill_id")
+    if hint is not None:
+        where.append("support_card_id IN (SELECT card_id FROM ref_support_card_hints WHERE skill_id = ? "
+                     "AND gain_type = 0 AND retired_at IS NULL)")
+        args.append(hint)
+    rarity = _int(filters, "rarity")
+    if rarity is not None:
+        where.append("support_card_id IN (SELECT id FROM ref_support_cards WHERE rarity = ?)")
+        args.append(rarity)
+    kind = filters.get("type")
+    if kind not in (None, ""):
+        if str(kind).strip().isdigit():
+            where.append("support_card_id IN (SELECT id FROM ref_support_cards WHERE command_id = ?)")
+            args.append(int(str(kind).strip()))
+        else:
+            where.append("support_card_id IN (SELECT id FROM ref_support_cards WHERE type_label = ? COLLATE NOCASE)")
+            args.append(str(kind).strip())
     _name_filter(filters, where, args, "support_card_id", support=True)
     rows, total = _page(conn, "roster_supports", where, args, "support_card_id", offset, limit)
     return {"items": [_support(r) for r in rows], "total": total, "offset": offset, "limit": limit,

@@ -57,7 +57,10 @@ register_kind(Kind(
     list=_list("owned_support", queries.list_supports),
     get=_get("owned_support", queries.get_support), search=_search(queries.search_supports),
     filters={"support_card_id": "identifiant de carte support", "name": NAME_HELP,
-             "min_limit_break": "nombre minimal de limit breaks (0 à 4)"},
+             "min_limit_break": "nombre minimal de limit breaks (0 à 4)",
+             "hint_skill_id": "donne ce skill en indice (référentiel importé requis)",
+             "rarity": "rareté de la carte (1, 2, 3)",
+             "type": "type d'entraînement : speed, stamina, power, guts, wit ou command_id"},
     freshness=_freshness("supports"),
 ))
 
