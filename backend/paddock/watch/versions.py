@@ -22,8 +22,8 @@ import anyio
 import anyio.to_thread
 
 from paddock.core import db
-from paddock.watch import http
-from paddock.watch.alerts import ANNOUNCEMENTS_URL, create_alert, get_alert
+from paddock.watch import http, notify
+from paddock.watch.alerts import ANNOUNCEMENTS_URL, create_alert
 from paddock.watch.http import Response, Transport, TransportError, iso, parse_iso
 from paddock.watch.settings import DEFAULT_INTERVAL_HOURS, MIN_INTERVAL_HOURS, WatchSettings, effective_interval
 
@@ -169,11 +169,8 @@ def _cycle(db_path: Path, settings: WatchSettings, transport: Transport,
     conn = db.connect(db_path)
     try:
         result = check_once(conn, transport, now, settings.interval_hours)
-        if result["alert_id"] is not None and settings.notify_url:
-            from paddock.watch import notify  # import tardif : module facultatif à l'exécution
-            alert = get_alert(conn, result["alert_id"])
-            if alert:
-                notify.send_alert(settings, alert, notify_transport or transport, conn=conn)
+        # Alertes nouvelles de toute origine (version, import du référentiel) pas encore notifiées.
+        notify.notify_pending(conn, settings, notify_transport or transport)
     finally:
         conn.close()
     return parse_iso(result["next_due_at"]) or now + timedelta(hours=settings.interval_hours)

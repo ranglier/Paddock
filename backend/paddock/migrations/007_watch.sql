@@ -22,7 +22,9 @@ CREATE TABLE watch_alerts (
     detail     TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(detail)),
     state      TEXT NOT NULL DEFAULT 'new' CHECK (state IN ('new', 'seen', 'done')),
     state_at   TEXT,
-    state_by   INTEGER REFERENCES users(id) ON DELETE SET NULL
+    state_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    -- Tentative de notification faite (réussie ou non) : une alerte n'est jamais notifiée deux fois.
+    notified_at TEXT
 );
 CREATE INDEX idx_watch_alerts_state ON watch_alerts (state, id);
 
