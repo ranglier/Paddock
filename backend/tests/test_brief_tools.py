@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import json
 
+from unittest import mock
+
+from paddock.brief import brief
 from paddock.brief import tools as brief_tools  # noqa: F401  (déclare cm_brief)
 from paddock.core import db, toolkit
 from paddock.core.toolkit import ToolError
@@ -125,9 +128,33 @@ class CmBriefTest(BriefTestCase):
                           page2["supports"]["next_offset"]), ([30902], None))
         capped = self.brief({**FREE, "sections": ["supports", "umas"],
                              "page": {"supports": {"limit": 500}, "umas": {"limit": 500}}})
-        self.assertEqual((capped["supports"]["limit"], capped["umas"]["limit"]), (60, 60))
+        self.assertEqual((capped["supports"]["limit"], capped["umas"]["limit"]),
+                         (brief.PAGES["supports"][1], brief.PAGES["umas"][1]))
         with self.assertRaisesRegex(ToolError, "sections"):
             self.brief({**FREE, "sections": ["everything"]})
+
+    def test_size_budget_trims_pages(self) -> None:
+        """Intégration C2 : au-delà du budget, les rubriques les plus lourdes sont raccourcies, next_offset reprend
+        au premier élément retiré et size_trimmed le signale ; la réponse reste sous le budget."""
+        full = self.brief({**FREE, "page": {"supports": {"limit": 60}, "umas": {"limit": 30}}})
+        size = len(json.dumps(full, ensure_ascii=False).encode())
+        budget = size - 300
+        with mock.patch.object(brief, "BUDGET_BYTES", budget):
+            out = self.brief({**FREE, "page": {"supports": {"limit": 60}, "umas": {"limit": 30}}})
+        self.assertLessEqual(len(json.dumps(out, ensure_ascii=False).encode()), budget)
+        trimmed = [k for k in brief.PAGES if out.get(k, {}).get("size_trimmed")]
+        self.assertTrue(trimmed)
+        for key in trimmed:
+            part = out[key]
+            self.assertEqual(part["limit"], len(part["items"]))
+            self.assertEqual(part["next_offset"], part["offset"] + len(part["items"]))
+        self.assertIn("size_trimmed", out["notice"])
+
+    def test_default_pages_are_small(self) -> None:
+        self.assertEqual({k: v[0] for k, v in brief.PAGES.items()},
+                         {"umas": 10, "supports": 20, "veterans": 6, "knowledge": 10})
+        from paddock.core import mcp
+        self.assertLessEqual(brief.BUDGET_BYTES, mcp.RESULT_MAX * 3 // 4)
 
     def test_input_errors(self) -> None:
         for args, message in (({}, "cm_id ou target"), ({"cm_id": 22, **FREE}, "cm_id ou target"),

@@ -11,6 +11,7 @@ import os
 import unittest
 from pathlib import Path
 
+from paddock.brief import brief
 from paddock.brief import tools as brief_tools  # noqa: F401
 from paddock.core import db, toolkit
 from paddock.core.toolkit import ToolContext
@@ -20,7 +21,8 @@ from tests.support import DbTestCase
 
 MASTER = os.environ.get("PADDOCK_TEST_MASTER_MDB")
 EXPORT = os.environ.get("PADDOCK_TEST_EXPORT_DIR")
-MAX_BYTES = 150_000
+# Intégration C2 : le connecteur refuse au-delà de 80 000 caractères ; la réponse par défaut doit en rester loin.
+MAX_BYTES = 50_000
 
 
 @unittest.skipUnless(MASTER and EXPORT, "PADDOCK_TEST_MASTER_MDB et PADDOCK_TEST_EXPORT_DIR non définis")
@@ -52,6 +54,11 @@ class RealBriefTest(DbTestCase):
               f"manques {[m['code'] for m in out['missing']]}")
         self.assertLess(size, MAX_BYTES)
         self.assertLessEqual(len(out["supports"]["items"]), 60)
+        for section, (_default, maximum) in brief.PAGES.items():
+            alone = self.brief({**args, "sections": [section], "page": {section: {"limit": maximum}}})
+            alone_size = len(json.dumps(alone, ensure_ascii=False).encode())
+            print(f"  {section} seule, {maximum} par page : {alone_size} octets")
+            self.assertLessEqual(alone_size, brief.BUDGET_BYTES)
         heal = [u for u in self.all_umas(args) if u["unique_skill"] and any(
             "activate_count_heal" in (c["condition"] or "") for c in u["unique_skill"]["conditions"])]
         print(f"umas dont l'unique dépend de activate_count_heal : {len(heal)}")

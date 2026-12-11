@@ -22,12 +22,23 @@ from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
 
 SECTIONS = ("target", "umas", "supports", "veterans", "knowledge")
-# Rubrique -> (taille de page par défaut, maximum).
-PAGES = {"umas": (25, 60), "supports": (30, 60), "veterans": (15, 50), "knowledge": (20, 50)}
+# Rubrique -> (taille de page par défaut, maximum). Intégration C2 : sur un roster réel (43 umas, 218 cartes, 66
+# vétérans), les anciens défauts donnaient environ 79 400 octets, au ras du plafond du connecteur (RESULT_MAX,
+# 80 000 caractères). Un élément pèse environ 1,3 ko (uma), 0,4 ko (carte), 2,1 ko (vétéran et sa lignée).
+PAGES = {"umas": (10, 30), "supports": (20, 60), "veterans": (6, 15), "knowledge": (10, 30)}
+# Budget de la réponse entière, en octets UTF-8 (au moins autant que de caractères) : au-delà, les rubriques les plus
+# lourdes sont raccourcies (size_trimmed) et next_offset reprend au premier élément retiré. Sûr par construction,
+# quelles que soient les pages demandées.
+BUDGET_BYTES = 60_000
+# Objets cherchés par la rubrique knowledge, renvoyés au plus (le compte complet est donné).
+OBJECTS_SHOWN = 30
 NOTE_CHARS = 400
 ANCESTORS = (10, 11, 12, 20, 21, 22)
 NOTICE = ("Des faits seulement : aucune note, aucun classement. Les listes sont triées par identifiant, les notes de "
-          "connaissance selon l'hygiène (état, statut, échéance, âge).")
+          "connaissance selon l'hygiène (état, statut, échéance, âge). Chaque rubrique se lit seule (sections) et "
+          "page par page (page.<rubrique>, next_offset).")
+TRIMMED_NOTICE = (" Réponse raccourcie pour rester sous la taille maximale : rubrique(s) marquée(s) size_trimmed, à "
+                  "poursuivre avec next_offset.")
 MISSING = {
     "reference_empty": "Référentiel vide : importer master.mdb (noms, aptitudes de base, conditions, indices)",
     "cm_unknown": "CM absent du référentiel",
@@ -331,7 +342,38 @@ def knowledge_section(conn: sqlite3.Connection, account_id: int, target: Target,
             "due_reasons": note["due_reasons"], "links": note["links"],
             "source": {"label": note["source_label"], "url": note["source_url"], "date": note["source_date"]},
         })
-    return _paged(items, len(notes), offset, limit, objects=[{"type": t, "key": k} for t, k in objects])
+    return _paged(items, len(notes), offset, limit,
+                  objects=[{"type": t, "key": k} for t, k in objects[:OBJECTS_SHOWN]],
+                  objects_total=len(objects), objects_truncated=len(objects) > OBJECTS_SHOWN)
+
+
+def _size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, default=str).encode())
+
+
+def fit_budget(out: dict[str, Any], budget: int) -> bool:
+    """Raccourcit les rubriques paginées jusqu'à tenir dans budget octets : retire le dernier élément de la rubrique
+    la plus lourde, puis recommence. Chaque rubrique raccourcie : limit = éléments rendus, next_offset au premier
+    élément retiré, size_trimmed. Renvoie True si quelque chose a été retiré."""
+    total = _size(out)
+    if total <= budget:
+        return False
+    weights = {k: [_size(item) for item in out[k]["items"]] for k in PAGES if k in out}   # séparateurs : marge
+    trimmed = False
+    while total > budget:
+        heaviest = max((k for k in weights if weights[k]), key=lambda k: sum(weights[k]), default=None)
+        if heaviest is None:
+            break
+        total -= weights[heaviest].pop()
+        part = out[heaviest]
+        part["items"].pop()
+        part["limit"] = len(part["items"])
+        part["next_offset"] = part["offset"] + len(part["items"])
+        if not part.get("size_trimmed"):
+            part["size_trimmed"] = True
+            total += len(', "size_trimmed": true')
+        trimmed = True
+    return trimmed
 
 
 # --- Assemblage ----------------------------------------------------------------------------------------------
@@ -381,5 +423,7 @@ def cm_brief(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) ->
                         (account_id,)).fetchone() is None:
             missing.append(f"roster_{family}_empty")
     out["missing"] = [{"code": code, "message": MISSING[code]} for code in missing]
-    out["notice"] = NOTICE
+    out["notice"] = NOTICE + TRIMMED_NOTICE
+    if not fit_budget(out, BUDGET_BYTES):
+        out["notice"] = NOTICE
     return out

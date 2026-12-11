@@ -2,8 +2,10 @@
 
 ## Changements depuis la première version
 
-- `cm_brief` : plafonds par défaut réduits (`umas` 25, `supports` 30, `veterans` 15) pour garder la réponse
-  lisible ; les maximums ne changent pas. Dans `lineage`, plus de `title` (déjà compris dans `name`).
+- `cm_brief` : plafonds par défaut réduits à `umas` 10, `supports` 20, `veterans` 6, `knowledge` 10 (maximums 30,
+  60, 15, 30) et budget de taille de la réponse (60 000 octets) : au-delà, les rubriques les plus lourdes sont
+  raccourcies, marquées `size_trimmed`, et `next_offset` reprend au premier élément retiré. `knowledge.objects` est
+  borné à 30 objets (`objects_total`, `objects_truncated`). Dans `lineage`, plus de `title` (déjà compris dans `name`).
 - `cm_brief` : `target.cm.found` vaut `true` pour un CM trouvé ; `sparks.unclassified` liste des identifiants de
   facteurs ; `distance_category_source` vaut `fournie` quand la catégorie est donnée.
 - `run_compare` : à date de rattachement égale, ordre d'insertion (et non identifiant du vétéran).
@@ -397,7 +399,11 @@ Le dossier d'une cible en un appel (cadrage, section 6 ; étapes 1 à 3 de la m�
 
 `freshness` et `missing` sont toujours renvoyés.
 
-Plafonds par page (défaut / maximum) : `umas` 25 / 60, `supports` 30 / 60, `veterans` 15 / 50, `knowledge` 20 / 50.
+Plafonds par page (défaut / maximum) : `umas` 10 / 30, `supports` 20 / 60, `veterans` 6 / 15, `knowledge` 10 / 30.
+Chaque rubrique se lit seule (`sections`) et page par page. La réponse entière tient dans 60 000 octets (le
+connecteur refuse au-delà de 80 000 caractères) : sinon les rubriques les plus lourdes sont raccourcies
+(`size_trimmed: true`, `limit` = éléments rendus, `next_offset` au premier élément retiré). Mesures sur un roster
+réel (43 umas, 218 cartes, 66 vétérans), défauts : environ 37 300 octets pour un CM comme pour une cible libre.
 Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète par défaut pèse environ 80 Ko.
 
 ### Sortie
@@ -435,7 +441,7 @@ Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète
                                  "surface_required": null}},
       "skills": [{"skill_id": 290001, "name": "Front Push", "need_rank": 0}]
     }],
-    "total": 3, "offset": 0, "limit": 25, "next_offset": null
+    "total": 3, "offset": 0, "limit": 10, "next_offset": null
   },
   "supports": {
     "items": [{
@@ -446,7 +452,7 @@ Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète
     }],
     "constraints": {"ground_type": 2, "distance_type": 2, "running_style": 2},
     "rule": "compatible : une branche de la condition n'est contredite ni par le style, ni par la distance, …",
-    "total": 2, "offset": 0, "limit": 30, "next_offset": null
+    "total": 2, "offset": 0, "limit": 20, "next_offset": null
   },
   "veterans": {
     "filter": {"surface": "dirt", "distance": "mile", "style": "pace", "min": "A", "applied": true},
@@ -461,15 +467,16 @@ Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète
       "lineage": [{"position_id": 10, "role": "parent 1", "card_id": 900201, "name": "[Iron Test] Beta Comet",
                    "sparks": {"blue": [], "pink": [], "unclassified": []}}]
     }],
-    "total": 1, "offset": 0, "limit": 15, "next_offset": null
+    "total": 1, "offset": 0, "limit": 6, "next_offset": null
   },
   "knowledge": {
     "objects": [{"type": "cm", "key": "22"}, {"type": "track", "key": "10006"}, {"type": "uma", "key": "900101"}],
+    "objects_total": 3, "objects_truncated": false,
     "items": [{"id": 3, "level": "fact", "title": "…", "text": "…", "truncated": false,
                "status": "document", "status_label": "document", "state": "validated", "state_label": "validée",
                "age_days": 12, "due": false, "due_reasons": [],
                "links": [{"type": "cm", "key": "22"}], "source": {"label": "…", "url": null, "date": null}}],
-    "total": 1, "offset": 0, "limit": 20, "next_offset": null
+    "total": 1, "offset": 0, "limit": 10, "next_offset": null
   },
   "freshness": {"reference": {"imported_at": "…"}, "umas": {"last_import_at": "…"},
                 "supports": {"last_import_at": "…"}, "veterans": {"last_import_at": "…"}},
