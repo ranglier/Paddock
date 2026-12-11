@@ -223,8 +223,26 @@ def schema_problem(conn: sqlite3.Connection, files: list[tuple[int, str, Path]] 
     return None
 
 
+PRIVATE_FILE = 0o600
+
+
+def make_private(db_path: Path) -> None:
+    """Base et fichiers -wal, -shm lisibles du seul compte du serveur (revue de sécurité, B6). La base est créée en
+    0600 ; une base existante plus ouverte est resserrée. SQLite crée -wal et -shm avec les droits de la base."""
+    db_path = Path(db_path)
+    if not db_path.exists():
+        os.close(os.open(db_path, os.O_WRONLY | os.O_CREAT, PRIVATE_FILE))
+    for path in (db_path, db_path.with_name(db_path.name + "-wal"), db_path.with_name(db_path.name + "-shm")):
+        try:
+            if path.stat().st_mode & 0o077:
+                path.chmod(PRIVATE_FILE)
+        except FileNotFoundError:
+            pass
+
+
 def migrate(db_path: Path) -> None:
     files = migration_files()
+    make_private(db_path)
     conn = connect(db_path)
     marker = db_path.parent / MIGRATING_MARKER
     pending: list[tuple[int, str, Path]] = []

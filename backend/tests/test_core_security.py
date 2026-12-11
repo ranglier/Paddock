@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 import tempfile
 import unittest
 from contextlib import closing
@@ -232,3 +234,53 @@ class ProxyWarningTest(unittest.TestCase):
             asyncio.run(checker(scope, None, None))
             asyncio.run(checker({**scope, "scheme": "https"}, None, None))
         self.assertEqual(calls, ["/", "/", "/"])
+
+
+class HardeningTest(unittest.TestCase):
+    """B6 : cookie Secure par défaut, base et sauvegardes en 0600."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        old = os.umask(0o022)
+        self.addCleanup(os.umask, old)
+
+    def test_cookie_secure_by_default(self) -> None:
+        cfg = load_settings({"PADDOCK_DATA_DIR": str(self.dir / "d")})
+        self.assertTrue(cfg.cookie_secure)
+        self.assertFalse(load_settings({"PADDOCK_DATA_DIR": str(self.dir / "d"),
+                                        "PADDOCK_COOKIE_SECURE": "false"}).cookie_secure)
+        from paddock.app import create_app
+        app = create_app(load_settings({"PADDOCK_DATA_DIR": str(self.dir / "d"), "PADDOCK_TEST_MODE": "1"}))
+        app.state.data_lock.close()
+        sessions = [m for m in app.user_middleware if m.cls.__name__ == "SessionMiddleware"]
+        self.assertTrue(sessions[0].kwargs["https_only"])
+
+    def test_database_and_backups_private(self) -> None:
+        from paddock.core import backup, db
+        cfg = load_settings({"PADDOCK_DATA_DIR": str(self.dir / "d")})
+        db.migrate(cfg.db_path)
+        self.assertEqual(stat.S_IMODE(cfg.db_path.stat().st_mode), 0o600)
+        archive = backup.backup(cfg)
+        self.assertEqual(stat.S_IMODE(archive.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(cfg.backup_dir.stat().st_mode), 0o700)
+        cfg.db_path.chmod(0o644)
+        db.migrate(cfg.db_path)
+        self.assertEqual(stat.S_IMODE(cfg.db_path.stat().st_mode), 0o600)
+        for suffix in ("-wal", "-shm"):
+            side = cfg.db_path.with_name(cfg.db_path.name + suffix)
+            if side.exists():
+                self.assertEqual(stat.S_IMODE(side.stat().st_mode), 0o600)
+
+
+class PasswordChangeThrottleTest(ServerTestCase):
+    """B6 : le changement de mot de passe est limité comme la connexion."""
+
+    def test_wrong_current_password_is_limited(self) -> None:
+        alice = self.login_user("alice")
+        codes = [alice.call("POST", "/api/auth/password", {"current_password": f"faux-{i}",
+                                                           "new_password": "nouveau-mot-de-passe"})[0]
+                 for i in range(throttle.MAX_PER_ADDRESS + 1)]
+        self.assertEqual(set(codes[:-1]) | {codes[-1]}, {400, 429})
+        self.assertEqual(codes[-1], 429)

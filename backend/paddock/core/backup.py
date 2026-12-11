@@ -31,10 +31,13 @@ def _new_path(target_dir: Path) -> Path:
 def backup(cfg: Settings, keep: int | None = None) -> Path:
     """Nouvelle copie de la base dans <données>/backups, puis rotation (keep : défaut PADDOCK_BACKUP_KEEP)."""
     target_dir = cfg.backup_dir
-    target_dir.mkdir(exist_ok=True)
+    target_dir.mkdir(mode=0o700, exist_ok=True)
+    target_dir.chmod(0o700)
     archive = _new_path(target_dir)
     partial = archive.with_suffix(".part")
     try:
+        # Archive lisible du seul compte du serveur, quel que soit l'umask (revue de sécurité, B6).
+        os.close(os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600))
         src = sqlite3.connect(cfg.db_path)
         dst = sqlite3.connect(partial)
         try:

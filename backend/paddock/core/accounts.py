@@ -165,11 +165,18 @@ async def logout(request: Request) -> Response:
 
 
 async def change_password(request: Request) -> Response:
+    """Limité comme la connexion (throttle, revue de sécurité B6) : une session volée ne permet pas d'essayer des
+    mots de passe actuels à volonté."""
     user = auth.current_user(request)
     data = await parse(request, PasswordChange)
+    client = request.client.host if request.client else "?"
+    refused = await throttle.admit(client, user["username"])
+    if refused:
+        raise HTTPException(429, refused.message, headers=refused.headers)
     if not await run_in_threadpool(auth.verify_password, data.current_password, user["password_hash"]):
         await asyncio.sleep(FAIL_PAUSE)
         raise HTTPException(400, "Mot de passe actuel incorrect")
+    throttle.succeeded(client, user["username"])
     password_hash = await run_in_threadpool(auth.hash_password, data.new_password)
 
     def change(conn: sqlite3.Connection) -> dict[str, Any]:

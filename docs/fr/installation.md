@@ -53,7 +53,7 @@ l'en-tête `Host` de chaque requête. `PADDOCK_TEST_MODE=1` lève cette exigence
 |---|---|---|
 | `PADDOCK_DATA_DIR` | dossier des données (base, clé de session, sauvegardes) | `/data` dans l'image |
 | `PADDOCK_PUBLIC_URL` | adresse publique HTTPS (obligatoire) | aucun : démarrage refusé |
-| `PADDOCK_COOKIE_SECURE` | cookie de session réservé à HTTPS | `true` dans l'exemple compose |
+| `PADDOCK_COOKIE_SECURE` | cookie de session réservé à HTTPS (`false` seulement pour un essai en HTTP local) | `true` |
 | `PADDOCK_SESSION_DAYS` | durée d'une session | 30 |
 | `PADDOCK_SECRET_KEY` ou `PADDOCK_SECRET_KEY_FILE` | clé de signature des cookies | générée une fois dans le volume |
 | `PADDOCK_BACKUP_KEEP` | sauvegardes gardées | 14 |
@@ -175,7 +175,9 @@ docker compose exec paddock python -m paddock backup
 La commande écrit une copie cohérente de la base dans `/data/backups/paddock-<date>.db` (possible pendant que
 Paddock tourne) et garde les `PADDOCK_BACKUP_KEEP` plus récentes. Pour une sauvegarde quotidienne, une ligne de
 crontab de l'hôte suffit, par exemple `15 3 * * * cd <dossier de paddock> && docker compose exec -T paddock python
--m paddock backup`. Ces copies restent dans le volume : les recopier hors de la machine.
+-m paddock backup`. Ces copies restent dans le volume : les recopier hors de la machine. La base et les sauvegardes
+sont créées en 0600 (dossier `backups` en 0700), lisibles du seul compte du serveur ; une base existante plus
+ouverte est resserrée au démarrage.
 
 Restauration (Paddock arrêté) :
 

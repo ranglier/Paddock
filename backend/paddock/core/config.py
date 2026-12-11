@@ -73,7 +73,7 @@ class Settings:
     data_dir: Path
     static_dir: Path
     secret_key: str
-    cookie_secure: bool = False
+    cookie_secure: bool = True
     session_days: int = 30
     version: str = __version__
     # Adresse publique (https://paddock.example) : émetteur OAuth, adresse du serveur MCP, origine attendue des
@@ -113,7 +113,8 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         data_dir=data_dir,
         static_dir=static_dir,
         secret_key=_secret(env, "PADDOCK_SECRET_KEY") or persistent_secret_key(data_dir),
-        cookie_secure=_bool(env, "PADDOCK_COOKIE_SECURE"),
+        # Cookie réservé à HTTPS par défaut (revue de sécurité, B6) ; « false » seulement pour un essai en HTTP local.
+        cookie_secure=_bool(env, "PADDOCK_COOKIE_SECURE", default=True),
         session_days=_int(env, "PADDOCK_SESSION_DAYS", 30),
         version=env.get("PADDOCK_VERSION") or __version__,
         public_url=_public_url(env),
