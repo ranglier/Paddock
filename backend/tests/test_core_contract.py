@@ -7,6 +7,7 @@ Vrai serveur uvicorn (tests/test_core_harness.py), deux comptes et un administra
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 import unittest
 
 from paddock.core import accounts, throttle, toolkit
@@ -112,7 +113,7 @@ class ContractTest(unittest.TestCase):
         error, out = call_tool(self.server, self.root, "contract_admin")
         self.assertFalse(error, out)
         self.assertTrue(out["is_admin"])
-        with sqlite3.connect(self.server.db_path) as conn:
+        with closing(sqlite3.connect(self.server.db_path)) as conn, conn:
             logged = conn.execute("SELECT ok, detail FROM mcp_log WHERE tool = 'contract_admin' ORDER BY id").fetchall()
         self.assertEqual([r[0] for r in logged], [0, 1])
 

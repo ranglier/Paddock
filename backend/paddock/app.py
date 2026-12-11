@@ -27,7 +27,7 @@ from starlette.routing import BaseRoute, Mount, Route
 from starlette.staticfiles import StaticFiles
 
 import paddock
-from paddock.core import accounts, connector, db, limits, mcp, middleware, oauth, throttle
+from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
 from paddock.core.config import Settings, load_settings
 from paddock.core.web import RequestValidationError
 
@@ -116,6 +116,7 @@ def _build_app(cfg: Settings, lock: IO[str], domain_routes: list[BaseRoute]) -> 
         Route("/api/health", health),
         *accounts.routes,
         *connector.routes,
+        *bridge.routes,
         *domain_routes,
         *oauth.routes,
         *mcp.routes,
