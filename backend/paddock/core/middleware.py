@@ -18,17 +18,26 @@ from . import auth, db
 SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
 
 
+def has_bearer(scope: Scope) -> bool:
+    """La requête porte un en-tête Authorization: Bearer (qu'un autre site ne peut pas poser sans CORS)."""
+    return any(k == b"authorization" and v[:7].lower() == b"bearer " for k, v in scope["headers"])
+
+
 class AuthMiddleware:
     """Charge le compte de la session. Toute route sous /api/ exige une session, sauf public_paths : une route
-    oubliée est fermée, pas ouverte. /mcp et /oauth/* ont leur propre authentification (jeton, mot de passe)."""
+    oubliée est fermée, pas ouverte. /mcp et /oauth/* ont leur propre authentification (jeton, mot de passe).
+    bearer_paths : routes qui acceptent aussi un jeton propre (jeton d'envoi du roster) ; une requête qui y porte un
+    en-tête Authorization: Bearer est laissée à la route, qui l'authentifie par ce jeton seul (session ignorée)."""
 
-    def __init__(self, app: ASGIApp, db_path, public_paths: set[str]):
+    def __init__(self, app: ASGIApp, db_path, public_paths: set[str], bearer_paths: set[str] | None = None):
         self.app = app
         self.db_path = db_path
         self.public_paths = frozenset(public_paths)
+        self.bearer_paths = frozenset(bearer_paths or ())
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["path"].startswith("/api/") and scope["path"] not in self.public_paths:
+        if (scope["type"] == "http" and scope["path"].startswith("/api/") and scope["path"] not in self.public_paths
+                and not (scope["path"] in self.bearer_paths and has_bearer(scope))):
             try:
                 user = auth.load_session_user(self.db_path, scope.get("session", {}))
             except sqlite3.OperationalError as exc:
@@ -62,15 +71,19 @@ class OriginCheckMiddleware:
     que prouve l'en-tête Origin (ou, à défaut, Referer), qu'un autre site ne peut pas poser. Sans l'un ni l'autre :
     refus. Origine attendue : PADDOCK_PUBLIC_URL si elle est réglée, sinon celle de la requête elle-même.
     Exemptées : les routes authentifiées sans cookie (exempt_paths : /mcp par jeton Bearer, /oauth/token par le
-    secret du client), appelées par des serveurs qui n'envoient pas d'Origin."""
+    secret du client), appelées par des serveurs qui n'envoient pas d'Origin ; bearer_paths quand la requête porte
+    un jeton Bearer (script d'envoi du roster) : elle est alors authentifiée par ce jeton seul, jamais par le cookie."""
 
-    def __init__(self, app: ASGIApp, public_url: str | None, exempt_paths: set[str]):
+    def __init__(self, app: ASGIApp, public_url: str | None, exempt_paths: set[str],
+                 bearer_paths: set[str] | None = None):
         self.app = app
         self.public_origin = _origin_of(public_url) if public_url else None
         self.exempt = frozenset(exempt_paths)
+        self.bearer_paths = frozenset(bearer_paths or ())
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] not in SAFE_METHODS and scope["path"] not in self.exempt:
+        if (scope["type"] == "http" and scope["method"] not in SAFE_METHODS and scope["path"] not in self.exempt
+                and not (scope["path"] in self.bearer_paths and has_bearer(scope))):
             headers = {k: v.decode("latin-1") for k, v in scope["headers"] if k in (b"origin", b"referer")}
             source = headers.get(b"origin")
             origin = _origin_of(source) if source else None

@@ -128,6 +128,14 @@ Kinds de portée `account` (`roster/tools.py`) : `owned_uma`, `owned_support`, `
 Filtres de `veteran` : `status` (`in_game` par défaut, `left`, `all`), `card_id`, `min_score`, `distance` et
 `distance_min`, `style` et `style_min`, `ground` et `ground_min` (lettre ou nombre, A par défaut), `tag`,
 `skill_id`, `factor_id` (facteur propre). Tri par identifiant, jamais par une note.
+Les trois kinds acceptent aussi `name` (nom de la carte, de la tenue ou du personnage contient) ; la recherche
+accepte un identifiant ou un nom.
+
+Noms (`roster/names.py`) : chaque réponse garde les identifiants et ajoute à côté les noms lus dans le référentiel :
+carte (`name`, `title`, `chara_id`, `chara_name`), skills (`name`), facteurs (`name`, `factor_type` brut, `stars`),
+scénario (`scenario_name`), cartes du deck, victoires (`wins` : `saddle_id`, `name`, `win_saddle_type`), de même
+pour chaque ancêtre. Un bloc `reference` indique si le référentiel est importé et sa date ; sans référentiel, les
+noms valent `null` et la réponse reste valide.
 
 Outils : `annotate_veteran` (écriture : `id`, `tags`, `note`, `prep_id`) et `roster_status` (volumes, date et
 origine du dernier import de chaque famille). Chaque réponse porte un bloc `freshness` (date du dernier import
@@ -149,23 +157,47 @@ Le jeton n'est jamais passé en argument ni écrit en clair. L'adresse doit êtr
 Codes de sortie : 0 accepté, 1 configuration ou fichier local manquant, 2 jeton refusé, 3 fichier refusé,
 4 Paddock injoignable ou en erreur.
 
-### Contrat HTTP attendu (route à brancher à l'intégration)
+### Jeton d'envoi
 
-- `POST /api/roster/upload`
-- En-tête `Authorization: Bearer <jeton d'envoi>` : jeton propre au compte, réservé à l'envoi (ni session, ni jeton
-  OAuth du connecteur), révocable. Il désigne le compte ; aucun paramètre de compte n'est accepté.
-- Corps `multipart/form-data` : une partie `files` par fichier, le nom de fichier de la partie étant
-  `card_data.json`, `support_card_data.json`, `trained_chara_data.json` ou `master.mdb`. Au moins un fichier
-  d'export ; tout autre nom est refusé.
-- Limites proposées : 32 Mio par fichier JSON (contrôlé aussi par `receive_upload`), 256 Mio pour master.mdb.
-- Traitement : `roster.upload.receive_upload(conn, account_id, files, "sync")` dans une transaction d'écriture ;
-  master.mdb, signalé dans `not_handled`, est remis au référentiel.
+Un jeton par compte, créé dans l'interface (ou `POST /api/roster/token`, session du compte) et montré une seule fois ;
+Paddock n'en garde que l'empreinte (SHA-256, table `roster_upload_tokens`, migration 009). En créer un nouveau
+remplace l'ancien. Révocation : `DELETE /api/roster/token`, changement de mot de passe, désactivation ou suppression
+du compte. `GET /api/roster/token` donne `exists`, `created_at`, `last_used_at`, jamais le jeton.
+
+Le jeton d'envoi ne vaut que pour `POST /api/roster/preview` et `POST /api/roster/upload` : il n'ouvre ni session,
+ni le pont `/api/k`, `/api/t`, ni le connecteur `/mcp` ; un jeton OAuth du connecteur ne vaut pas jeton d'envoi.
+
+### Contrat HTTP (`roster/api.py`)
+
+- `POST /api/roster/preview` (aperçu, rien n'est écrit) et `POST /api/roster/upload` (import).
+- Authentification : en-tête `Authorization: Bearer <jeton d'envoi>` (script ; la session est alors ignorée et
+  l'en-tête Origin n'est pas exigé), ou session de l'interface (en-tête Origin exigé). Le compte vient du jeton ou de
+  la session ; aucun paramètre de compte n'est accepté. Origine de l'import : `sync` (jeton), `manual` (session).
+- Corps `multipart/form-data` : une partie `files` par fichier, nommée `card_data.json`, `support_card_data.json`,
+  `trained_chara_data.json` ou `master.mdb`. Au moins un fichier ; tout autre nom, un nom répété ou un autre champ
+  est refusé (400).
+- Limites : 64 Mio pour tout le corps (`core.limits.ROUTE_LIMITS`), 32 Mio par fichier JSON.
+- Ordre : `master.mdb` est d'abord reconnu (base SQLite du jeu, sinon 400 et rien n'est écrit) ; les fichiers
+  d'export sont importés (`receive_upload`, ou `preview_upload` pour l'aperçu) dans une transaction ; puis
+  `master.mdb` est remis à la chaîne du référentiel (`ref/pipeline.py`, voir `docs/fr/architecture.md`).
+- `master.mdb` : le référentiel est commun à l'instance, son envoi est réservé aux administrateurs. Réglage
+  `PADDOCK_REF_UPLOAD=any` pour l'ouvrir à tout compte (`admin` par défaut). Envoyé par un autre compte, il est
+  ignoré et signalé (`reference.status = "refused"`) ; les fichiers d'export sont traités quand même. Un joueur
+  non administrateur lance le script avec `-SkipMaster`.
 - Réponses (JSON) :
-  - 200 : résumé de l'import (voir ci-dessus) avec `not_handled` ;
-  - 400 : `{"error": "<message du parseur>"}`, fichier mal formé, rien n'est écrit ;
-  - 401 : jeton absent ou invalide ; 403 : compte désactivé ;
-  - 413 : fichier trop gros ;
+  - 200 : résumé de l'import (voir ci-dessus, absent si seul `master.mdb` est envoyé), `not_handled` (liste vide),
+    `reference` : `null` sans `master.mdb` ; sinon `{"status": "imported", "import", "warnings", "comparison",
+    "alert_id", "flagged_notes", "notified"}`, `{"status": "refused", "reason"}`, ou pour l'aperçu
+    `{"status": "will_import"}` ;
+  - 400 : `{"detail": "<message>"}`, fichier mal formé ou refusé, rien n'est écrit ;
+  - 401 : jeton absent, invalide ou révoqué, ou pas de session ; 403 : origine refusée (session sans Origin) ;
+  - 413 : envoi ou fichier trop gros ;
   - 503 : base occupée, réessayer.
 
-La page de dépôt manuel utilise `roster.upload.preview_upload` pour l'aperçu, puis `receive_upload(..., "manual")`
-après confirmation.
+Le script `paddock-sync.ps1` suit ce contrat : codes de sortie 2 sur 401 ou 403, 3 sur 400, 413 ou 422 (message
+`detail` affiché), 4 sinon ; l'état du référentiel est affiché après le résumé.
+
+### Lien de dépôt demandé par Claude
+
+Voir `request_upload` dans `docs/fr/architecture.md` : page de dépôt servie par Paddock, même traitement que
+`POST /api/roster/upload` (origine `manual`), même règle pour `master.mdb`.
