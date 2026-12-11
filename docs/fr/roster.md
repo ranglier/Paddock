@@ -88,8 +88,10 @@ Clés lues mais non gardées : `viewer_id`, `owner_viewer_id` du vétéran (0 da
   `roster_veteran_ancestors.lender_viewer_id`. Pour un parent (10, 20), c'est le prêteur du parent emprunté. Pour un
   grand-parent, c'est le propriétaire enregistré par le jeu (non vérifié s'il s'agit du prêteur ou de l'entraîneur
   d'origine). Visible du seul compte concerné.
-- La reconnaissance de l'utilisateur se fait fichier par fichier : un ancêtre dont le propriétaire vaut le
-  `viewer_id` du fichier des vétérans perd ce propriétaire.
+- La reconnaissance de l'utilisateur réunit les `viewer_id` de tous les fichiers de l'envoi (cartes support et
+  vétérans) : un ancêtre dont le propriétaire vaut l'un d'eux perd ce propriétaire. Si aucun `viewer_id` n'est
+  lisible (export d'une version d'umadump qui ne le porterait plus), aucun propriétaire n'est gardé et le résumé le
+  signale dans `warnings` : l'identifiant de l'utilisateur ne pourrait pas être distingué de celui d'un prêteur.
 
 ## Tables (migration 005)
 
@@ -116,9 +118,11 @@ Deux temps (`roster/importer.py`) : `preview(conn, account_id, parsed)` calcule 
 - Vétéran absent : `left_at` renseigné, jamais supprimé, tables filles conservées ; réapparu : rétabli.
 - Vétéran modifié : reconnu par une empreinte de son contenu, tables filles réécrites.
 - Annotations jamais touchées par un import.
-- Fichier mal formé : `parser.ParseError` avec un message en français (fichier, élément, clé) ; rien n'est écrit.
+- Fichier mal formé (JSON trop imbriqué compris) : `parser.ParseError` avec un message en français (fichier,
+  élément, clé) ; rien n'est écrit.
 
-Résumé renvoyé : `families`, `changes` (nombre de lignes touchées), et par famille `new`, `changed` (avec valeurs
+Résumé renvoyé : `families`, `changes` (nombre de lignes touchées), `warnings` (avertissements en français, liste
+souvent vide), et par famille `new`, `changed` (avec valeurs
 avant et après pour les étoiles, l'éveil, le niveau et les limit breaks), `removed` ; pour les vétérans `new`,
 `changed`, `left`, `restored`. `apply` ajoute `import_id`, `imported_at`, `origin`.
 

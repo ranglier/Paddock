@@ -6,7 +6,9 @@ en noms relève du référentiel (domaine ref).
 
 Identifiant du compte de jeu de l'utilisateur (viewer_id) : lu pour être reconnu, puis oublié. Il n'entre dans
 aucune structure renvoyée, ni dans aucun message d'erreur. Le propriétaire d'un ancêtre (owner_viewer_id) n'est
-gardé que s'il diffère de l'utilisateur et de 0 : c'est alors un autre joueur, le prêteur.
+gardé que s'il diffère de l'utilisateur et de 0 : c'est alors un autre joueur, le prêteur. Les viewer_id vus dans
+tous les fichiers de l'envoi sont réunis ; si aucun n'est lisible, aucun propriétaire n'est gardé (sinon l'identifiant
+de l'utilisateur serait pris pour celui d'un prêteur) et le résumé le signale (revue de sécurité, B2).
 """
 
 from __future__ import annotations
@@ -135,6 +137,11 @@ class ParsedExport:
     supports: list[OwnedSupport] | None = None
     veterans: list[Veteran] | None = None
     hashes: dict[str, str] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)
+
+
+NO_VIEWER_ID = ("Aucun viewer_id lisible dans l'envoi : les prêteurs des parents ne sont pas enregistrés (votre "
+                "propre identifiant de joueur ne pourrait pas être distingué du leur).")
 
 
 def _plain(value: Any) -> Any:
@@ -199,6 +206,8 @@ def _load(file: str, content: bytes) -> list[Any]:
         data = json.loads(content.decode("utf-8-sig"))
     except UnicodeDecodeError:
         raise ParseError(f"{file} : le fichier n'est pas un texte UTF-8") from None
+    except RecursionError:
+        raise ParseError(f"{file} : JSON trop profondément imbriqué") from None
     except json.JSONDecodeError as exc:
         raise ParseError(f"{file} : JSON invalide (ligne {exc.lineno}, colonne {exc.colno})") from None
     if not isinstance(data, list):
@@ -242,6 +251,10 @@ def parse_umas(content: bytes) -> list[OwnedUma]:
     return umas
 
 
+def support_viewer_ids(content: bytes) -> set[int]:
+    return _viewer_ids(_items(SUPPORT_FILE, _load(SUPPORT_FILE, content)))
+
+
 def parse_supports(content: bytes) -> list[OwnedSupport]:
     items = _items(SUPPORT_FILE, _load(SUPPORT_FILE, content))
     _viewer_ids(items)
@@ -272,7 +285,8 @@ def _saddles(reader: _Reader) -> tuple[int, ...]:
     return tuple(dict.fromkeys(values))
 
 
-def _ancestor(reader: _Reader, self_ids: set[int]) -> Ancestor:
+def _ancestor(reader: _Reader, self_ids: set[int] | None) -> Ancestor:
+    """self_ids None : utilisateur inconnu, aucun propriétaire n'est gardé."""
     position = reader.raw("position_id")
     if position not in ANCESTOR_POSITIONS or isinstance(position, bool):
         raise reader.fail("position_id", "valeur inconnue (attendu : 10, 20, 11, 12, 21 ou 22)")
@@ -280,19 +294,25 @@ def _ancestor(reader: _Reader, self_ids: set[int]) -> Ancestor:
     return Ancestor(position_id=position, card_id=reader.int("card_id"), rank=reader.int("rank"),
                     rarity=reader.int("rarity"), talent_level=reader.int("talent_level"),
                     factors=_factors(reader), saddles=_saddles(reader),
-                    lender_viewer_id=None if owner == 0 or owner in self_ids else owner)
+                    lender_viewer_id=None if owner == 0 or self_ids is None or owner in self_ids else owner)
 
 
-def parse_veterans(content: bytes) -> list[Veteran]:
+def parse_veterans(content: bytes, self_ids: set[int] | None = None) -> list[Veteran]:
+    return _parse_veterans(content, self_ids)[0]
+
+
+def _parse_veterans(content: bytes, self_ids: set[int] | None) -> tuple[list[Veteran], bool]:
+    """(vétérans, utilisateur reconnu). self_ids : viewer_id vus dans les autres fichiers de l'envoi (ceux de ce
+    fichier y sont ajoutés) ; s'il n'y en a aucun, aucun propriétaire d'ancêtre n'est gardé."""
     items = _items(TRAINED_FILE, _load(TRAINED_FILE, content))
-    self_ids = _viewer_ids(items)
+    known = (set(self_ids or ()) | _viewer_ids(items)) or None
     veterans = []
     for item in items:
         skills = []
         for i, raw in enumerate(item.list("skill_array")):
             skill = item.child("skill_array", i, raw)
             skills.append(Skill(skill.int("skill_id"), skill.int("level")))
-        ancestors = [_ancestor(item.child("succession_chara_array", i, raw), self_ids)
+        ancestors = [_ancestor(item.child("succession_chara_array", i, raw), known)
                      for i, raw in enumerate(item.list("succession_chara_array"))]
         positions = [a.position_id for a in ancestors]
         if len(set(positions)) != len(positions):
@@ -314,7 +334,7 @@ def parse_veterans(content: bytes) -> list[Veteran]:
             skills=skills, factors=list(_factors(item)), ancestors=ancestors, deck=deck,
             saddles=list(_saddles(item))))
     _check_unique(TRAINED_FILE, "trained_chara_id", [v.trained_chara_id for v in veterans])
-    return veterans
+    return veterans, known is not None
 
 
 PARSERS = {CARD_FILE: parse_umas, SUPPORT_FILE: parse_supports, TRAINED_FILE: parse_veterans}
@@ -336,5 +356,8 @@ def parse_files(files: dict[str, bytes]) -> ParsedExport:
     if SUPPORT_FILE in files:
         parsed.supports = parse_supports(files[SUPPORT_FILE])
     if TRAINED_FILE in files:
-        parsed.veterans = parse_veterans(files[TRAINED_FILE])
+        self_ids = support_viewer_ids(files[SUPPORT_FILE]) if SUPPORT_FILE in files else set()
+        parsed.veterans, known = _parse_veterans(files[TRAINED_FILE], self_ids)
+        if not known:
+            parsed.warnings.append(NO_VIEWER_ID)
     return parsed

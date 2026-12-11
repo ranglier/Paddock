@@ -123,3 +123,51 @@ class MalformedTest(unittest.TestCase):
     def test_utf8_bom_is_accepted(self) -> None:
         content = b"\xef\xbb\xbf" + json.dumps([uma(900101)]).encode()
         self.assertEqual(len(parser.parse_files({"card_data.json": content}).umas), 1)
+
+
+class SecurityReviewTest(unittest.TestCase):
+    """Revue de sécurité : A6 (JSON très imbriqué) et B2 (export sans viewer_id)."""
+
+    def test_deeply_nested_json_is_a_parse_error(self) -> None:
+        deep = b"[" * 200_000 + b"]" * 200_000
+        for name in (parser.CARD_FILE, parser.SUPPORT_FILE, parser.TRAINED_FILE):
+            with self.subTest(name=name), self.assertRaises(parser.ParseError) as caught:
+                parser.parse_files({name: deep})
+            self.assertIn("imbriqué", str(caught.exception))
+
+    @staticmethod
+    def _without_viewer_id(items: list[dict]) -> list[dict]:
+        for item in items:
+            item.pop("viewer_id", None)
+        return items
+
+    def test_no_viewer_id_keeps_no_owner(self) -> None:
+        vets = self._without_viewer_id([veteran(5001)])
+        parsed = parser.parse_files(export(veterans=vets))
+        self.assertEqual({a.lender_viewer_id for a in parsed.veterans[0].ancestors}, {None})
+        self.assertTrue(any("viewer_id" in w for w in parsed.warnings), parsed.warnings)
+        self.assertNotIn(str(SELF_VIEWER_ID), json.dumps(parsed.warnings))
+
+    def test_viewer_id_from_another_file_is_used(self) -> None:
+        vets = self._without_viewer_id([veteran(5001)])
+        parsed = parser.parse_files(export(veterans=vets, supports=[support(30001)]))
+        lenders = {a.position_id: a.lender_viewer_id for a in parsed.veterans[0].ancestors}
+        self.assertEqual(lenders, {10: None, 20: LENDER_A, 11: LENDER_B, 12: None, 21: None, 22: LENDER_A})
+        self.assertEqual(parsed.warnings, [])
+
+    def test_warning_in_import_summary(self) -> None:
+        from paddock.core import db
+        from paddock.roster import upload
+        from tests.support import DbTestCase
+        case = DbTestCase()
+        case.setUp()
+        try:
+            with db.transaction(case.db_path) as conn:
+                out = upload.receive_upload(conn, case.account_id,
+                                            export(veterans=self._without_viewer_id([veteran(5001)])), "manual")
+                self.assertTrue(any("viewer_id" in w for w in out["warnings"]))
+                stored = conn.execute("SELECT COUNT(*) FROM roster_veteran_ancestors "
+                                      "WHERE lender_viewer_id IS NOT NULL").fetchone()[0]
+            self.assertEqual(stored, 0)
+        finally:
+            case.doCleanups()

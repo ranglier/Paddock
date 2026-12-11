@@ -111,6 +111,7 @@ def _plan(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport) -> _P
                                "total": len(incoming)}
         changes += len(new) + len(left) + len(set(restored) | set(changed))
     summary["changes"] = changes
+    summary["warnings"] = list(parsed.warnings)
     return plan
 
 
