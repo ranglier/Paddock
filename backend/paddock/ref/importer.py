@@ -131,10 +131,15 @@ class Source:
             else:
                 self._texts = {}
                 for r in self.rows(TEXT_TABLE, ["category", "index", "text"]):
-                    self._texts.setdefault(r["category"], {})[r["index"]] = r["text"]
+                    self._texts.setdefault(r["category"], {})[r["index"]] = _unescape(r["text"])
         if not self.has(TEXT_TABLE):
             return _AllMissing()
         return _TextCategory(self._texts.get(category, {}))
+
+
+def _unescape(text: Any) -> Any:
+    """text_data écrit ses sauts de ligne « \\n » (deux caractères) : rendus en vrais sauts de ligne."""
+    return text.replace("\\n", "\n") if isinstance(text, str) else text
 
 
 class _AllMissing(dict):

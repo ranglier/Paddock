@@ -67,6 +67,17 @@ class ImportTest(DbTestCase):
         self.assertEqual(row["need_skill_point"], 170)
         self.assertEqual(row["import_id"], summary["import_id"])
 
+    def test_escaped_line_break_in_text_becomes_real(self) -> None:
+        # text_data porte des sauts de ligne écrits « \\n » (deux caractères) : affichés tels quels sinon.
+        data = master_data()
+        for row in data["text_data"]:
+            if row["category"] == 119:
+                row["text"] = "Test\\nScenario"
+        write_master(self.master, data)
+        import_master(self.db_path, self.master)
+        name = self.conn().execute("SELECT name FROM ref_scenarios WHERE id = 1").fetchone()[0]
+        self.assertEqual(name, "Test\nScenario")
+
     def test_disappeared_row_is_retired_then_restored(self) -> None:
         import_master(self.db_path, self.master)
         data = master_data()
