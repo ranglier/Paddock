@@ -17,8 +17,8 @@ services:
       # Adresse publique, en HTTPS (obligatoire, le serveur refuse de démarrer sans elle) : adresses OAuth du
       # connecteur Claude et origine attendue des requêtes.
       PADDOCK_PUBLIC_URL: ${PADDOCK_PUBLIC_URL:?adresse publique de Paddock à régler dans .env}
-      # Cookie de session réservé à HTTPS.
-      PADDOCK_COOKIE_SECURE: "true"
+      # Cookie de session réservé à HTTPS (false seulement pour un essai en HTTP local, avec une adresse http).
+      PADDOCK_COOKIE_SECURE: ${PADDOCK_COOKIE_SECURE:-true}
       PADDOCK_SESSION_DAYS: ${PADDOCK_SESSION_DAYS:-30}
       PADDOCK_BACKUP_KEEP: ${PADDOCK_BACKUP_KEEP:-14}
       # Adresse(s) du reverse proxy dont uvicorn croit les en-têtes X-Forwarded-*. Recommandé : l'adresse exacte du

@@ -1,0 +1,17 @@
+# Contexte de construction de l'image : seulement le code. Jamais les dépendances installées sur l'hôte
+# (frontend/node_modules écraserait celles de l'image, avec des binaires d'un autre système), ni les données, ni les
+# secrets.
+.git
+.github
+**/__pycache__
+**/*.pyc
+frontend/node_modules
+frontend/dist
+backend/.venv
+data
+secrets
+.env
+*.db
+*.db-wal
+*.db-shm
+*.mdb

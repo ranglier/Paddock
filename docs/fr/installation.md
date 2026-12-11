@@ -122,12 +122,15 @@ connaît un roster qu'après l'envoi des fichiers d'export d'umadump du compte.
    lancent le script avec `-SkipMaster` (sauf `PADDOCK_REF_UPLOAD=any`) : sinon `master.mdb` est ignoré et signalé,
    les fichiers d'export étant traités quand même.
 
-Variante sans script : le référentiel peut être importé sur le serveur, le fichier copié dans le conteneur :
+Variante sans script : le référentiel peut être importé sur le serveur, le fichier copié dans le conteneur (un
+fichier copié par `docker compose cp` appartient à root : le retirer avec `-u root`, le serveur tournant sous
+l'utilisateur `paddock` ; un fichier en 0600 sur l'hôte doit d'abord être rendu lisible :
+`docker compose exec -u root paddock chmod 644 /tmp/master.mdb`) :
 
 ```sh
 docker compose cp <chemin local>/master.mdb paddock:/tmp/master.mdb
 docker compose exec paddock python -m paddock import-ref /tmp/master.mdb
-docker compose exec paddock rm /tmp/master.mdb
+docker compose exec -u root paddock rm /tmp/master.mdb
 ```
 
 Chaque import garde une copie dans `/data/reference/master.mdb` et la précédente dans `master.previous.mdb` ; à
@@ -146,7 +149,7 @@ s'importe par sections, une fois par version :
 docker compose cp <chemin local>/reference.txt paddock:/tmp/reference.txt
 docker compose exec paddock python -m paddock import-doc /tmp/reference.txt \
   --title "Umamusume Global Reference Document" --version <version> --date <AAAA-MM-JJ> --url <adresse>
-docker compose exec paddock rm /tmp/reference.txt
+docker compose exec -u root paddock rm /tmp/reference.txt
 ```
 
 Réimporter une nouvelle version signale à revoir les faits tirés d'une section modifiée ou disparue
@@ -189,6 +192,14 @@ docker compose up -d
 ```
 
 Toutes les sessions et les autorisations de Claude postérieures à la sauvegarde sont perdues.
+
+La sauvegarde ne contient que la base (comptes, rosters, préparations, connaissance, référentiel importé). Restent
+à part, dans le volume : `.secret_key` (clé des cookies ; perdue, toutes les sessions de l'interface sont fermées,
+rien d'autre) et `reference/master.mdb` (copie du dernier import ; perdue, le prochain import ne peut pas signaler
+ce qui a changé). Pour restaurer sur une autre machine, recopier aussi ces deux fichiers si possible. Vérifié par
+l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes les
+données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
+(`paddock-AAAAMMJJ-HHMMSS.db`).
 
 ## 8. Mise à jour
 
