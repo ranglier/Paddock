@@ -1,0 +1,506 @@
+# Préparations de Champions Meeting et dossier d'une cible
+
+## Changements depuis la première version
+
+- `cm_brief` : plafonds par défaut réduits (`umas` 25, `supports` 30, `veterans` 15) pour garder la réponse
+  lisible ; les maximums ne changent pas. Dans `lineage`, plus de `title` (déjà compris dans `name`).
+- `cm_brief` : `target.cm.found` vaut `true` pour un CM trouvé ; `sparks.unclassified` liste des identifiants de
+  facteurs ; `distance_category_source` vaut `fournie` quand la catégorie est donnée.
+- `run_compare` : à date de rattachement égale, ordre d'insertion (et non identifiant du vétéran).
+- `name` d'une uma ou d'une carte : nom complet du référentiel, tenue comprise.
+
+Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
+`backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
+
+Ce document est le contrat JSON des kinds et des outils, pour le connecteur et pour l'interface (pont HTTP
+`/api/k/preparation`, `/api/t/<outil>`). Toutes les réponses sont des faits : aucun score calculé par Paddock,
+aucun classement, aucune désignation de « meilleure » run. Le seul nombre d'évaluation renvoyé est le score
+d'évaluation du jeu (`rank_score`) d'un vétéran, tel qu'il figure dans l'export.
+
+## 1. Modèle
+
+Une préparation appartient à un compte (le compte du jeton ou de la session, jamais un argument). C'est un arbre :
+
+```
+préparation
+  candidate (une carte d'uma, un rôle, un style visé)
+    run planifiée (kind "build" : la candidate ; kind "parent" : un vétéran sur mesure)
+      vétérans obtenus rattachés (étiquette candidate / reserve / discarded, note)
+```
+
+- Chaque nœud (préparation, candidate, run, rattachement) porte une `revision` (entier, 1 à la création, +1 à
+  chaque modification du nœud lui-même). Toute modification et toute suppression fournit `base_revision` ; si le
+  nœud a changé entre-temps, l'outil refuse avec le message « Révision périmée … ». Relire, puis réessayer.
+- Modifier un enfant ne change pas la révision du parent, mais met à jour `updated_at` de la préparation (date de
+  modification affichée dans la liste).
+- Supprimer une préparation supprime ses candidates, leurs runs et les rattachements (cascade). Les vétérans
+  eux-mêmes ne sont jamais touchés.
+- Les textes sont du texte brut : jamais interprétés comme HTML. Les caractères de contrôle autres que le saut de
+  ligne et la tabulation sont refusés.
+- Ordre des candidates et des runs : champ `position` (entier), puis identifiant. À l'ajout, `position` vaut le
+  plus grand existant + 1. Pour réordonner, modifier `position`.
+
+### Vocabulaire (valeurs internes en anglais)
+
+| Champ | Valeurs |
+|---|---|
+| état d'une préparation `state` | `draft` (brouillon), `in_progress` (en cours), `done` (terminée) |
+| `style` | `front`, `pace`, `late`, `end` (Front Runner, Pace Chaser, Late Surger, End Closer) |
+| `surface` | `turf`, `dirt` |
+| catégorie de distance | `sprint`, `mile`, `medium`, `long` (en entrée, `short` et `middle` sont convertis) |
+| aptitude (lettre) | `S`, `A`, `B`, `C`, `D`, `E`, `F`, `G` |
+| stat | `speed`, `stamina`, `power`, `guts`, `wiz` |
+| kind d'une run | `build`, `parent` |
+| source d'une carte du deck | `owned` (possédée), `borrowed` (empruntée) |
+| étiquette d'un rattachement `label` | `candidate`, `reserve`, `discarded` (candidate, réserve, écarté) |
+| statut des dates `date_status` | `estimated` (estimée), `confirmed` (confirmée) |
+| `direction` (sens) | `right`, `left` |
+| `season` | `spring`, `summer`, `fall`, `winter` |
+| `weather` | `sunny`, `cloudy`, `rainy`, `snowy` |
+| `ground_condition` | `firm`, `good`, `soft`, `heavy` |
+
+Les réponses donnent aussi des libellés français (`state_label`, `label_text`).
+
+Catégorie de distance déduite d'une distance en mètres : `sprint` jusqu'à 1400, `mile` de 1401 à 1800, `medium`
+de 1801 à 2400, `long` au-delà. Statut : usage courant de la communauté, non vérifié dans master.mdb (aucune table
+ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
+
+### Limites
+
+| Élément | Limite |
+|---|---|
+| titre | 1 à 200 caractères |
+| `role`, `label` d'une run, libellé d'une condition, libellé et catégorie d'achat | 200 caractères |
+| `notes`, `reasons`, raison d'un achat | 10 000 caractères |
+| note d'un rattachement, note d'un skill acheté, description d'un parent emprunté | 2 000 caractères |
+| deck | 6 cartes au plus, sans doublon |
+| règle de conservation | 20 conditions au plus, 50 skills par liste |
+| achats | 20 catégories au plus, 50 skills par catégorie |
+| cibles de stats | entiers de 0 à 3 000 |
+
+## 2. Objets renvoyés
+
+### Préparation (réponse de `get`)
+
+```json
+{
+  "id": 12,
+  "title": "CM de test, Pace Chaser",
+  "state": "in_progress", "state_label": "en cours",
+  "notes": "texte libre",
+  "revision": 3,
+  "created_at": "2026-12-11T10:00:00Z", "updated_at": "2026-12-11T12:30:00Z",
+  "target": {
+    "cm_id": 22,
+    "cm": {"id": 22, "name": "Test Cup", "start_at": "2026-11-17T22:00:00Z", "end_at": "2026-11-27T21:59:59Z",
+           "date_status": "confirmed", "date_source": "master.mdb", "found": true},
+    "description": {
+      "racecourse": "Testville", "surface": "turf", "distance": 2400, "distance_category": "medium",
+      "direction": "left", "season": "spring", "weather": "sunny", "ground_condition": "firm",
+      "start_at": "2027-01-10", "end_at": "2027-01-20", "date_status": "estimated"
+    }
+  },
+  "counts": {"candidates": 1, "runs": 2, "veterans": 3},
+  "candidates": [ "<candidate>" ],
+  "freshness": {"reference": {"imported_at": "…", "sha256": "…", "source": "master.mdb"},
+                "veterans": {"family": "veterans", "last_import_at": "…", "source": "umadump", "origin": "sync"}}
+}
+```
+
+- `target.cm` est `null` si `cm_id` est `null`. Si `cm_id` est renseigné mais absent du référentiel (référentiel
+  vide ou CM inconnu), `cm` vaut `{"id": 22, "found": false}`. Les dates d'un CM du référentiel viennent de
+  master.mdb : `date_status` `confirmed`, `date_source` `master.mdb`.
+- `target.description` : la cible libre ; toutes les clés sont présentes, `null` si non renseignées.
+
+### Candidate
+
+```json
+{
+  "id": 40, "preparation_id": 12, "card_id": 900101,
+  "uma": {"name": "Alpha Runner", "title": "[Dawn Test]"},
+  "owned": true,
+  "role": "as", "style": "pace", "position": 1,
+  "revision": 1, "created_at": "…", "updated_at": "…",
+  "runs": [ "<run>" ]
+}
+```
+
+`uma` est `null` si la carte est absente du référentiel ; `owned` dit si la carte figure dans le roster du compte.
+
+### Run planifiée
+
+```json
+{
+  "id": 77, "candidate_id": 40, "preparation_id": 12,
+  "kind": "build", "label": "run principale",
+  "card_id": 900101, "uma": {"name": "Alpha Runner", "title": "[Dawn Test]"},
+  "scenario_id": 1, "scenario": {"name": "Test Scenario"},
+  "deck": [
+    {"support_card_id": 30901, "source": "owned", "name": "Beta Comet", "title": "[Test Card]",
+     "type_label": "Speed", "owned": {"level": 50, "limit_break_count": 4}},
+    {"support_card_id": 30902, "source": "borrowed", "name": "Gamma Star", "title": "[Other Card]",
+     "type_label": "Stamina", "owned": null}
+  ],
+  "stat_targets": {"speed": 1200, "stamina": 800, "power": 1000, "guts": 400, "wiz": 600},
+  "keep_rule": [
+    {"type": "aptitude_min", "aptitude": "medium", "min": "S", "label": "Medium S"},
+    {"type": "stat_min", "stat": "speed", "min": 1150, "label": ""},
+    {"type": "skills_all", "skill_ids": [290001], "skills": [{"skill_id": 290001, "name": "Front Push"}],
+     "label": "skill clé"},
+    {"type": "skills_count", "skill_ids": [290002, 290003], "min": 1,
+     "skills": [{"skill_id": 290002, "name": "Pressure Wave"}, {"skill_id": 290003, "name": "Mile Corner Test"}],
+     "label": "un débuff au moins"},
+    {"type": "factor_min", "factor_group_id": 1, "min_stars": 3, "factor_name": "Speed",
+     "label": "étincelle Speed 3 étoiles"}
+  ],
+  "purchases": [
+    {"category": "accel", "label": "Accélération", "rank": 1, "reason": "pourquoi cet ordre",
+     "skills": [{"skill_id": 290001, "name": "Front Push", "note": "si l'indice tombe"}]}
+  ],
+  "parents": {
+    "owned": {"veteran_id": 5001, "veteran": "<résumé de vétéran>"},
+    "borrowed": {"lender_id": "123456789012", "description": "3 étoiles Stamina, 3 étoiles Medium"}
+  },
+  "reasons": "raisons rédigées",
+  "position": 1, "revision": 4, "created_at": "…", "updated_at": "…",
+  "veterans": [ "<rattachement>" ]
+}
+```
+
+- `card_id` : pour une run `build`, toujours la carte de la candidate (le champ n'est pas modifiable) ; pour une run
+  `parent`, la carte de l'uma entraînée comme parent (obligatoire).
+- `deck` : dans l'ordre saisi. `owned` : niveau et limit breaks de la carte dans le roster, `null` si non possédée.
+- `stat_targets` : seules les stats renseignées.
+- `purchases` : triés par `rank`, puis dans l'ordre saisi.
+- `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
+  dans la base.
+- Noms (`name`, `title`, `type_label`, `factor_name`, `scenario`) : traduits par le référentiel s'il est chargé,
+  sinon `null`. `name` est le nom complet du référentiel (pour une carte, il comprend la tenue, comme
+  `[Dawn Test] Alpha Runner`), `title` la tenue seule.
+
+### Résumé de vétéran
+
+```json
+{
+  "id": 5001, "card_id": 900101, "name": "Alpha Runner", "title": "[Dawn Test]",
+  "rank_score": 12000, "rank": 16, "scenario_id": 1,
+  "stats": {"speed": 1100, "stamina": 800, "power": 900, "guts": 400, "wiz": 600},
+  "aptitudes": {"turf": "A", "dirt": "G", "sprint": "G", "mile": "C", "medium": "A", "long": "D",
+                "front": "F", "pace": "C", "late": "A", "end": "E"},
+  "created_at": "2026-02-01T20:00:00", "status": "in_game"
+}
+```
+
+`status` : `in_game` ou `left` (sorti du jeu ; le vétéran reste lisible). `created_at` : date de la run (heure de
+l'export, sans fuseau, voir `docs/fr/roster.md`).
+
+### Rattachement d'un vétéran à une run
+
+```json
+{
+  "run_id": 77, "veteran_id": 5003, "label": "reserve", "label_text": "réserve", "note": "texte",
+  "revision": 1, "created_at": "…", "updated_at": "…",
+  "veteran": "<résumé de vétéran>"
+}
+```
+
+## 3. Kind `preparation` (portée account)
+
+- `list(filters, offset, limit)` → `{"items": [...], "total": n, "offset": 0, "limit": 25}` ; tri par date de
+  modification décroissante, puis identifiant. Filtre : `state` (`draft`, `in_progress`, `done`).
+
+  ```json
+  {"id": 12, "title": "CM de test, Pace Chaser", "state": "in_progress", "state_label": "en cours",
+   "target": {"cm_id": 22, "cm_name": "Test Cup", "racecourse": null, "surface": "turf", "distance": 2400,
+              "start_at": "2026-11-17T22:00:00Z", "end_at": "2026-11-27T21:59:59Z", "date_status": "confirmed"},
+   "candidates": 1, "runs": 2, "revision": 3, "created_at": "…", "updated_at": "…"}
+  ```
+
+  Dans le résumé, `surface`, `distance`, dates et `date_status` viennent de la description libre si elle les
+  donne, sinon du CM du référentiel.
+- `get(id)` → la préparation complète (section 2). Une préparation d'un autre compte est « introuvable ».
+- `search(query, limit)` → `[{"kind": "preparation", "id", "label": titre, "snippet": état et cible}]`, sur le
+  titre et les notes.
+
+## 4. Outils d'écriture (write = true)
+
+Toutes les réponses d'écriture contiennent `preparation_id` et `preparation_updated_at`. Erreurs : `ToolError`
+(HTTP 400 par le pont) avec un message en français.
+
+### `prep_create`
+
+```json
+{"title": "CM de test", "cm_id": 22, "target": {"surface": "turf", "distance": 2400, "date_status": "estimated"},
+ "state": "draft", "notes": ""}
+```
+
+`title` obligatoire ; le reste facultatif (`state` vaut `draft` par défaut). `cm_id` : refusé s'il est inconnu alors
+que le référentiel est chargé. Réponse : `{"preparation": <préparation complète>, "preparation_id",
+"preparation_updated_at"}`.
+
+### `prep_update`
+
+```json
+{"node": "preparation", "id": 12, "base_revision": 3, "changes": {"state": "in_progress"}}
+```
+
+`node` : `preparation`, `candidate` ou `run`. `changes` : champs partiels, seuls les champs fournis changent.
+
+- `preparation` : `title`, `cm_id` (`null` pour retirer), `target` (fusion : chaque clé fournie remplace, `null`
+  efface la clé), `state`, `notes` ;
+- `candidate` : `card_id`, `role`, `style` (`null` pour retirer), `position` ;
+- `run` : `kind`, `label`, `card_id` (run `parent` seulement), `scenario_id`, `deck`, `stat_targets`, `keep_rule`,
+  `purchases`, `parents`, `reasons`, `position`. `deck`, `stat_targets`, `keep_rule`, `purchases` et `parents` sont
+  remplacés en entier.
+
+Passer une run de `parent` à `build` remet `card_id` sur la carte de la candidate ; passer de `build` à `parent`
+exige `card_id` dans le même appel.
+
+Réponse : `{"node": "candidate", "item": <nœud complet, enfants compris>, "preparation_id",
+"preparation_updated_at"}`.
+
+### `prep_add`
+
+```json
+{"node": "candidate", "parent_id": 12, "fields": {"card_id": 900101, "role": "as", "style": "pace"}}
+{"node": "run", "parent_id": 40, "fields": {"kind": "parent", "card_id": 900201, "label": "parent Stamina",
+                                            "scenario_id": 1, "deck": [{"support_card_id": 30901, "source": "owned"}]}}
+```
+
+`parent_id` : la préparation pour une candidate, la candidate pour une run. `fields` : mêmes champs que
+`prep_update` ; obligatoires : `card_id` (candidate), `kind` (run), et `card_id` pour une run `parent`. Réponse :
+`{"node", "item", "preparation_id", "preparation_updated_at"}`.
+
+### `prep_remove`
+
+```json
+{"node": "run", "id": 77, "base_revision": 4}
+```
+
+Supprime le nœud et ses descendants. Réponse : `{"removed": {"node": "run", "id": 77}, "preparation_id",
+"preparation_updated_at"}` (`preparation_updated_at` `null` si la préparation elle-même est supprimée).
+
+### `prep_attach_veteran`
+
+```json
+{"run_id": 77, "veteran_id": 5003, "label": "reserve", "note": "Medium S mais Speed courte"}
+```
+
+Rattache un vétéran du compte à une run (`label` : `candidate` par défaut). Si le vétéran est déjà rattaché à
+cette run, l'appel modifie l'étiquette et la note et exige `base_revision` (révision du rattachement). Un même
+vétéran peut être rattaché à plusieurs runs. Réponse : `{"item": <rattachement>, "preparation_id",
+"preparation_updated_at"}`.
+
+### `prep_detach_veteran`
+
+```json
+{"run_id": 77, "veteran_id": 5003, "base_revision": 2}
+```
+
+`base_revision` facultatif (contrôlé s'il est fourni). Réponse : `{"removed": {"run_id": 77, "veteran_id": 5003},
+"preparation_id", "preparation_updated_at"}`.
+
+### Validation
+
+- Un identifiant de carte d'uma, de carte support, de skill, de scénario, de facteur ou de CM inconnu est refusé
+  quand le référentiel est chargé (au moins un import) ; sans référentiel, il est accepté tel quel.
+- Un vétéran (rattachement, parent possédé) doit appartenir au compte, toujours.
+- Une carte du deck en source `owned` doit figurer dans le roster du compte (sinon : la déclarer `borrowed`).
+- `lender_id` : identifiant de joueur du prêteur, chiffres seulement (texte de 1 à 20 chiffres). Visible du seul
+  compte qui l'a saisi.
+
+### Règle de conservation
+
+Liste de conditions, chacune vérifiable mécaniquement sur un vétéran, avec un `label` libre (facultatif) :
+
+- `aptitude_min` : `aptitude` (surface, catégorie de distance ou style), `min` (lettre) ; remplie si la lettre du
+  vétéran est au moins `min` ;
+- `stat_min` : `stat`, `min` (entier) ; remplie si la stat est au moins `min` ;
+- `skills_all` : `skill_ids` (1 à 50) ; remplie si le vétéran a tous ces skills ;
+- `skills_count` : `skill_ids` (1 à 50), `min` (1 à la taille de la liste) ; remplie s'il en a au moins `min` ;
+- `factor_min` : `factor_group_id` (groupe de facteur du référentiel), `min_stars` (1 à 3) ; remplie si le vétéran
+  porte en propre (hors ancêtres) un facteur de ce groupe d'au moins `min_stars` étoiles.
+
+Les skills sont comparés par identifiant exact : une version dorée, une version héritée d'un unique ou un skill
+blanc ont des identifiants différents.
+
+## 5. `run_compare` (write = false)
+
+Entrée : `{"run_id": 77, "offset": 0, "limit": 25}` (limite 50 au plus).
+
+```json
+{
+  "run": {"id": 77, "kind": "build", "label": "run principale", "card_id": 900101,
+          "uma": {"name": "…", "title": "…"}, "candidate_id": 40, "preparation_id": 12},
+  "stat_targets": {"speed": 1200, "stamina": 800},
+  "keep_rule": ["<conditions, comme dans la run>"],
+  "expected_skills": [{"skill_id": 290001, "name": "Front Push", "from": ["purchases", "keep_rule"]}],
+  "veterans": {
+    "items": [
+      {
+        "veteran_id": 5003, "label": "reserve", "label_text": "réserve", "note": "", "attached_at": "…",
+        "found": true,
+        "veteran": "<résumé de vétéran>",
+        "stats": {"speed": {"value": 1100, "target": 1200, "gap": -100},
+                  "stamina": {"value": 800, "target": 800, "gap": 0},
+                  "power": {"value": 900, "target": null, "gap": null}, "guts": {"…": "…"}, "wiz": {"…": "…"}},
+        "rule": [
+          {"index": 0, "type": "aptitude_min", "label": "Medium S", "result": "not_met",
+           "expected": "S", "observed": "A"},
+          {"index": 2, "type": "skills_all", "label": "skill clé", "result": "met",
+           "expected": [290001], "observed": {"present": [290001], "absent": []}},
+          {"index": 3, "type": "skills_count", "label": "", "result": "met",
+           "expected": {"min": 1, "skill_ids": [290002, 290003]}, "observed": {"count": 1, "present": [290002]}},
+          {"index": 4, "type": "factor_min", "label": "", "result": "unknown",
+           "expected": {"factor_group_id": 1, "min_stars": 3}, "observed": null}
+        ],
+        "rule_satisfied": false,
+        "skills": {"present": [{"skill_id": 290001, "name": "Front Push"}],
+                   "absent": [{"skill_id": 290003, "name": "Mile Corner Test"}]}
+      }
+    ],
+    "total": 1, "offset": 0, "limit": 25
+  },
+  "freshness": {"reference": {"…": "…"}, "veterans": {"…": "…"}}
+}
+```
+
+- `gap` = valeur - cible (négatif : en dessous de la cible).
+- `result` : `met`, `not_met`, ou `unknown` quand la donnée manque (facteur hors référentiel, vétéran disparu).
+- `rule_satisfied` : `true` si toutes les conditions sont `met`, `false` si l'une est `not_met`, sinon `null`. C'est
+  l'application de la règle saisie, pas une note ; règle vide : `null`.
+- `expected_skills` : skills des achats et des conditions `skills_all` et `skills_count`, dans l'ordre d'apparition.
+- Ordre des vétérans : date de rattachement, puis ordre d'insertion. Aucun tri par valeur.
+- Un vétéran rattaché mais absent de la base : `found` `false`, `veteran` `null`, résultats `unknown`.
+
+## 6. `cm_brief` (write = false)
+
+Le dossier d'une cible en un appel (cadrage, section 6 ; étapes 1 à 3 de la méthode, section 2).
+
+### Entrée
+
+```json
+{"cm_id": 22, "style": "pace"}
+{"target": {"surface": "turf", "distance": 2000, "distance_category": "medium"}, "style": "pace"}
+```
+
+| Argument | Sens |
+|---|---|
+| `cm_id` | CM du référentiel ; ou bien `target` |
+| `target` | `surface` et `distance` (mètres, 1000 à 4000) obligatoires, `distance_category` facultative |
+| `style` | style visé, facultatif (`front`, `pace`, `late`, `end` ; `Pace Chaser` et autres noms anglais acceptés) |
+| `min_aptitude` | lettre minimale des vétérans retenus (`A` par défaut) |
+| `sections` | parmi `target`, `umas`, `supports`, `veterans`, `knowledge` (toutes par défaut) |
+| `page` | `{"<rubrique>": {"offset": 0, "limit": n}}` pour `umas`, `supports`, `veterans`, `knowledge` |
+
+`freshness` et `missing` sont toujours renvoyés.
+
+Plafonds par page (défaut / maximum) : `umas` 25 / 60, `supports` 30 / 60, `veterans` 15 / 50, `knowledge` 20 / 50.
+Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète par défaut pèse environ 80 Ko.
+
+### Sortie
+
+```json
+{
+  "request": {"cm_id": 22, "target": null, "style": "pace", "min_aptitude": "A",
+              "sections": ["target", "umas", "supports", "veterans", "knowledge"]},
+  "target": {
+    "source": "cm",
+    "cm": {"id": 22, "name": "Test Cup", "start_at": "…", "end_at": "…", "date_status": "confirmed",
+           "date_source": "master.mdb", "found": true,
+           "rounds": [{"id": 1, "round": 1, "start_at": "…", "end_at": "…"}]},
+    "races": [{"round_id": 0, "race_instance_id": 600026, "race_name": "Test Cup Race", "season": 4,
+               "weather": 4, "ground_condition": 3}],
+    "course": {"course_id": 10611, "track_id": 10006, "track_name": "Test Racecourse", "distance": 1600,
+               "surface": "dirt", "turn": 2, "turn_label": "left", "inout": 1},
+    "surface": "dirt", "distance": 1600, "distance_category": "mile",
+    "distance_category_source": "déduite de la distance (usage courant, non vérifié dans master.mdb)",
+    "style": "pace",
+    "codes": {"ground_type": 2, "distance_type": 2, "running_style": 2},
+    "notice": "season, weather, ground_condition : codes bruts de race_condition (voir docs/fr/referentiel.md)"
+  },
+  "umas": {
+    "items": [{
+      "card_id": 900101, "name": "Alpha Runner", "title": "[Dawn Test]", "rarity": 3, "talent_level": 2,
+      "in_reference": true,
+      "aptitudes": {"surface": {"dirt": "G"}, "distance": {"mile": "C"},
+                    "styles": {"front": "G", "pace": "A", "late": "A", "end": "C"}},
+      "unique_skill": {"id": 190011, "name": "Fake Miracle",
+                       "conditions": [{"precondition": null, "condition": "activate_count_heal>=3&distance_rate>=50"}],
+                       "flags": {"variables": ["activate_count_heal", "distance_rate"], "depends_on_position": [],
+                                 "depends_on_other_runner": [], "random_point": [], "track_or_course": [],
+                                 "race_environment": [], "style_required": null, "distance_required": null,
+                                 "surface_required": null}},
+      "skills": [{"skill_id": 290001, "name": "Front Push", "need_rank": 0}]
+    }],
+    "total": 3, "offset": 0, "limit": 25, "next_offset": null
+  },
+  "supports": {
+    "items": [{
+      "support_card_id": 30901, "name": "Beta Comet", "title": "[Test Card]", "type_label": "Speed", "rarity": 3,
+      "level": 50, "limit_break_count": 4,
+      "hints": {"total": 5, "compatible": 2,
+                "incompatible": [{"skill_id": 290002, "name": "Pressure Wave", "conflicts": ["distance_type==3"]}]}
+    }],
+    "constraints": {"ground_type": 2, "distance_type": 2, "running_style": 2},
+    "rule": "compatible : une branche de la condition n'est contredite ni par le style, ni par la distance, …",
+    "total": 2, "offset": 0, "limit": 30, "next_offset": null
+  },
+  "veterans": {
+    "filter": {"surface": "dirt", "distance": "mile", "style": "pace", "min": "A", "applied": true},
+    "items": [{
+      "id": 5001, "card_id": 900101, "name": "Alpha Runner", "title": "[Dawn Test]", "rank_score": 12000,
+      "created_at": "…", "scenario_id": 1,
+      "stats": {"speed": 1100, "stamina": 800, "power": 900, "guts": 400, "wiz": 600},
+      "aptitudes": {"dirt": "A", "mile": "A", "pace": "A"},
+      "tags": ["keep_parent"],
+      "sparks": {"blue": [{"factor_id": 103, "name": "Speed", "stars": 3}],
+                 "pink": [{"factor_id": 3301, "name": "Medium", "stars": 1}], "unclassified": []},
+      "lineage": [{"position_id": 10, "role": "parent 1", "card_id": 900201, "name": "[Iron Test] Beta Comet",
+                   "sparks": {"blue": [], "pink": [], "unclassified": []}}]
+    }],
+    "total": 1, "offset": 0, "limit": 15, "next_offset": null
+  },
+  "knowledge": {
+    "objects": [{"type": "cm", "key": "22"}, {"type": "track", "key": "10006"}, {"type": "uma", "key": "900101"}],
+    "items": [{"id": 3, "level": "fact", "title": "…", "text": "…", "truncated": false,
+               "status": "document", "status_label": "document", "state": "validated", "state_label": "validée",
+               "age_days": 12, "due": false, "due_reasons": [],
+               "links": [{"type": "cm", "key": "22"}], "source": {"label": "…", "url": null, "date": null}}],
+    "total": 1, "offset": 0, "limit": 20, "next_offset": null
+  },
+  "freshness": {"reference": {"imported_at": "…"}, "umas": {"last_import_at": "…"},
+                "supports": {"last_import_at": "…"}, "veterans": {"last_import_at": "…"}},
+  "missing": [{"code": "roster_veterans_empty", "message": "Aucun vétéran dans le roster du compte"}],
+  "notice": "Des faits seulement : aucune note, aucun classement. Les listes sont triées par identifiant."
+}
+```
+
+Détails :
+
+- `target.distance_category_source` : `fournie` si la catégorie est donnée en entrée, sinon la règle de déduction.
+- `target.source` : `cm` ou `free`. Pour une cible libre, `cm`, `races` et `course` valent `null`. Pour un CM dont
+  les manches ont des courses différentes, `course` vaut `null` et `missing` contient `track_unknown`.
+- `umas` : toutes les umas possédées, par `card_id`. Aptitudes de base de la carte (rareté de base du référentiel)
+  pour la surface et la catégorie de distance de la cible, et pour les quatre styles. `unique_skill` : condition
+  brute et drapeaux factuels (`condition_profile` du référentiel, sans le texte de règle). Effets : outil `get`,
+  kind `skill`.
+- `supports` : cartes possédées par identifiant ; `hints` : indices de skills de la carte, nombre compatible avec la
+  cible (surface, distance, style si donné), liste des incompatibles avec les termes contredits. Aucune
+  interpolation, aucun classement.
+- `veterans` : vétérans en jeu (pas les sortis) dont les aptitudes de surface, de catégorie de distance et de style
+  (si donné) sont au moins `min_aptitude`, par identifiant. `sparks` : facteurs propres (bleus : `factor_type` 1,
+  stats ; roses : `factor_type` 2, aptitudes ; codes vérifiés par les noms des facteurs dans master.mdb ;
+  `unclassified` : identifiants des facteurs absents du référentiel). `lineage` : les six ancêtres (positions 10, 11,
+  12, 20, 21, 22) avec leurs étincelles bleues et roses. Si la cible n'a ni surface ni distance connues,
+  `filter.applied` vaut `false` et la liste n'est pas filtrée.
+  `aptitudes` : lettres de la surface, de la catégorie de distance et du style demandé (les quatre styles si aucun
+  style n'est donné ; les dix aptitudes si le filtre n'est pas appliqué). `tags` : étiquettes de l'annotation du
+  roster (`keep_parent`, `candidate`, `reserve`).
+- `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
+  (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles
+  (niveau `rule`). Tri de l'hygiène (état, statut, échéance, âge), texte coupé à 400 caractères (`truncated`).
+  Texte complet : kind `note`.
+- `missing` (codes) : `reference_empty`, `cm_unknown`, `track_unknown`, `roster_umas_empty`,
+  `roster_supports_empty`, `roster_veterans_empty`.
+- `next_offset` : prochain `offset` à demander dans `page`, `null` à la fin.
