@@ -298,6 +298,11 @@ function tool(name, args) {
       }[args.verdict], { due: false, reviewed_at: new Date().toISOString(), age_days: 0 });
       return { note };
     }
+    case 'notes_for': {
+      const keys = (args.objects || []).map((o) => `${o.type}:${o.key}`);
+      const items = NOTES.filter((n) => n.links.some((l) => keys.includes(`${l.type}:${l.key}`)));
+      return { items, total: items.length };
+    }
     case 'doc_search': return { results: SECTIONS, documents: [{ title: SECTIONS[0].doc_title,
       version: '2025-11-14', imported_at: ago(30), sections: 343 }], note: 'Extraits bornés.' };
     case 'watch_status': return {

@@ -118,8 +118,15 @@ export function Segments({ base, items, current, label }) {
   );
 }
 
-export function Back({ href, children = 'Retour' }) {
-  return <a className="back" href={href}>{'< '}{children}</a>;
+// Lien de retour ; avec history, revient à l'écran précédent s'il existe (fiche ouverte depuis une autre page).
+export function Back({ href, children = 'Retour', history = false }) {
+  const onClick = (event) => {
+    if (history && window.history.length > 1) {
+      event.preventDefault();
+      window.history.back();
+    }
+  };
+  return <a className="back" href={href} onClick={onClick}>{'< '}{children}</a>;
 }
 
 // Tableau défilable horizontalement sur un écran étroit.
