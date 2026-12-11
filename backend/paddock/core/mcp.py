@@ -122,14 +122,27 @@ def _search(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> dic
         raise ToolError("kinds doit être une liste de noms de familles")
     limit = min(toolkit.clamp_limit(args.get("limit", toolkit.DEFAULT_LIMIT)), SEARCH_MAX)
     kinds = [toolkit.KINDS[k] for k in (wanted or sorted(toolkit.KINDS)) if k in toolkit.KINDS]
-    results: list[dict[str, Any]] = []
-    searched = []
+    per_kind: list[tuple[str, list[dict[str, Any]]]] = []
     for kind in kinds:
         if kind.search is None:
             continue
-        searched.append(kind.name)
-        results.extend(toolkit.search_items(kind.search(ctx, query.strip(), limit)))
-    return {"results": results[:limit], "searched": searched, "truncated": len(results) > limit}
+        per_kind.append((kind.name, toolkit.search_items(kind.search(ctx, query.strip(), limit))))
+    results, counts = merge_search(per_kind, limit)
+    return {"results": results, "searched": [name for name, _ in per_kind], "found": counts,
+            "truncated": sum(counts.values()) > len(results)}
+
+
+def merge_search(per_kind: list[tuple[str, list[dict[str, Any]]]], limit: int) -> tuple[list[dict[str, Any]], dict]:
+    """Résultats pris tour à tour dans chaque kind (aucun ne prend toute la place), et nombre trouvé par kind
+    (borné par la limite demandée à chaque kind)."""
+    out: list[dict[str, Any]] = []
+    depth = 0
+    while len(out) < limit and any(depth < len(items) for _, items in per_kind):
+        for _, items in per_kind:
+            if depth < len(items) and len(out) < limit:
+                out.append(items[depth])
+        depth += 1
+    return out, {name: len(items) for name, items in per_kind}
 
 
 def _list(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
@@ -161,7 +174,9 @@ _KIND_ARG = {"type": "string", "description": "famille de données (voir overvie
 GENERICS: dict[str, Generic] = {g.name: g for g in (
     Generic("overview", "État du compte connecté : familles de données disponibles, volumes, outils propres.",
             {"type": "object", "properties": {}}, _overview),
-    Generic("search", "Recherche plein texte dans les familles de données (toutes, ou celles de kinds).",
+    Generic("search", "Recherche plein texte dans les familles de données (toutes, ou celles de kinds). Résultats "
+            "pris tour à tour dans chaque famille ; found : nombre trouvé par famille (borné par limit), pour "
+            "relancer avec kinds.",
             {"type": "object", "properties": {
                 "query": {"type": "string"},
                 "kinds": {"type": "array", "items": {"type": "string"}},

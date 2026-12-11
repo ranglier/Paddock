@@ -98,7 +98,8 @@ def search(request: Request) -> Response:
     if wanted:
         args["kinds"] = [k.strip() for k in wanted.split(",") if k.strip()]
     out = _run(request, lambda ctx, user: mcp.GENERICS["search"].handler(ctx, args, user))
-    return JSONResponse({"items": out["results"], "searched": out["searched"], "truncated": out["truncated"]})
+    return JSONResponse({"items": out["results"], "searched": out["searched"], "found": out["found"],
+                         "truncated": out["truncated"]})
 
 
 @threaded

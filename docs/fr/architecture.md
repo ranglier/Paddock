@@ -140,7 +140,7 @@ Toutes les routes sont sous `/api/`, donc protégées par la session ; le compte
 |---|---|
 | `GET /api/k/{kind}?offset=&limit=&<filtres>` | `Kind.list` : `{"items", "total", "offset", "limit", ...}` |
 | `GET /api/k/{kind}/{id}` | `Kind.get` |
-| `GET /api/search?q=&kinds=a,b&limit=` | `Kind.search` : `{"items", "searched", "truncated"}` |
+| `GET /api/search?q=&kinds=a,b&limit=` | `Kind.search` : `{"items", "searched", "found", "truncated"}` (tour à tour par kind) |
 | `POST /api/t/{tool}` (arguments en JSON) | `Tool.handler` ; réponse = résultat de l'outil |
 | `GET /api/registry` | kinds (nom, portée, description, filtres) et outils visibles (schéma, écriture, réservé) |
 | `GET /api/overview` | même contenu que l'outil overview |

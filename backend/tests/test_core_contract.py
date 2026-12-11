@@ -137,6 +137,19 @@ class ContractTest(unittest.TestCase):
         self.assertEqual([r["label"] for r in out["results"]], ["dict x", "liste x"])
 
 
+class SearchMergeTest(unittest.TestCase):
+    def test_each_kind_gets_its_share(self) -> None:
+        # Essai de bout en bout : « Oguri » renvoyait 24 sections du document et aucune uma, aucun vétéran (les
+        # résultats étaient pris kind après kind dans l'ordre alphabétique).
+        from paddock.core import mcp
+        per_kind = [("a", [{"id": i} for i in range(30)]), ("b", [{"id": "b1"}, {"id": "b2"}]), ("c", [])]
+        merged, counts = mcp.merge_search(per_kind, 5)
+        self.assertEqual([r["id"] for r in merged], [0, "b1", 1, "b2", 2])
+        self.assertEqual(counts, {"a": 30, "b": 2, "c": 0})
+        merged, _ = mcp.merge_search(per_kind, 50)
+        self.assertEqual(len(merged), 32)
+
+
 class SearchItemsTest(unittest.TestCase):
     def test_normalisation(self) -> None:
         self.assertEqual(toolkit.search_items([{"id": 1}]), [{"id": 1}])
