@@ -104,7 +104,7 @@ export const bridge = {
   search: (q, kinds, limit = 20) => request('GET', `/api/search${query({ q, kinds, limit })}`),
   tool: (name, args = {}) => request('POST', `/api/t/${name}`, args),
   registry: () => request('GET', '/api/registry'),
-  // Toutes les pages d'une liste (100 par appel) : pour un choix dans une liste déroulante (109 vétérans réels).
+  // Toutes les pages d'une liste (100 par appel) : pour un choix dans une liste déroulante plus longue qu'une page.
   listAll: async (kind, filters = {}) => {
     const first = await bridge.list(kind, filters, 0, 100);
     const items = [...(first.items || [])];
