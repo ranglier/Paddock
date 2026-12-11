@@ -1,6 +1,7 @@
 """Critère du jalon J2 sur le vrai master.mdb, désigné par PADDOCK_TEST_MASTER_MDB (ignoré sinon).
 
-Les noms cités sont ceux du critère de validation du cadrage ; aucune donnée du fichier n'est copiée ici.
+Les objets du critère de validation du cadrage sont désignés par leur identifiant numérique ; aucun nom ni texte du
+jeu n'est copié ici.
 """
 
 from __future__ import annotations
@@ -18,17 +19,15 @@ from tests.support import DbTestCase
 MASTER = os.environ.get("PADDOCK_TEST_MASTER_MDB", "")
 
 # Relevé manuel du projet (cadrage-decisions, indices du deck, part compatible Pace Chaser / Medium) :
-# (nom contient, titre contient, indices, compatibles). Mejiro Ramonu : le relevé manuel donnait 5 ; la règle
-# mécanique en trouve 6, car Graceful Gait a la condition « distance_type==2&… @ distance_type==3&… » (Mile ou
-# Medium), compatible Medium. Écart du relevé manuel, documenté dans docs/fr/referentiel.md.
-HINT_SURVEY = [
-    ("Agnes Tachyon", "Q≠0", 8, 8),
-    ("Narita Brian", "Two Pieces", 8, 5),
-    ("Katsuragi Ace", "Hold Aloft the Blazing Torch", 9, 5),
-    ("Mejiro Ramonu", "Radiant", 9, 6),
-    ("Mejiro Ardan", "My Heart Will Go On", 5, 5),
-    ("Sakura Chiyono O", "A Good Heart Blossoms to Its Fullest", 7, 5),
-]
+# (identifiant de carte support, indices, compatibles). Carte 30134 : le relevé manuel donnait 5 ; la règle
+# mécanique en trouve 6, car l'un de ses skills a une condition « Mile ou Medium », compatible Medium. Écart du
+# relevé manuel, documenté dans docs/fr/referentiel.md. Identifiants d'objets du jeu (master.mdb de décembre 2026),
+# sans nom ni texte du jeu.
+HINT_SURVEY = [(30101, 8, 8), (30044, 8, 5), (30135, 9, 5), (30134, 9, 6), (20034, 5, 5), (30109, 7, 5)]
+# Skill unique (rareté 5) et sa version héritée ; skill en indice ; skill en propre de cinq cartes d'uma.
+UNIQUE_SKILL, INHERITED_SKILL = 110061, 910061
+HINTED_SKILL, HINT_CARDS = 201902, (30101, 30109)
+OWN_SKILL, OWN_SKILL_CARDS = 201151, {101101: 3, 101701: 3, 103201: 3, 103702: 3, 106002: 3}
 
 
 @unittest.skipUnless(MASTER and Path(MASTER).is_file(), "PADDOCK_TEST_MASTER_MDB non défini")
@@ -45,38 +44,31 @@ class RealMasterTest(DbTestCase):
         again = import_master(self.db_path, Path(MASTER))
         self.assertFalse(again["changed"])
 
-    def test_festive_miracle_unique_condition(self) -> None:
-        found = KINDS["skill"].get(self.ctx, "Festive Miracle")
-        unique = [m for m in found["matches"] if m["rarity"] >= 3]
-        self.assertEqual(len(unique), 1)
-        skill = KINDS["skill"].get(self.ctx, unique[0]["id"])
+    def test_unique_skill_condition(self) -> None:
+        skill = KINDS["skill"].get(self.ctx, UNIQUE_SKILL)
+        self.assertGreaterEqual(skill["rarity"], 3)
         condition = skill["conditions"][0]["condition"]
         self.assertIn("activate_count_heal>=3", condition)
         self.assertIn("distance_rate>=50", condition)
         self.assertEqual(len(skill["unique_of"]), 1)
+        # Recherche par nom exact : la version unique et la version héritée portent le même nom.
+        found = KINDS["skill"].get(self.ctx, skill["name"])
+        self.assertEqual(sorted(m["id"] for m in found["matches"]), [UNIQUE_SKILL, INHERITED_SKILL])
 
-    def test_cards_giving_head_on(self) -> None:
-        skill = KINDS["skill"].get(self.ctx, "Head-On")
-        names = [c["name"] for c in skill["hint_from"]]
-        self.assertTrue(any("Q≠0" in n and "Agnes Tachyon" in n for n in names), names)
-        self.assertTrue(any("Sakura Chiyono O" in n for n in names), names)
+    def test_cards_giving_a_hint(self) -> None:
+        skill = KINDS["skill"].get(self.ctx, HINTED_SKILL)
+        ids = {c["id"] for c in skill["hint_from"]}
+        self.assertTrue(set(HINT_CARDS) <= ids, ids)
 
-    def test_umas_with_dominator(self) -> None:
-        skill = KINDS["skill"].get(self.ctx, "Dominator")
-        owners = skill["own_skill_of"]
-        self.assertEqual(len(owners), 5)
-        by_name = {o["name"]: o["need_rank"] for o in owners}
-        grass = [n for n in by_name if "Stone-Piercing Blue" in n and "Grass Wonder" in n]
-        tachyon = [n for n in by_name if "Tach-nology" in n and "Agnes Tachyon" in n]
-        self.assertEqual(len(grass), 1)
-        self.assertEqual(len(tachyon), 1)
-        self.assertEqual((by_name[grass[0]], by_name[tachyon[0]]), (3, 3))
+    def test_umas_with_own_skill(self) -> None:
+        owners = KINDS["skill"].get(self.ctx, OWN_SKILL)["own_skill_of"]
+        self.assertEqual({o["id"]: o["need_rank"] for o in owners}, OWN_SKILL_CARDS)
 
     def test_hint_survey_pace_medium(self) -> None:
-        for chara, title, total, compatible in HINT_SURVEY:
-            with self.subTest(card=title):
+        for card_id, total, compatible in HINT_SURVEY:
+            with self.subTest(card=card_id):
                 listed = KINDS["support_card"].list(
-                    self.ctx, {"name": title, "style": "pace", "distance": "medium"}, 0, 25)
-                items = [i for i in listed["items"] if chara in i["name"]]
-                self.assertEqual(len(items), 1, listed["items"])
-                self.assertEqual((items[0]["hints_total"], items[0]["hints_compatible"]), (total, compatible))
+                    self.ctx, {"id": card_id, "style": "pace", "distance": "medium"}, 0, 25)
+                self.assertEqual(len(listed["items"]), 1, listed["items"])
+                item = listed["items"][0]
+                self.assertEqual((item["hints_total"], item["hints_compatible"]), (total, compatible))
