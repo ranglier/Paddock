@@ -1,0 +1,155 @@
+# Référentiel du jeu (J2)
+
+Le référentiel est lu dans `master.mdb`, la base SQLite installée par le jeu (serveur Global). Il remplit les tables
+`ref_*` (migration 004), communes à tous les comptes, et les expose au connecteur par des kinds de portée « ref ».
+
+Code : `backend/paddock/ref/` (`importer.py`, `conditions.py`, `queries.py`, `tools.py`).
+
+## Import
+
+```
+python -m paddock.ref.importer --db <base Paddock> <master.mdb> [--resource-version <version>]
+```
+
+- `master.mdb` est ouvert en lecture seule (`file:…?mode=ro`). Son empreinte SHA-256 et sa taille sont journalisées
+  dans `ref_imports`, avec la durée, le résumé par table et les avertissements.
+- Upsert table par table, dans une seule transaction : ligne ajoutée, modifiée, inchangée, ou retirée. Une ligne
+  disparue de `master.mdb` n'est pas supprimée : `retired_at` est renseigné ; si elle revient, il est remis à NULL
+  (comptée « modifiée »). Les lectures ignorent les lignes retirées.
+- Chaque ligne porte `import_id` (dernier import qui l'a ajoutée ou modifiée) et `updated_at`.
+- Réimporter le même fichier ne modifie aucune ligne ; le résumé l'indique (`changed: false`). L'import est quand
+  même journalisé : la date du dernier import vaut date de vérification pour la fraîcheur.
+- Tolérance : une table source absente saute la table `ref_*` qui en dépend (avertissement, aucune ligne retirée) ;
+  une colonne absente donne un avertissement et laisse la valeur déjà connue en place (NULL pour une ligne neuve).
+  Si `text_data` manque, noms et textes déjà connus sont conservés.
+- `master.mdb` ne porte pas de version des ressources (aucune table ni colonne trouvée) : `resource_version` reste
+  vide, sauf si l'appelant la donne (option `--resource-version`, par exemple depuis la veille J6).
+
+## Tables lues et tables écrites
+
+| Table écrite | Clé | Tables lues dans master.mdb |
+|---|---|---|
+| `ref_characters` | id | chara_data ; text_data 6 (nom) |
+| `ref_uma_cards` | id | card_data, card_rarity_data (aptitudes, unique), skill_set ; text_data 4 (nom), 5 (titre) |
+| `ref_uma_card_rarities` | card_id, rarity | card_rarity_data, skill_set |
+| `ref_uma_card_skills` | card_id, skill_id | card_data.available_skill_set_id, available_skill_set |
+| `ref_skills` | id | skill_data, single_mode_skill_need_point (coût) ; text_data 47 (nom), 48 (description) |
+| `ref_skill_conditions` | skill_id, idx | skill_data : precondition_N, condition_N, float_ability_time_N, … |
+| `ref_skill_effects` | skill_id, idx, slot | skill_data : ability_type_N_M, float_ability_value_N_M, target_*… |
+| `ref_support_cards` | id | support_card_data ; text_data 75 (nom), 76 (titre), 55 (libellé du type d'entraînement) |
+| `ref_support_card_effects` | effect_table_id, effect_type | support_card_effect_table ; text_data 151 |
+| `ref_support_card_unique_effects` | id | support_card_unique_effect ; text_data 155 |
+| `ref_support_card_hints` | id | single_mode_hint_gain |
+| `ref_factors` | id | succession_factor ; text_data 147 (nom), 172 (description) |
+| `ref_succession_relations` | relation_type | succession_relation |
+| `ref_succession_relation_members` | id | succession_relation_member |
+| `ref_succession_relation_ranks` | relation_rank | succession_relation_rank |
+| `ref_win_saddles` | id | single_mode_wins_saddle ; text_data 111 |
+| `ref_race_tracks` | id | race_track ; text_data 34 (nom), 35 (nom court) |
+| `ref_race_courses` | id | race_course_set, race_course_set_status |
+| `ref_races` | id | race ; text_data 32 |
+| `ref_race_instances` | id | race_instance ; text_data 28 |
+| `ref_cms` | id | champions_schedule ; text_data 206 |
+| `ref_cm_rounds` | id | champions_round_schedule |
+| `ref_cm_races` | cm_id, round_id | champions_race_condition, race_condition |
+| `ref_scenarios` | id | single_mode_scenario ; text_data 119 (nom), 120 (description) |
+
+Dates : les horodatages Unix du jeu sont convertis en ISO 8601 UTC ; 0 devient NULL.
+
+## Lectures et kinds
+
+`queries.py` sert les outils et les autres domaines : `skill`, `uma_card`, `support_card`, `support_card_hints`,
+`cards_giving_hint`, `umas_with_skill`, `umas_with_unique`, `find_skill_ids`, `factor`, `character`, `race`,
+`race_instance`, `cm`, `scenario`, `last_import`.
+
+Kinds (`tools.py`) : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`. `list` est
+paginé (`offset`, `limit` borné à 100) et refuse un filtre inconnu ; `get` renvoie l'objet complet ; `search`
+cherche dans le nom. Chaque réponse porte `freshness` (date, SHA-256 et numéro du dernier import).
+
+- `skill` : `get` accepte l'identifiant ou le nom exact ; un nom porté par plusieurs skills (unique et sa version
+  héritée) renvoie la liste `matches`. La réponse ajoute `own_skill_of` (umas qui l'ont en propre, avec le rang),
+  `unique_of` et `hint_from` (cartes qui le donnent en indice). Filtres `style`, `distance`, `surface` : la
+  condition exige cette valeur (seule ou parmi d'autres).
+- `support_card` : avec `style`, `distance` ou `surface`, chaque carte listée porte `hints_total`,
+  `hints_compatible` et les indices incompatibles avec le terme contraire.
+
+## Conditions et classe de fiabilité
+
+Syntaxe (Reference Document, section Skills ; statut : document) : `@` sépare des branches (ou), `&` des termes
+(et), `&` prioritaire. La précondition est combinée en « et » à la condition.
+
+`condition_profile` est factuel : liste des variables présentes et drapeaux dérivés de leurs seuls noms.
+
+- `depends_on_position` : order, order_rate, distance_diff_top, distance_diff_rate, `order_rate_*`, `change_order_*`,
+  `bashin_diff_*`
+- `depends_on_other_runner` : `bashin_diff_*`, `blocked_*`, `overtake_target*`, `behind_near_lane_time*`,
+  `temptation_opponent_*`, `running_style_temptation_opponent_*`, `running_style_count_*`, near_count, is_surrounded,
+  is_overtake, is_exist_chara_id, same_skill_horse_count, compete_fight_count,
+  is_other_character_activate_advantage_skill, running_style_equal_popularity_one, infront_near_lane_time,
+  is_temptation
+- `random_point` : toute variable dont le nom contient `random` (phase_random, corner_random, random_lot…)
+- `track_or_course` : track_id, rotation, is_basis_distance, is_dirtgrade, grade
+- `race_environment` : season, weather, ground_condition, time
+- `style_required`, `distance_required`, `surface_required` : valeurs de running_style, distance_type, ground_type
+  exigées (`==`) par toutes les branches ; null sinon
+
+Ces listes classent des noms ; elles ne disent pas qu'un skill est bon ou mauvais. Une variable absente des listes
+n'est classée nulle part mais figure dans `variables`.
+
+Indices compatibles : un indice est compatible avec un style, une distance et une surface si un bloc de sa
+condition a au moins une branche sans terme `running_style`, `distance_type` ou `ground_type` contraire. Les autres
+variables ne comptent pas.
+
+## Vérifié, déduit, non établi
+
+- Codes running_style 1 Front, 2 Pace, 3 Late, 4 End ; distance_type 1 Sprint, 2 Mile, 3 Medium, 4 Long ; ground_type
+  1 Turf, 2 Dirt : vérifié dans master.mdb : concordance des conditions à un seul terme avec les descriptions des
+  skills (aucun contre-exemple pour les styles ; quelques descriptions citent aussi un autre mot, « Medium » dans un
+  autre sens) ; les noms des facteurs d'aptitude suivent la même numérotation
+- rotation 1 droite, 2 gauche ; `turn` de race_course_set lu de la même façon : rotation : concordance avec les
+  descriptions ; `turn` : même codage supposé (cohérent avec les hippodromes), non vérifié en jeu
+- Valeurs d'effet / 10000 : brief du projet ; cohérent avec le document (+40 et +60 des skills verts, -0,25 m/s des
+  débuffs dorés, 5,5 % des récupérations dorées)
+- Durée de base / 10000 en secondes ; en course, x distance / 1000 : document (section des calculs de skills) ; -1 =
+  permanent, 0 = instantané (lecture des skills verts et des skills de départ)
+- Type d'effet 1 Speed, 2 Stamina : document (Left-Handed, Fall : +40 Speed ; Standard Distance : +40 Stamina)
+- Types 3 Power, 4 Guts, 5 Wit : déduits de l'ordre des icônes cité par le document, non vérifiés
+- Types 9, 10, 21, 22, 27, 28, 31 : brief du projet ; unités du document pour 9, 21, 27, 31 ; le type 21 sert aussi à
+  des skills négatifs sur soi (la cible le dit)
+- Types 6, 8, 13, 14, 29, 32, 35, 37, 501 à 503 : non établis : libellé « Type non établi » ou déduit des
+  descriptions, valeur brute / 10000
+- target_type 1 = soi : lecture des skills ; les autres codes (4, 9, 10, 18 à 23) et target_value ne sont pas établis,
+  renvoyés bruts
+- value_usage, value_level_usage, additional_activate_type : sens non établi, renvoyés bruts
+- Rareté des skills 3 à 5 = uniques (selon les étoiles de la carte) : lecture des données ; 1 blanc et 2 doré selon
+  l'usage, non vérifié ; rareté 6 non établie
+- Unique d'une carte = premier skill du skill_set de card_rarity_data (niveau : skill_level1) : lecture des données ;
+  skill hérité : `unique_skill_id_1` du skill pointe vers l'unique
+- need_rank 0, puis 2 à 5 : rang de potentiel requis pour un skill propre ; 0 = disponible d'emblée (lecture des
+  données)
+- Aptitudes 1 à 8 = G à S : usage courant, non vérifié dans la base (master.mdb ne porte pas les lettres)
+- Rareté d'un facteur = nombre d'étoiles : vérifié le 11 décembre (cadrage)
+- factor_type (1 à 7) : non libellé : les noms des facteurs suffisent ; codes renvoyés bruts
+- Paliers des cartes support : bruts : -1 = palier non défini, stocké NULL ; l'interpolation entre paliers n'est pas
+  vérifiée, aucune valeur intermédiaire n'est calculée
+- support_card_type 1 (entraînement, libellé par text_data 55 sur command_id), 2 et 3 : 2 et 3 non libellés
+  (probablement amie et groupe, non vérifié)
+- Rareté des cartes support 1, 2, 3 : R, SR, SSR selon l'usage, cohérent avec le premier chiffre de l'identifiant ;
+  non vérifié
+- Effet unique d'une carte support (type_N, values_N) : bruts ; sens des types et des valeurs non établi
+- single_mode_hint_gain, gain_type 1 : gain de stat (value_1 stat, value_2 quantité), lecture des données, non vérifié
+- race_course_set.inout, fence_set, float_lane_max, finish_time_* : sens non établi, bruts
+- race_course_set_status : status_stat_1 et 2 : stats ciblées par la piste (codes 1 à 5), sens non vérifié
+- race.grade, race.race_group, race_instance.date et time : codes bruts ; date probablement « mois x 100 + jour » du
+  calendrier de carrière, non vérifié
+- race_condition : season, weather, ground_condition (CM) : codes bruts. Dans les conditions de skills, weather 1 à 4
+  (Sunny, Cloudy, Rainy, Snowy), season 2 à 4 (Summer, Fall, Winter) et ground_condition 1 (Firm) concordent avec
+  les descriptions ; que race_condition suive le même codage n'est pas vérifié
+- Manches d'un CM (round, round_detail) : bruts
+- Victoires : win_saddle_type, condition : bruts
+
+## Écart avec le relevé manuel des indices
+
+Le relevé manuel du projet (part compatible Pace Chaser / Medium) donnait 5 sur 9 pour Mejiro Ramonu [Radiant].
+La règle mécanique en trouve 6 : Graceful Gait a pour condition « Mile ou Medium » (deux branches), donc compatible
+Medium. Les cinq autres cartes du relevé redonnent exactement les valeurs manuelles.
