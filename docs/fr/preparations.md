@@ -81,6 +81,17 @@ ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
 | règle de conservation | 20 conditions au plus, 50 skills par liste |
 | achats | 20 catégories au plus, 50 skills par catégorie |
 | cibles de stats | entiers de 0 à 3 000 |
+| candidates d'une préparation | 8 au plus |
+| runs d'une candidate | 6 au plus |
+| vétérans rattachés à une run | 60 au plus (détacher les vétérans écartés) |
+
+Lecture bornée (`get`) : une réponse du connecteur ne dépasse pas 80 000 octets. `get` d'une préparation ne donne
+que les 5 premiers rattachements de chaque run (`veterans`), avec `veterans_total` et `veterans_more` (texte qui dit
+comment lire la suite, `null` si tout est là). Au-delà de 55 000 octets de runs, les runs suivantes sont réduites
+(`detail` : `false` ; identifiant, kind, label, uma, révision, `veterans_total`) et `trimmed` le signale (sinon
+`null`). Une run entière (tous ses rattachements) : `get` avec l'identifiant `run:<id>` ; une candidate :
+`candidate:<id>` ; réponse `{"node", "item", "freshness"}`. `limits` rappelle ces plafonds. `run_compare` pagine
+les rattachements et donne leur `revision`.
 
 ## 2. Objets renvoyés
 
@@ -97,7 +108,8 @@ ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
   "target": {
     "cm_id": 22,
     "cm": {"id": 22, "name": "Test Cup", "start_at": "2026-11-17T22:00:00Z", "end_at": "2026-11-27T21:59:59Z",
-           "date_status": "confirmed", "date_source": "master.mdb", "found": true},
+           "date_status": "confirmed", "date_source": "master.mdb", "found": true,
+           "track_name": "Test Racecourse", "distance": 1600, "surface": "dirt", "turn_label": "left"},
     "description": {
       "racecourse": "Testville", "surface": "turf", "distance": 2400, "distance_category": "medium",
       "direction": "left", "season": "spring", "weather": "sunny", "ground_condition": "firm",
@@ -106,6 +118,8 @@ ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
   },
   "counts": {"candidates": 1, "runs": 2, "veterans": 3},
   "candidates": [ "<candidate>" ],
+  "trimmed": null,
+  "limits": {"candidates": 8, "runs_per_candidate": 6, "veterans_per_run": 60, "veterans_shown_per_run": 5},
   "freshness": {"reference": {"imported_at": "…", "sha256": "…", "source": "master.mdb"},
                 "veterans": {"family": "veterans", "last_import_at": "…", "source": "umadump", "origin": "sync"}}
 }
@@ -166,8 +180,8 @@ ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
     "borrowed": {"lender_id": "123456789012", "description": "3 étoiles Stamina, 3 étoiles Medium"}
   },
   "reasons": "raisons rédigées",
-  "position": 1, "revision": 4, "created_at": "…", "updated_at": "…",
-  "veterans": [ "<rattachement>" ]
+  "position": 1, "revision": 4, "created_at": "…", "updated_at": "…", "detail": true,
+  "veterans": [ "<rattachement>" ], "veterans_total": 1, "veterans_more": null
 }
 ```
 

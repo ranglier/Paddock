@@ -34,6 +34,13 @@ NOTE = 2000
 DECK_MAX = 6
 PURCHASES_MAX = 20
 STAT_MAX = 3000
+# Bornes d'une préparation (essai de bout en bout : get n'était pas borné). Une run complète pèse 2 à 4 Ko, un
+# rattachement environ 0,7 Ko ; le connecteur refuse une réponse de plus de 80 000 octets (core/mcp.py).
+CANDIDATES_MAX = 8
+RUNS_MAX = 6
+ATTACHED_MAX = 60
+ATTACHED_PREVIEW = 5
+GET_BUDGET = 55_000
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?Z?)?")
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
@@ -315,6 +322,11 @@ def _insert(conn: sqlite3.Connection, table: str, values: dict[str, Any]) -> int
     return int(conn.execute(f"INSERT INTO {table} ({cols}) VALUES ({marks})", tuple(values.values())).lastrowid)
 
 
+def _check_count(conn: sqlite3.Connection, table: str, column: str, parent: int, maximum: int, message: str) -> None:
+    if conn.execute(f"SELECT COUNT(*) FROM {table} WHERE {column} = ?", (parent,)).fetchone()[0] >= maximum:
+        raise ToolError(message)
+
+
 def _next_position(conn: sqlite3.Connection, table: str, column: str, parent: int) -> int:
     return conn.execute(f"SELECT COALESCE(MAX(position), 0) + 1 FROM {table} WHERE {column} = ?",
                         (parent,)).fetchone()[0]
@@ -359,6 +371,8 @@ def add_node(conn: sqlite3.Connection, account_id: int, node: str, parent_id: An
         _known(fields, CANDIDATE_FIELDS, "fields")
         if "card_id" not in fields:
             raise ToolError("card_id : obligatoire pour une candidate")
+        _check_count(conn, "prep_candidates", "preparation_id", prep["id"], CANDIDATES_MAX,
+                     f"{CANDIDATES_MAX} candidates au plus par préparation")
         values = _candidate_values(conn, fields)
         values.setdefault("position", _next_position(conn, "prep_candidates", "preparation_id", prep["id"]))
         ident = _insert(conn, "prep_candidates", {"account_id": account_id, "preparation_id": prep["id"], **values})
@@ -368,6 +382,8 @@ def add_node(conn: sqlite3.Connection, account_id: int, node: str, parent_id: An
         _known(fields, RUN_FIELDS, "fields")
         if "kind" not in fields:
             raise ToolError("kind : obligatoire pour une run (build ou parent)")
+        _check_count(conn, "prep_runs", "candidate_id", cand["id"], RUNS_MAX,
+                     f"{RUNS_MAX} runs au plus par candidate")
         values = _run_values(conn, account_id, fields, None)
         values.setdefault("position", _next_position(conn, "prep_runs", "candidate_id", cand["id"]))
         ident = _insert(conn, "prep_runs", {"account_id": account_id, "candidate_id": cand["id"], **values})
@@ -398,6 +414,8 @@ def attach_veteran(conn: sqlite3.Connection, account_id: int, args: dict[str, An
     existing = conn.execute("SELECT * FROM prep_run_veterans WHERE run_id = ? AND trained_chara_id = ?",
                             (run["id"], veteran)).fetchone()
     if existing is None:
+        _check_count(conn, "prep_run_veterans", "run_id", run["id"], ATTACHED_MAX,
+                     f"{ATTACHED_MAX} vétérans rattachés au plus par run (détacher ceux qui sont écartés)")
         _insert(conn, "prep_run_veterans", {"account_id": account_id, "run_id": run["id"],
                                             "trained_chara_id": veteran, **values})
     else:
@@ -442,17 +460,21 @@ class Reader:
                 "created_at": row["created_at"], "updated_at": row["updated_at"],
                 "veteran": self.veteran(row["trained_chara_id"])}
 
-    def attachments(self, run_id: int) -> list[dict[str, Any]]:
-        return [self.attachment(r) for r in self.conn.execute(
-            "SELECT * FROM prep_run_veterans WHERE run_id = ? AND account_id = ? ORDER BY created_at, id",
-            (run_id, self.account_id))]
+    def attachments(self, run_id: int, limit: int | None = None) -> tuple[list[dict[str, Any]], int]:
+        total = self.conn.execute("SELECT COUNT(*) FROM prep_run_veterans WHERE run_id = ? AND account_id = ?",
+                                  (run_id, self.account_id)).fetchone()[0]
+        rows = self.conn.execute(
+            "SELECT * FROM prep_run_veterans WHERE run_id = ? AND account_id = ? ORDER BY created_at, id LIMIT ?",
+            (run_id, self.account_id, -1 if limit is None else limit))
+        return [self.attachment(r) for r in rows], total
 
     def _owned_support(self, card_id: int) -> dict[str, Any] | None:
         row = self.conn.execute("SELECT level, limit_break_count FROM roster_supports WHERE account_id = ? "
                                 "AND support_card_id = ?", (self.account_id, card_id)).fetchone()
         return dict(row) if row is not None else None
 
-    def run(self, row: sqlite3.Row, candidate_card: int, prep_id: int) -> dict[str, Any]:
+    def run(self, row: sqlite3.Row, candidate_card: int, prep_id: int, preview: bool = False) -> dict[str, Any]:
+        """Run complète ; preview : ATTACHED_PREVIEW premiers rattachements seulement (lecture de la préparation)."""
         card_id = candidate_card if row["kind"] == "build" else row["card_id"]
         deck = []
         for item in json.loads(row["deck_json"]):
@@ -478,16 +500,46 @@ class Reader:
             "purchases": purchases,
             "parents": {"owned": owned, "borrowed": parents.get("borrowed")},
             "reasons": row["reasons"], "position": row["position"], "revision": row["revision"],
-            "created_at": row["created_at"], "updated_at": row["updated_at"],
-            "veterans": self.attachments(row["id"]),
+            "created_at": row["created_at"], "updated_at": row["updated_at"], "detail": True,
+            **self._veterans_block(row["id"], preview),
         }
 
-    def candidate(self, row: sqlite3.Row) -> dict[str, Any]:
+    def _veterans_block(self, run_id: int, preview: bool) -> dict[str, Any]:
+        veterans, total = self.attachments(run_id, ATTACHED_PREVIEW if preview else None)
+        more = None
+        if len(veterans) < total:
+            more = (f"{len(veterans)} sur {total} : liste entière par get (kind preparation, id run:{run_id}) ; "
+                    f"comparaison paginée par run_compare (run_id {run_id})")
+        return {"veterans": veterans, "veterans_total": total, "veterans_more": more}
+
+    def run_summary(self, row: sqlite3.Row, candidate_card: int, prep_id: int) -> dict[str, Any]:
+        """Run réduite (budget de taille de get dépassé) : à lire par get run:<id>."""
+        card_id = candidate_card if row["kind"] == "build" else row["card_id"]
+        total = self.conn.execute("SELECT COUNT(*) FROM prep_run_veterans WHERE run_id = ? AND account_id = ?",
+                                  (row["id"], self.account_id)).fetchone()[0]
+        return {"id": row["id"], "candidate_id": row["candidate_id"], "preparation_id": prep_id,
+                "kind": row["kind"], "label": row["label"], "card_id": card_id, "uma": self.names.uma(card_id),
+                "position": row["position"], "revision": row["revision"], "updated_at": row["updated_at"],
+                "detail": False, "veterans_total": total}
+
+    def candidate(self, row: sqlite3.Row, budget: list[int] | None = None) -> dict[str, Any]:
+        """Candidate et ses runs ; budget : octets restants (liste mutable), runs réduites une fois épuisé."""
         owned = self.conn.execute("SELECT 1 FROM roster_umas WHERE account_id = ? AND card_id = ?",
                                   (self.account_id, row["card_id"])).fetchone() is not None
-        runs = [self.run(r, row["card_id"], row["preparation_id"]) for r in self.conn.execute(
-            "SELECT * FROM prep_runs WHERE candidate_id = ? AND account_id = ? ORDER BY position, id",
-            (row["id"], self.account_id))]
+        runs = []
+        for r in self.conn.execute("SELECT * FROM prep_runs WHERE candidate_id = ? AND account_id = ? "
+                                   "ORDER BY position, id", (row["id"], self.account_id)).fetchall():
+            if budget is None:
+                runs.append(self.run(r, row["card_id"], row["preparation_id"]))
+                continue
+            full = self.run(r, row["card_id"], row["preparation_id"], preview=True) if budget[0] > 0 else None
+            size = len(json.dumps(full, ensure_ascii=False)) if full is not None else 0
+            if full is not None and size <= budget[0]:
+                budget[0] -= size
+                runs.append(full)
+            else:
+                budget[0] = 0
+                runs.append(self.run_summary(r, row["card_id"], row["preparation_id"]))
         return {"id": row["id"], "preparation_id": row["preparation_id"], "card_id": row["card_id"],
                 "uma": self.names.uma(row["card_id"]), "owned": owned, "role": row["role"], "style": row["style"],
                 "position": row["position"], "revision": row["revision"], "created_at": row["created_at"],
@@ -500,7 +552,9 @@ class Reader:
                                 (cm_id,)).fetchone()
         if row is None:
             return {"id": cm_id, "found": False}
-        return {**dict(row), "date_status": "confirmed", "date_source": "master.mdb", "found": True}
+        course = (ref_queries.cm(self.conn, cm_id) or {}).get("course") or {}
+        return {**dict(row), "date_status": "confirmed", "date_source": "master.mdb", "found": True,
+                **{k: course.get(k) for k in ("track_name", "distance", "surface", "turn_label")}}
 
     def target(self, row: sqlite3.Row) -> dict[str, Any]:
         stored = json.loads(row["target_json"])
@@ -524,13 +578,20 @@ class Reader:
                 "veterans": roster_queries.freshness(self.conn, self.account_id, "veterans")}
 
     def preparation(self, row: sqlite3.Row) -> dict[str, Any]:
-        candidates = [self.candidate(c) for c in self.conn.execute(
+        budget = [GET_BUDGET]
+        candidates = [self.candidate(c, budget) for c in self.conn.execute(
             "SELECT * FROM prep_candidates WHERE preparation_id = ? AND account_id = ? ORDER BY position, id",
-            (row["id"], self.account_id))]
+            (row["id"], self.account_id)).fetchall()]
+        trimmed = None
+        if any(not r["detail"] for c in candidates for r in c["runs"]):
+            trimmed = ("Préparation trop grosse pour une réponse : les dernières runs sont réduites (detail false) ; "
+                       "lire chacune par get (kind preparation, id run:<id>)")
         return {"id": row["id"], "title": row["title"], "state": row["state"], "state_label": STATES[row["state"]],
                 "notes": row["notes"], "revision": row["revision"], "created_at": row["created_at"],
                 "updated_at": row["updated_at"], "target": self.target(row), "counts": self.counts(row["id"]),
-                "candidates": candidates, "freshness": self.freshness()}
+                "candidates": candidates, "trimmed": trimmed, "freshness": self.freshness(),
+                "limits": {"candidates": CANDIDATES_MAX, "runs_per_candidate": RUNS_MAX,
+                           "veterans_per_run": ATTACHED_MAX, "veterans_shown_per_run": ATTACHED_PREVIEW}}
 
     def summary(self, row: sqlite3.Row) -> dict[str, Any]:
         stored = json.loads(row["target_json"])
@@ -555,7 +616,7 @@ class Reader:
         if node == "preparation":
             return self.preparation(prep_row(self.conn, self.account_id, ident))
         if node == "candidate":
-            return self.candidate(candidate_row(self.conn, self.account_id, ident))
+            return self.candidate(candidate_row(self.conn, self.account_id, ident), [GET_BUDGET])
         row = run_row(self.conn, self.account_id, ident)
         return self.run(row, row["candidate_card_id"], row["preparation_id"])
 

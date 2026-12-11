@@ -27,8 +27,16 @@ def _list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) ->
 
 
 def _get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
+    """Préparation (identifiant), ou un nœud entier : « run:<id> » (tous ses rattachements), « candidate:<id> »."""
     account_id = require_account(ctx)
-    return model.Reader(ctx.conn, account_id).preparation(model.prep_row(ctx.conn, account_id, ident))
+    reader = model.Reader(ctx.conn, account_id)
+    text = str(ident).strip()
+    if ":" in text:
+        node, _, number = text.partition(":")
+        if node not in ("run", "candidate") or not number.strip().isdigit():
+            raise ToolError("id : identifiant de préparation, ou run:<id>, ou candidate:<id>")
+        return {"node": node, "item": reader.node(node, int(number)), "freshness": reader.freshness()}
+    return reader.preparation(model.prep_row(ctx.conn, account_id, ident))
 
 
 def _search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
@@ -41,7 +49,9 @@ register_kind(Kind(
                 "dates et leur statut), état, notes ; candidates (uma, rôle, style) ; runs planifiées (build ou "
                 "parent : scénario, deck, cibles de stats, règle de conservation, achats par type de skill, "
                 "parents, raisons) ; vétérans obtenus rattachés. get renvoie l'arbre complet avec les noms et une "
-                "révision par nœud (à passer en base_revision pour modifier).",
+                "révision par nœud (à passer en base_revision pour modifier). Bornée : dans get d'une préparation, 5 "
+                "vétérans rattachés par run (veterans_total, veterans_more) ; une run ou une candidate entière : "
+                "get avec id run:<id> ou candidate:<id>.",
     list=_list, get=_get, search=_search,
     filters={"state": "draft (brouillon), in_progress (en cours) ou done (terminée)"},
 ))

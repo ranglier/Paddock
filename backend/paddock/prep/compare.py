@@ -56,7 +56,8 @@ def run_compare(conn: sqlite3.Connection, account_id: int, run_id: Any, offset: 
         absent = [s for s in expected if facts and s["skill_id"] not in facts["skills"]]
         items.append({
             "veteran_id": link["trained_chara_id"], "label": link["label"], "label_text": model.LABELS[link["label"]],
-            "note": link["note"], "attached_at": link["created_at"], "found": facts is not None,
+            "note": link["note"], "revision": link["revision"], "attached_at": link["created_at"],
+            "found": facts is not None,
             "veteran": common.veteran_summary(facts["row"], names) if facts else None,
             "stats": stats, "rule": results, "rule_satisfied": rules.satisfied(results),
             "skills": {"present": [{"skill_id": s["skill_id"], "name": s["name"]} for s in present],
