@@ -3,6 +3,9 @@
 Un transport est une fonction (method, url, headers, body, timeout) -> Response, qui lève TransportError quand
 aucune réponse HTTP n'est obtenue. Les tests fournissent un faux transport : aucun test n'appelle le réseau.
 Aucun transport ne relance une requête : une erreur attend la prochaine échéance de l'appelant.
+Aucun transport ne suit de redirection (revue de sécurité, A1) : urllib recopierait X-API-Key et Authorization vers
+l'hôte de destination, même de https vers http. Une réponse 3xx est rendue telle quelle à l'appelant, qui la traite
+comme un échec (tout statut hors 2xx).
 """
 
 from __future__ import annotations
@@ -55,12 +58,24 @@ def user_agent() -> str:
     return f"Paddock/{__version__} (+{REPOSITORY_URL})"
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Ne suit aucune redirection : la réponse 3xx remonte en HTTPError, rendue comme une réponse."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: D102
+        return None
+
+
+# Opener de tous les appels sortants (veille, notification, uma.moe) : redirections refusées.
+_OPENER = urllib.request.build_opener(_RefuseRedirects())
+
+
 def urllib_transport(method: str, url: str, headers: dict[str, str], body: bytes | None,
                      timeout: float) -> Response:
-    """Transport réel (bibliothèque standard). Les statuts 4xx et 5xx sont des réponses, pas des exceptions."""
+    """Transport réel (bibliothèque standard). Les statuts 3xx, 4xx et 5xx sont des réponses, pas des exceptions ;
+    une redirection n'est jamais suivie."""
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as reply:  # noqa: S310 (adresses en https fixes)
+        with _OPENER.open(request, timeout=timeout) as reply:  # noqa: S310 (adresses en https fixes)
             return Response(reply.status, dict(reply.headers.items()), reply.read(MAX_BODY))
     except urllib.error.HTTPError as exc:
         with exc:
