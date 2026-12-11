@@ -47,7 +47,8 @@ def validate(conn: sqlite3.Connection, value: Any) -> list[dict[str, Any]]:
         allowed = {"type", "label", *FIELDS[kind]}
         extra = sorted(set(cond) - allowed)
         if extra:
-            raise ToolError(f"{where} : champs inconnus {', '.join(extra)}")
+            raise ToolError(f"{where} : champs inconnus {', '.join(extra)} (attendus : "
+                            f"{', '.join([*FIELDS[kind], 'label'])})")
         item: dict[str, Any] = {"type": kind}
         if kind == "aptitude_min":
             item["aptitude"] = common.canonical(cond.get("aptitude"), common.APTITUDES, f"{where}, aptitude")

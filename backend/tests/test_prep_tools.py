@@ -241,6 +241,9 @@ class ValidationTest(PrepTestCase):
             ({"reasons": "a\x00b"}, "caractères de contrôle"),
             ({"label": "x" * 201}, "200"),
             ({"bogus": 1}, "bogus"),
+            # Messages qui disent la forme attendue (essai de bout en bout : le modèle devinait).
+            ({"keep_rule": [{"type": "skills_all", "skills": [290001]}]}, "attendus : skill_ids, label"),
+            ({"purchases": [{"category": "a", "skills": [290001]}]}, r"objet \{skill_id, note\} attendu"),
         ]
         for fields, message in cases:
             with self.assertRaisesRegex(ToolError, message, msg=str(fields)[:80]):

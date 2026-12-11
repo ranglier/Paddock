@@ -94,6 +94,8 @@ TOOLS: dict[str, Tool] = {}
 # Blocs d'état ajoutés à l'outil overview (et à /api/registry) : nom -> fn(ctx) -> valeur sérialisable.
 # Exemples : notes à revoir (knowledge), état de la veille (watch). Une erreur d'un bloc donne None.
 OVERVIEW: dict[str, Callable[[ToolContext], Any]] = {}
+# Sections propres d'un domaine dans le guide du connecteur (ressource paddock://guide) : titre -> texte.
+GUIDE_SECTIONS: dict[str, str] = {}
 
 
 def register_kind(kind: Kind) -> Kind:
@@ -116,6 +118,13 @@ def register_overview(name: str, fn: Callable[[ToolContext], Any]) -> None:
     if name in OVERVIEW:
         raise ValueError(f"Bloc d'état déjà déclaré : {name}")
     OVERVIEW[name] = fn
+
+
+def register_guide_section(title: str, text: str) -> None:
+    """Section du guide du connecteur : ce que Claude doit savoir pour remplir les arguments d'un outil."""
+    if title in GUIDE_SECTIONS:
+        raise ValueError(f"Section du guide déjà déclarée : {title}")
+    GUIDE_SECTIONS[title] = text
 
 
 def search_items(result: Any) -> list[dict[str, Any]]:

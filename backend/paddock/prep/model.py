@@ -143,6 +143,8 @@ def validate_purchases(conn: sqlite3.Connection, value: Any) -> list[dict[str, A
             raise ToolError(f"{where}, skills : liste de {rules.MAX_SKILLS} skills au plus attendue")
         entries = []
         for m, skill in enumerate(skills, start=1):
+            if not isinstance(skill, dict):
+                raise ToolError(f"{where}, skill {m} : objet {{skill_id, note}} attendu, reçu {skill!r}"[:200])
             _known(skill, ("skill_id", "note"), f"{where}, skill {m}")
             ident = common.integer(skill.get("skill_id"), f"{where}, skill {m}, skill_id", 1)
             common.check_ref(conn, "skill", ident)

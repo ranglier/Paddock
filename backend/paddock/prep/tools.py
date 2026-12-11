@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
-    require_account
+from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_guide_section, \
+    register_kind, register_tool, require_account
 from paddock.prep import common, compare, model
 
 COMPARE_MAX = 50
@@ -139,7 +139,7 @@ FIELDS_HELP = ("préparation : title, cm_id, target, state, notes ; candidate : 
                "stat_targets {stat: valeur}, keep_rule [{type aptitude_min|stat_min|skills_all|skills_count|"
                "factor_min, …, label}], purchases [{category, label, rank, reason, skills [{skill_id, note}]}], "
                "parents {owned {veteran_id}, borrowed {lender_id, description}}, reasons, position. "
-               "Détail : docs/fr/preparations.md")
+               "Formats détaillés : ressource paddock://guide, section « Préparations : formats des champs ».")
 
 register_tool(Tool(
     name="prep_create",
@@ -209,3 +209,31 @@ register_tool(Tool(
         "limit": {"type": "integer", "minimum": 1, "maximum": COMPARE_MAX}}},
     handler=run_compare,
 ))
+
+register_guide_section("Préparations : formats des champs", f"""\
+Arbre : préparation > candidates ({model.CANDIDATES_MAX} au plus) > runs ({model.RUNS_MAX} au plus par candidate) > \
+vétérans rattachés ({model.ATTACHED_MAX} au plus par run). get d'une préparation montre \
+{model.ATTACHED_PREVIEW} rattachements par run (veterans_total, veterans_more) ; get avec id run:<id> ou \
+candidate:<id> lit un nœud entier. Chaque nœud porte revision, à passer en base_revision pour le modifier.
+Champs d'une run (prep_add fields, prep_update changes) :
+- kind : build (la candidate elle-même) ou parent (card_id obligatoire : l'uma entraînée comme parent) ; label ;
+  scenario_id (kind scenario) ; reasons (texte) ; position.
+- deck : au plus {model.DECK_MAX} objets {{support_card_id, source}} ; source owned (dans le roster du compte) ou \
+borrowed.
+- stat_targets : {{speed, stamina, power, guts, wiz}} entiers de 0 à {model.STAT_MAX}, seules les stats utiles.
+- keep_rule : liste de conditions (20 au plus), chacune avec label facultatif :
+  {{type: aptitude_min, aptitude: turf|dirt|sprint|mile|medium|long|front|pace|late|end, min: lettre S à G}} ;
+  {{type: stat_min, stat, min: entier}} ;
+  {{type: skills_all, skill_ids: [identifiants]}} (tous présents) ;
+  {{type: skills_count, skill_ids: [...], min: n}} (au moins n présents) ;
+  {{type: factor_min, factor_group_id (group_id du kind factor), min_stars: 1 à 3}} (facteur propre du vétéran).
+  Skills comparés par identifiant exact : version dorée, blanche et unique héritée sont des skills distincts.
+- purchases : achats par type, {model.PURCHASES_MAX} au plus : {{category (clé libre courte), label, rank (ordre \
+d'achat, entier), reason, skills: [{{skill_id, note}}]}}.
+- parents : {{owned: {{veteran_id}}, borrowed: {{lender_id (identifiant du prêteur, chiffres), description}}}} ; \
+chaque clé facultative.
+Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
+Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
+weather, ground_condition, start_at, end_at, date_status estimated|confirmed}}, state draft|in_progress|done, notes.
+Rattachement : prep_attach_veteran {{run_id, veteran_id, label candidate|reserve|discarded, note}} ; run_compare \
+confronte les vétérans rattachés aux cibles et à la règle.""")
