@@ -146,3 +146,21 @@ export function Pager({ offset, limit, total, onChange }) {
     </div>
   );
 }
+
+// Valeur à copier (identifiant, jeton) : bouton Copier, la valeur reste sélectionnable.
+export function Copy({ value }) {
+  const [done, setDone] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setDone(true);
+      setTimeout(() => setDone(false), 1500);
+    } catch { /* presse-papiers indisponible : la valeur reste sélectionnable */ }
+  };
+  return (
+    <div className="copy">
+      <code>{value}</code>
+      <button type="button" className="small" onClick={copy}>{done ? 'Copié' : 'Copier'}</button>
+    </div>
+  );
+}

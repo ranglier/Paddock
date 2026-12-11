@@ -1,22 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatDate } from '../api.js';
-
-function Copy({ value }) {
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setDone(true);
-      setTimeout(() => setDone(false), 1500);
-    } catch { /* presse-papiers indisponible : la valeur reste sélectionnable */ }
-  };
-  return (
-    <div className="copy">
-      <code>{value}</code>
-      <button type="button" className="small" onClick={copy}>{done ? 'Copié' : 'Copier'}</button>
-    </div>
-  );
-}
+import { Copy } from '../ui.jsx';
 
 export default function Connector() {
   const [state, setState] = useState(null);

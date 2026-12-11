@@ -231,3 +231,8 @@ fieldset.plain legend { padding: 0; margin-bottom: 2px; }
 td a, .chip a { display: inline-block; padding: 8px 0; margin: -8px 0; }
 .chip:has(a) { padding-top: 10px; padding-bottom: 10px; }
 td a { padding: 10px 0; margin: -10px 0; }
+ul.plain { list-style: none; margin: 0 0 8px; padding: 0; }
+ul.plain li { padding: 2px 0; }
+ul.indent { padding-left: 14px; border-left: 2px solid var(--line); }
+.family h3 { margin-top: 10px; }
+.actions button.primary { width: auto; flex: 1; }
