@@ -170,8 +170,10 @@ SCRIPT = """'use strict';
                     : 'Aperçu (rien n\\'est encore importé) :\\n';
     text += family('Umas', data.umas) + family('Cartes support', data.supports) + family('Vétérans', data.veterans);
     if (data.reference) {
-      text += 'master.mdb : ' +
-        (data.reference.status === 'refused' ? data.reference.reason : data.reference.status) + '\\n';
+      var ref = data.reference;
+      var labels = {will_import: 'sera importé', imported: (ref.import && ref.import.changed === false)
+        ? 'importé (référentiel inchangé)' : 'importé'};
+      text += 'master.mdb : ' + (ref.status === 'refused' ? ref.reason : (labels[ref.status] || ref.status)) + '\\n';
     }
     out.className = '';
     out.textContent = text;

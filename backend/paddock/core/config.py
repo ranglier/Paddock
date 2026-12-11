@@ -128,5 +128,6 @@ def check_server(cfg: Settings) -> None:
     if cfg.public_url is None and not cfg.test_mode:
         raise ConfigError("PADDOCK_PUBLIC_URL est obligatoire : adresse publique de Paddock, en HTTPS "
                           "(https://paddock.example). Elle fixe l'origine attendue des requêtes et les adresses OAuth "
-                          "du connecteur, qui sinon viendraient de l'en-tête Host. PADDOCK_TEST_MODE=1 ne sert "
-                          "qu'aux tests.")
+                          "du connecteur, qui sinon viendraient de l'en-tête Host. Essai en HTTP sur le poste : "
+                          "PADDOCK_PUBLIC_URL=http://127.0.0.1:8000 et PADDOCK_COOKIE_SECURE=false. "
+                          "PADDOCK_TEST_MODE=1 ne sert qu'aux tests.")

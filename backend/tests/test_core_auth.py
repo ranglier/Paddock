@@ -96,6 +96,9 @@ class OriginTest(unittest.TestCase):
             status, out, _ = admin.call("POST", "/api/admin/users", body, origin=origin)
             self.assertEqual(status, 403, origin)
             self.assertIn("Origine", out["detail"])
+            # Essai de bout en bout : ouvrir Paddock par localhost au lieu de l'adresse publique donnait un refus
+            # sans explication, dès la connexion.
+            self.assertIn(self.server.base, out["detail"])
         self.assertEqual(admin.call("POST", "/api/admin/users", body,
                                     headers={"Referer": self.server.base + "/#/admin"}, origin=None)[0], 201)
         # Lectures : aucun contrôle.

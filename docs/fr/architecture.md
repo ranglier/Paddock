@@ -78,7 +78,9 @@ Un domaine n'écrit pas de code MCP ni de route générique. Dans `tools.py`, il
 - des `Tool` : outils propres (`name`, `description`, `input_schema`, `handler`, `write`, `admin_only`) ;
 - leurs erreurs : `ToolError`, ou ses sous-classes `NotFound` (introuvable dans ce compte) et `Conflict` (révision
   périmée) ;
-- des blocs d'état de l'outil overview : `register_overview(nom, fn(ctx))`.
+- des blocs d'état de l'outil overview : `register_overview(nom, fn(ctx))` ;
+- des sections du guide du connecteur (`paddock://guide`) : `register_guide_section(titre, texte)`, pour tout ce que
+  Claude doit savoir pour remplir les arguments d'un outil (il ne lit pas `docs/`).
 
 Chaque fonction reçoit un `ToolContext` :
 

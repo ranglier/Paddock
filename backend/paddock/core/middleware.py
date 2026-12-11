@@ -94,7 +94,9 @@ class OriginCheckMiddleware:
                 origin = _origin_of(headers[b"referer"])
             expected = self.public_origin or request_origin(scope)
             if origin is None or origin != expected:
-                await JSONResponse({"detail": "Origine de la requête refusée"}, status_code=403)(scope, receive, send)
+                detail = (f"Origine de la requête refusée : ouvrir Paddock par son adresse, {expected} "
+                          "(PADDOCK_PUBLIC_URL)")
+                await JSONResponse({"detail": detail}, status_code=403)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
 

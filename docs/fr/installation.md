@@ -204,13 +204,22 @@ arrière automatiques, comme dans Maze) n'existe pas encore : elle est prévue a
 
 ## 9. Développement sans Docker
 
+Python 3.13 et Node 22. Depuis la racine du dépôt :
+
 ```sh
+cd frontend && npm install && npm run build && cd ..      # interface dans frontend/dist (ou npm run watch)
 cd backend
 python -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
-PADDOCK_DATA_DIR=../data python -m paddock create-admin <identifiant>
-PADDOCK_DATA_DIR=../data PADDOCK_STATIC_DIR=../frontend/dist uvicorn paddock.app:app_factory --factory --reload
+export PADDOCK_DATA_DIR=../data PADDOCK_STATIC_DIR=../frontend/dist
+# Essai en HTTP sur le poste : adresse locale exacte (même port qu'uvicorn) et cookie non réservé à HTTPS ;
+# sinon le serveur refuse de démarrer, ou le navigateur ne renvoie pas le cookie de session.
+export PADDOCK_PUBLIC_URL=http://127.0.0.1:8000 PADDOCK_COOKIE_SECURE=false
+python -m paddock create-admin <identifiant>
+uvicorn paddock.app:app_factory --factory --host 127.0.0.1 --port 8000 --reload
 ```
 
-Interface : `cd frontend && npm install && npm run build` (ou `npm run watch`). Tests du serveur :
+Ouvrir `http://127.0.0.1:8000` (pas `localhost` : l'origine des requêtes doit être exactement
+`PADDOCK_PUBLIC_URL`, sinon toute modification est refusée). Les commandes `python -m paddock` (create-admin, backup,
+import-ref, import-doc) lisent les mêmes variables : les lancer dans le même terminal. Tests du serveur :
 `cd backend && python -m unittest discover -s tests -t .`.
