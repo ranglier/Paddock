@@ -63,7 +63,8 @@ def public_user(user: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_session_user(db_path: Path, session: dict[str, Any]) -> dict[str, Any] | None:
-    """Compte actif de la session, si son époque et sa clé de session n'ont pas changé depuis la connexion."""
+    """Compte actif de la session, si son époque, son époque d'interface (déconnexion) et sa clé de session n'ont pas
+    changé depuis la connexion."""
     user_id = session.get("uid")
     if not user_id:
         return None
@@ -74,6 +75,8 @@ def load_session_user(db_path: Path, session: dict[str, Any]) -> dict[str, Any] 
     finally:
         conn.close()
     if user is None or user["session_epoch"] != session.get("epoch"):
+        return None
+    if user["web_epoch"] != session.get("web", 0):   # « Se déconnecter » a fermé les sessions du compte
         return None
     if not user["session_key"] or not hmac.compare_digest(user["session_key"], str(session.get("key", ""))):
         return None

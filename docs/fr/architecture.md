@@ -50,6 +50,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 008 | `008_prep` | préparations |
 | 009 | `009_roster_upload_tokens` | jeton d'envoi du roster |
 | 010 | `010_upload_tickets` | liens de dépôt demandés par Claude (`request_upload`) |
+| 011 | `011_users_web_epoch` | déconnexion de toutes les sessions de l'interface |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -180,6 +181,16 @@ La commande `python -m paddock import-ref <master.mdb>` passe par la même chaî
 Lien de dépôt : ticket haché (table `upload_tickets`), valable 10 minutes, à usage unique ; le lien suffit, sans
 session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort). Un dépôt refusé
 (fichier mal formé) rend le ticket ; Claude rappelle `request_upload` avec `ticket` pour connaître le résultat.
+
+## Sessions et jetons
+
+| Accès | Lié à | Fermé par |
+|---|---|---|
+| cookie de session de l'interface | `users.session_epoch`, `session_key`, `web_epoch` | « Se déconnecter » (`web_epoch`, toutes les sessions du compte), changement de mot de passe, désactivation |
+| jetons du connecteur Claude | `users.session_key` | révocation (page Connecteur, administration), changement de mot de passe, désactivation, nouveau client OAuth |
+| jeton d'envoi du roster | compte | révocation, changement de mot de passe, désactivation |
+
+La déconnexion ne coupe donc ni Claude ni le script de synchronisation : ils se révoquent à part.
 
 ## Tâches de fond
 

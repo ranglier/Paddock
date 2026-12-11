@@ -101,6 +101,7 @@ def _open_session(request: Request, user: dict[str, Any]) -> None:
     request.session["uid"] = user["id"]
     request.session["epoch"] = user["session_epoch"]
     request.session["key"] = user["session_key"]
+    request.session["web"] = user["web_epoch"]
 
 
 async def status(request: Request) -> Response:
@@ -151,7 +152,15 @@ async def login(request: Request) -> Response:
 
 
 async def logout(request: Request) -> Response:
+    """Ferme toutes les sessions de l'interface du compte (web_epoch, migration 011), sur tous les appareils. Les
+    jetons du connecteur Claude et le jeton d'envoi restent valables : ils se révoquent à part (page Connecteur,
+    jeton d'envoi) ; un changement de mot de passe coupe tout."""
+    cfg = request.app.state.settings
+    user = await db.run_db(auth.load_session_user, cfg.db_path, request.session, write=False)
     request.session.clear()
+    if user is not None:
+        await in_tx(request, lambda conn: conn.execute(
+            "UPDATE users SET web_epoch = web_epoch + 1 WHERE id = ?", (user["id"],)), write=True)
     return JSONResponse({"authenticated": False})
 
 
