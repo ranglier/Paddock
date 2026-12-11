@@ -150,3 +150,36 @@ class HostHeaderTest(ServerTestCase):
         status, _, _ = self.server.admin.call("POST", "/api/connector/credentials", {},
                                               headers={"Host": "attaquant.example"}, origin=attacker.base)
         self.assertEqual(status, 403)
+
+
+class RefreshReplayTest(ServerTestCase):
+    """A5 : le rejeu d'un jeton de rafraîchissement déjà consommé révoque tous les jetons du client du compte."""
+
+    def refresh(self, tokens: dict, refresh: str) -> tuple[int, dict]:
+        status, out, _ = Client(self.server.base).call("POST", "/oauth/token", origin=None, form={
+            "grant_type": "refresh_token", "refresh_token": refresh,
+            "client_id": tokens["client_id"], "client_secret": tokens["client_secret"]})
+        return status, out
+
+    def test_replay_revokes_the_family(self) -> None:
+        alice = self.login_user("alice")
+        bob = self.login_user("bob")
+        self.server.admin.call("PUT", "/api/admin/connector", {"enabled": True})
+        first = oauth_tokens(self.server, alice, "alice", "alice-mot-de-passe")
+        bob_tokens = oauth_tokens(self.server, bob, "bob", "bob-mot-de-passe")
+        status, second = self.refresh(first, first["refresh_token"])
+        self.assertEqual(status, 200, second)
+        self.assertFalse(call_tool(self.server, second["access_token"], "ping")[0])
+        status, out = self.refresh(first, first["refresh_token"])
+        self.assertEqual((status, out["error"]), (400, "invalid_grant"))
+        from tests.test_core_harness import mcp
+        self.assertEqual(mcp(self.server, second["access_token"], "tools/list")[0], 401)
+        self.assertEqual(self.refresh(first, second["refresh_token"])[0], 400)
+        self.assertFalse(call_tool(self.server, bob_tokens["access_token"], "ping")[0])
+
+    def test_unknown_refresh_token_revokes_nothing(self) -> None:
+        alice = self.login_user("alice")
+        self.server.admin.call("PUT", "/api/admin/connector", {"enabled": True})
+        tokens = oauth_tokens(self.server, alice, "alice", "alice-mot-de-passe")
+        self.assertEqual(self.refresh(tokens, "inconnu")[0], 400)
+        self.assertFalse(call_tool(self.server, tokens["access_token"], "ping")[0])

@@ -51,6 +51,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 009 | `009_roster_upload_tokens` | jeton d'envoi du roster |
 | 010 | `010_upload_tickets` | liens de dépôt demandés par Claude (`request_upload`) |
 | 011 | `011_users_web_epoch` | déconnexion de toutes les sessions de l'interface |
+| 012 | `012_core_refresh_replay` | détection du rejeu d'un jeton de rafraîchissement du connecteur |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -190,7 +191,9 @@ session, et ne permet que le dépôt dans le compte qui l'a demandé (compte dé
 | jetons du connecteur Claude | `users.session_key` | révocation (page Connecteur, administration), changement de mot de passe, désactivation, nouveau client OAuth |
 | jeton d'envoi du roster | compte | révocation, changement de mot de passe, désactivation |
 
-La déconnexion ne coupe donc ni Claude ni le script de synchronisation : ils se révoquent à part.
+La déconnexion ne coupe donc ni Claude ni le script de synchronisation : ils se révoquent à part. Un jeton de
+rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée jusqu'à son échéance, et son rejeu
+(jeton copié) révoque tous les jetons du client de ce compte : Claude doit alors être autorisé de nouveau.
 
 ## Tâches de fond
 

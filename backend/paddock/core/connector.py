@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import sqlite3
@@ -23,6 +24,8 @@ from starlette.routing import Route
 
 from . import accounts, auth, db
 from .web import parse_body, settings, threaded, tx
+
+log = logging.getLogger("paddock.connector")
 
 ACCESS_SECONDS = 3600              # jeton d'accès : 1 h, renouvelé par Claude avec le jeton de rafraîchissement
 REFRESH_SECONDS = 60 * 86400       # jeton de rafraîchissement : 60 jours, remplacé à chaque usage
@@ -106,12 +109,26 @@ def issue_tokens(conn: sqlite3.Connection, user: dict[str, Any], client_row: int
 
 
 def refresh_tokens(conn: sqlite3.Connection, refresh: str, client_row: int) -> dict[str, Any] | None:
-    """Échange un jeton de rafraîchissement de ce client contre une nouvelle paire (l'ancienne est supprimée)."""
+    """Échange un jeton de rafraîchissement de ce client contre une nouvelle paire (l'ancienne est supprimée et son
+    empreinte gardée, migration 012). Un jeton déjà consommé qui revient a été copié : tous les jetons de ce client
+    pour ce compte sont révoqués (revue de sécurité, A5)."""
+    hashed = digest(refresh)
+    now = int(time.time())
+    conn.execute("DELETE FROM mcp_refresh_consumed WHERE expires_at < ?", (now,))
     row = conn.execute("SELECT * FROM mcp_tokens WHERE refresh_hash = ? AND client_id = ?",
-                       (digest(refresh), client_row)).fetchone()
+                       (hashed, client_row)).fetchone()
     if row is None:
+        replay = conn.execute("SELECT account_id FROM mcp_refresh_consumed WHERE refresh_hash = ? AND client_id = ?",
+                              (hashed, client_row)).fetchone()
+        if replay is not None:
+            log.warning("Connecteur : jeton de rafraîchissement rejoué, jetons du client révoqués (compte %s)",
+                        replay["account_id"])
+            conn.execute("DELETE FROM mcp_tokens WHERE account_id = ? AND client_id = ?",
+                         (replay["account_id"], client_row))
         return None
     conn.execute("DELETE FROM mcp_tokens WHERE id = ?", (row["id"],))
+    conn.execute("INSERT OR IGNORE INTO mcp_refresh_consumed (refresh_hash, account_id, client_id, expires_at) "
+                 "VALUES (?, ?, ?, ?)", (hashed, row["account_id"], client_row, row["refresh_expires_at"]))
     if row["refresh_expires_at"] < time.time():
         return None
     user = valid_account(conn, row["account_id"], row["session_key"])
