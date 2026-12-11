@@ -1,0 +1,107 @@
+"""Déclaration des kinds et outils du roster auprès du connecteur (voir core/toolkit.py).
+
+Portée « account » : le compte vient toujours du contexte (require_account), jamais d'un argument.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from paddock.core.toolkit import Kind, Tool, ToolContext, clamp_limit, register_kind, register_tool, require_account
+from paddock.roster import queries
+
+
+def _list(fn):
+    def handler(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+        return fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit))
+    return handler
+
+
+def _get(fn):
+    def handler(ctx: ToolContext, ident: Any) -> dict[str, Any]:
+        return fn(ctx.conn, require_account(ctx), ident)
+    return handler
+
+
+def _search(fn):
+    def handler(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
+        return fn(ctx.conn, require_account(ctx), str(query or ""), clamp_limit(limit))
+    return handler
+
+
+APTITUDE_HELP = "aptitude minimale, lettre G à S ou nombre 1 à 8 (7 = A, 8 = S) ; A par défaut"
+
+register_kind(Kind(
+    name="owned_uma", scope="account",
+    description="Umas possédées par le compte : carte (card_id du jeu), étoiles (rarity), niveau d'éveil "
+                "(talent_level), date d'obtention. id = card_id.",
+    list=_list(queries.list_umas), get=_get(queries.get_uma), search=_search(queries.search_umas),
+    filters={"card_id": "identifiant de carte d'uma"},
+))
+
+register_kind(Kind(
+    name="owned_support", scope="account",
+    description="Cartes support possédées : niveau, niveau maximal, limit breaks (0 à 4), expérience. "
+                "id = support_card_id.",
+    list=_list(queries.list_supports), get=_get(queries.get_support), search=_search(queries.search_supports),
+    filters={"support_card_id": "identifiant de carte support",
+             "min_limit_break": "nombre minimal de limit breaks (0 à 4)"},
+))
+
+register_kind(Kind(
+    name="veteran", scope="account",
+    description="Vétérans (umas entraînées) du compte : stats, aptitudes, score, scénario, skills, facteurs, "
+                "lignée de six ancêtres avec leurs facteurs et victoires, deck de la run, annotation. "
+                "id = trained_chara_id. Un vétéran sorti du jeu reste visible avec status=left.",
+    list=_list(queries.list_veterans), get=_get(queries.get_veteran), search=_search(queries.search_veterans),
+    filters={
+        "status": "in_game (défaut), left (sorti du jeu) ou all",
+        "card_id": "identifiant de carte d'uma",
+        "min_score": "score d'évaluation minimal (rank_score)",
+        "distance": "short, mile, middle ou long", "distance_min": APTITUDE_HELP,
+        "style": "front, pace, late ou end", "style_min": APTITUDE_HELP,
+        "ground": "turf ou dirt", "ground_min": APTITUDE_HELP,
+        "tag": "keep_parent, candidate ou reserve",
+        "skill_id": "possède ce skill",
+        "factor_id": "porte ce facteur en propre (hors ancêtres)",
+    },
+))
+
+
+def _annotate(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    changes = {k: args[k] for k in ("tags", "note", "prep_id") if k in args}
+    result = queries.annotate_veteran(ctx.conn, account_id, args.get("id"), changes)
+    return {**result, "freshness": queries.freshness(ctx.conn, account_id, "veterans")}
+
+
+def _status(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    return queries.roster_status(ctx.conn, require_account(ctx))
+
+
+register_tool(Tool(
+    name="annotate_veteran",
+    description="Pose l'annotation d'un vétéran du compte : étiquettes (keep_parent = parent à garder, candidate, "
+                "reserve), note libre, rattachement à une préparation. Seuls les champs fournis changent ; tags "
+                "remplace la liste. L'annotation survit aux imports et à la sortie du jeu du vétéran.",
+    input_schema={
+        "type": "object",
+        "properties": {
+            "id": {"type": "integer", "description": "trained_chara_id du vétéran"},
+            "tags": {"type": "array", "items": {"type": "string", "enum": list(queries.TAGS)}},
+            "note": {"type": "string", "maxLength": queries.NOTE_MAX},
+            "prep_id": {"type": ["integer", "null"], "description": "préparation rattachée, null pour détacher"},
+        },
+        "required": ["id"],
+        "additionalProperties": False,
+    },
+    handler=_annotate, write=True,
+))
+
+register_tool(Tool(
+    name="roster_status",
+    description="État du roster du compte : nombre d'umas, de cartes support, de vétérans en jeu et sortis, date et "
+                "origine du dernier import de chaque famille.",
+    input_schema={"type": "object", "properties": {}, "additionalProperties": False},
+    handler=_status,
+))
