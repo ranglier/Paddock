@@ -188,10 +188,10 @@ fois, entre processus aussi : verrou de fichier `<données>/reference/.import.lo
 jusqu'à l'alerte comprise, en plus du verrou du serveur ; une commande lancée pendant un envoi attend sa fin.
 
 Lien de dépôt : ticket haché (table `upload_tickets`), valable 10 minutes, à usage unique ; le lien suffit, sans
-session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort ; mot de passe
-changé ou compte supprimé : liens en attente expirés). Pages et réponses du dépôt en `Cache-Control: no-store` et
-`Referrer-Policy: no-referrer` ; le jeton est masqué (`/depot/<jeton>`) dans le journal d'accès d'uvicorn. Un dépôt refusé
-(fichier mal formé) rend le ticket ; Claude rappelle `request_upload` avec `ticket` pour connaître le résultat.
+session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort ; mot de passe changé ou
+compte supprimé : liens en attente expirés). Pages et réponses du dépôt en `Cache-Control: no-store` et
+`Referrer-Policy: no-referrer` ; le jeton est masqué (`/depot/<jeton>`) dans le journal d'accès d'uvicorn. Un dépôt
+refusé (fichier mal formé) rend le ticket ; Claude rappelle `request_upload` avec `ticket` pour connaître le résultat.
 
 ## Sessions et jetons
 

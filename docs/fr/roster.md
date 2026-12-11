@@ -137,9 +137,9 @@ accepte un identifiant ou un nom.
 
 Noms (`roster/names.py`) : chaque réponse garde les identifiants et ajoute à côté les noms lus dans le référentiel :
 carte (`name`, `title`, `chara_id`, `chara_name`), skills (`name`), facteurs (`name`, `factor_type` brut, `stars`),
-scénario (`scenario_name`), cartes du deck, victoires nommées (`win_saddles` : `saddle_id`, `name`,
-`win_saddle_type`), de même pour chaque ancêtre ; `wins` reste le nombre de victoires du vétéran (entier). Un bloc `reference` indique si le référentiel est importé et sa date ; sans référentiel, les
-noms valent `null` et la réponse reste valide.
+scénario (`scenario_name`), cartes du deck, victoires nommées (`win_saddles` : `saddle_id`, `name`, `win_saddle_type`),
+de même pour chaque ancêtre ; `wins` reste le nombre de victoires du vétéran (entier). Un bloc `reference` indique si le
+référentiel est importé et sa date ; sans référentiel, les noms valent `null` et la réponse reste valide.
 
 Outils : `annotate_veteran` (écriture : `id`, `tags`, `note` ; `prep_id` refusé) et `roster_status` (volumes, date et
 origine du dernier import de chaque famille). Chaque réponse porte un bloc `freshness` (date du dernier import

@@ -286,7 +286,7 @@ def _labelled(conn: sqlite3.Connection, results: list[dict[str, Any]], card_ids:
               support: bool = False) -> list[dict[str, Any]]:
     """Ajoute le nom de la carte (référentiel) au libellé de chaque résultat."""
     names = ref_names.Names(conn)
-    for result, card_id in zip(results, card_ids):
+    for result, card_id in zip(results, card_ids, strict=False):
         name = (names.support_card(card_id) if support else names.uma_card(card_id))["name"]
         if name:
             result["label"] = f"{result['label']} : {name}"

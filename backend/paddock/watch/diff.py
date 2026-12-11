@@ -134,19 +134,19 @@ def _compare_table(old: sqlite3.Connection, new: sqlite3.Connection, table: str,
     new_rows = _load(new, table, key, common) if in_new else {}
 
     def as_row(k: tuple, values: tuple) -> Row:
-        return dict(zip(key + common, k + values))
+        return dict(zip(key + common, k + values, strict=False))
 
     samples = result["samples"]
     for k in sorted(new_rows.keys() - old_rows.keys(), key=_sort_key):
         result["added"] += 1
         _objects_of(table, as_row(k, new_rows[k]), found)
         if len(samples["added"]) < max_samples:
-            samples["added"].append(dict(zip(key, map(_shown, k))))
+            samples["added"].append(dict(zip(key, map(_shown, k), strict=False)))
     for k in sorted(old_rows.keys() - new_rows.keys(), key=_sort_key):
         result["removed"] += 1
         _objects_of(table, as_row(k, old_rows[k]), found)
         if len(samples["removed"]) < max_samples:
-            samples["removed"].append(dict(zip(key, map(_shown, k))))
+            samples["removed"].append(dict(zip(key, map(_shown, k), strict=False)))
     for k in sorted(old_rows.keys() & new_rows.keys(), key=_sort_key):
         before, after = old_rows[k], new_rows[k]
         if before == after:
@@ -155,8 +155,8 @@ def _compare_table(old: sqlite3.Connection, new: sqlite3.Connection, table: str,
         _objects_of(table, as_row(k, before), found)
         _objects_of(table, as_row(k, after), found)
         if len(samples["modified"]) < max_samples:
-            changes = {c: [_shown(b), _shown(a)] for c, b, a in zip(common, before, after) if b != a}
-            samples["modified"].append({"key": dict(zip(key, map(_shown, k))), "changes": changes})
+            changes = {c: [_shown(b), _shown(a)] for c, b, a in zip(common, before, after, strict=False) if b != a}
+            samples["modified"].append({"key": dict(zip(key, map(_shown, k), strict=False)), "changes": changes})
     result["truncated"] = any(result[n] > len(samples[n]) for n in ("added", "removed", "modified"))
     return result
 

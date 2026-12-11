@@ -103,8 +103,8 @@ Claude ne voit alors que les données de ce compte. Révocation : onglet **Claud
 ou **Administration > Révoquer Claude** sur la ligne du compte. Changer son mot de passe, être désactivé ou supprimé
 révoque aussi les accès de Claude. Générer de nouveaux identifiants remplace les anciens et déconnecte Claude.
 
-Le journal des appels de Claude est visible par chaque joueur (ses appels, avec leur cible et leur message d'erreur) et par
-l'administrateur (tous les comptes : compte, outil, réussite et date seulement ; ni requête ni message d'erreur).
+Le journal des appels de Claude est visible par chaque joueur (ses appels, avec leur cible et leur message d'erreur) et
+par l'administrateur (tous les comptes : compte, outil, réussite et date seulement ; ni requête ni message d'erreur).
 
 ## 4. Première synchronisation
 

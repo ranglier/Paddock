@@ -16,7 +16,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 from paddock.core import accounts, throttle
-from tests.test_core_harness import Client, Server, call_tool, mcp, oauth_tokens
+from tests.test_core_harness import Client, Server, call_tool, oauth_tokens
 from tests.test_roster_api import multipart, send
 from tests.test_roster_support import base_export
 
