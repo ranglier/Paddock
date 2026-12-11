@@ -89,9 +89,12 @@ class Server:
         static = data / "static"
         static.mkdir()
         (static / "index.html").write_text("<!doctype html><title>Paddock</title>", encoding="utf-8")
-        self.cfg = load_settings({"PADDOCK_DATA_DIR": str(data / "donnees"), "PADDOCK_STATIC_DIR": str(static)})
-        self.app = create_app(self.cfg)
         self.port = _free_port()
+        self.base = f"http://127.0.0.1:{self.port}"
+        # Adresse publique réglée comme en production (A4) ; cookie non Secure : le serveur de test est en HTTP.
+        self.cfg = load_settings({"PADDOCK_DATA_DIR": str(data / "donnees"), "PADDOCK_STATIC_DIR": str(static),
+                                  "PADDOCK_PUBLIC_URL": self.base, "PADDOCK_COOKIE_SECURE": "false"})
+        self.app = create_app(self.cfg)
         self.server = uvicorn.Server(uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="warning"))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
@@ -102,7 +105,6 @@ class Server:
         if not self.server.started:
             self.server.should_exit = True
             raise RuntimeError("Serveur de test non démarré")
-        self.base = f"http://127.0.0.1:{self.port}"
         self.admin = Client(self.base)
         if with_admin:
             accounts.create_account(self.cfg.db_path, ADMIN[0], ADMIN[1], role="admin")

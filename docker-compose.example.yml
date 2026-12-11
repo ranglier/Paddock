@@ -14,7 +14,8 @@ services:
     ports:
       - "${PADDOCK_BIND:-127.0.0.1}:${PADDOCK_PORT:-8000}:8000"
     environment:
-      # Adresse publique, en HTTPS : adresses OAuth du connecteur Claude et origine attendue des requêtes.
+      # Adresse publique, en HTTPS (obligatoire, le serveur refuse de démarrer sans elle) : adresses OAuth du
+      # connecteur Claude et origine attendue des requêtes.
       PADDOCK_PUBLIC_URL: ${PADDOCK_PUBLIC_URL:?adresse publique de Paddock à régler dans .env}
       # Cookie de session réservé à HTTPS.
       PADDOCK_COOKIE_SECURE: "true"

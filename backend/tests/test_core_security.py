@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import sqlite3
+import tempfile
 import unittest
 from contextlib import closing
+from pathlib import Path
 
 from paddock.core import accounts, throttle
+from paddock.core.config import ConfigError, load_settings
 from tests.test_core_harness import Client, Server, call_tool, oauth_tokens
 from tests.test_roster_api import send
 from tests.test_roster_support import base_export
@@ -108,3 +111,42 @@ class AdminJournalTest(ServerTestCase):
         own = alice.call("GET", "/api/connector")[1]["log"]
         self.assertIn("recherche-privee-alice", str(own))
         self.assertIn("kind-inconnu-alice", str(own))
+
+
+class PublicUrlTest(unittest.TestCase):
+    """A4 : sans PADDOCK_PUBLIC_URL, le serveur refuse de démarrer (sauf mode de test explicite) ; avec elle, ni
+    l'origine attendue ni les adresses OAuth ne dépendent de l'en-tête Host."""
+
+    def env(self, **extra: str) -> dict[str, str]:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return {"PADDOCK_DATA_DIR": str(Path(tmp.name) / "donnees"), "PADDOCK_STATIC_DIR": tmp.name, **extra}
+
+    def test_refused_without_public_url(self) -> None:
+        from paddock.app import create_app
+        with self.assertRaises(ConfigError) as caught:
+            create_app(load_settings(self.env()))
+        self.assertIn("PADDOCK_PUBLIC_URL", str(caught.exception))
+
+    def test_invalid_public_url_refused(self) -> None:
+        for value in ("paddock.example", "ftp://paddock.example", "https://", "https://paddock.example/x?y=1"):
+            with self.subTest(value=value), self.assertRaises(ConfigError):
+                load_settings(self.env(PADDOCK_PUBLIC_URL=value))
+
+    def test_test_mode_allows_start(self) -> None:
+        from paddock.app import create_app
+        app = create_app(load_settings(self.env(PADDOCK_TEST_MODE="1")))
+        app.state.data_lock.close()
+
+
+class HostHeaderTest(ServerTestCase):
+    def test_host_header_ignored(self) -> None:
+        status, meta, _ = Client(self.server.base).call(
+            "GET", "/.well-known/oauth-authorization-server", headers={"Host": "attaquant.example"})
+        self.assertEqual(status, 200, meta)
+        self.assertEqual(meta["issuer"], self.server.base)
+        self.assertNotIn("attaquant", str(meta))
+        attacker = Client("http://attaquant.example")
+        status, _, _ = self.server.admin.call("POST", "/api/connector/credentials", {},
+                                              headers={"Host": "attaquant.example"}, origin=attacker.base)
+        self.assertEqual(status, 403)

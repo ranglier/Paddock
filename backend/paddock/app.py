@@ -30,7 +30,7 @@ from starlette.staticfiles import StaticFiles
 
 import paddock
 from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
-from paddock.core.config import Settings, load_settings
+from paddock.core.config import Settings, check_server, load_settings
 from paddock.core.web import RequestValidationError
 from paddock.watch import versions
 
@@ -93,6 +93,7 @@ def load_domains() -> Domains:
 
 def create_app(cfg: Settings | None = None) -> Starlette:
     cfg = cfg or load_settings()
+    check_server(cfg)
     lock = lock_data_dir(cfg.data_dir)
     try:
         db.migrate(cfg.db_path)

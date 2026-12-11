@@ -34,15 +34,17 @@ docker compose logs -f paddock     # « Paddock prêt » puis Ctrl+C
 Le reverse proxy relaie tout le domaine vers `127.0.0.1:8000` (ou le port choisi), en transmettant les en-têtes
 `X-Forwarded-For` et `X-Forwarded-Proto`. Exemple Caddy : `paddock.example.org { reverse_proxy 127.0.0.1:8000 }`.
 
-`PADDOCK_PUBLIC_URL` doit être exacte : elle sert d'adresse aux points OAuth du connecteur Claude et d'origine
-attendue pour toute requête qui modifie des données (une requête venue d'une autre origine est refusée).
+`PADDOCK_PUBLIC_URL` est obligatoire et doit être exacte (schéma et hôte, sans chemin) : elle sert d'adresse aux
+points OAuth du connecteur Claude et d'origine attendue pour toute requête qui modifie des données (une requête venue
+d'une autre origine est refusée). Sans elle, le serveur refuse de démarrer : ces adresses viendraient sinon de
+l'en-tête `Host` de chaque requête. `PADDOCK_TEST_MODE=1` lève cette exigence ; il ne sert qu'aux tests.
 
 ### Variables
 
 | Variable | Rôle | Défaut |
 |---|---|---|
 | `PADDOCK_DATA_DIR` | dossier des données (base, clé de session, sauvegardes) | `/data` dans l'image |
-| `PADDOCK_PUBLIC_URL` | adresse publique HTTPS | déduite de chaque requête |
+| `PADDOCK_PUBLIC_URL` | adresse publique HTTPS (obligatoire) | aucun : démarrage refusé |
 | `PADDOCK_COOKIE_SECURE` | cookie de session réservé à HTTPS | `true` dans l'exemple compose |
 | `PADDOCK_SESSION_DAYS` | durée d'une session | 30 |
 | `PADDOCK_SECRET_KEY` ou `PADDOCK_SECRET_KEY_FILE` | clé de signature des cookies | générée une fois dans le volume |

@@ -11,6 +11,7 @@ import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from paddock import __version__
 
@@ -28,6 +29,22 @@ def _secret(env: Mapping[str, str], name: str) -> str | None:
         except OSError as exc:
             raise RuntimeError(f"Impossible de lire {name}_FILE={file_path} : {exc}") from exc
     return env.get(name) or None
+
+
+class ConfigError(RuntimeError):
+    """Réglage absent ou invalide : le serveur refuse de démarrer (message en français, avec la variable)."""
+
+
+def _public_url(env: Mapping[str, str]) -> str | None:
+    """PADDOCK_PUBLIC_URL, sans barre finale : schéma http ou https, hôte, ni chemin, ni requête, ni fragment."""
+    raw = (env.get("PADDOCK_PUBLIC_URL") or "").strip().rstrip("/")
+    if not raw:
+        return None
+    parts = urlsplit(raw)
+    if parts.scheme not in ("http", "https") or not parts.netloc or parts.path or parts.query or parts.fragment:
+        raise ConfigError(f"PADDOCK_PUBLIC_URL={raw!r} invalide : adresse attendue de la forme "
+                          "https://paddock.example (schéma et hôte, sans chemin)")
+    return raw
 
 
 def _bool(env: Mapping[str, str], name: str, default: bool = False) -> bool:
@@ -60,9 +77,11 @@ class Settings:
     session_days: int = 30
     version: str = __version__
     # Adresse publique (https://paddock.example) : émetteur OAuth, adresse du serveur MCP, origine attendue des
-    # requêtes modifiantes. À défaut, déduite de chaque requête (en-têtes du reverse proxy).
+    # requêtes modifiantes. Obligatoire pour démarrer le serveur (check_server) : sans elle, ces adresses viendraient
+    # de l'en-tête Host de chaque requête (revue de sécurité, A4). Seul le mode de test (PADDOCK_TEST_MODE) s'en passe.
     public_url: str | None = None
     backup_keep: int = 14
+    test_mode: bool = False
 
     @property
     def db_path(self) -> Path:
@@ -97,6 +116,16 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         cookie_secure=_bool(env, "PADDOCK_COOKIE_SECURE"),
         session_days=_int(env, "PADDOCK_SESSION_DAYS", 30),
         version=env.get("PADDOCK_VERSION") or __version__,
-        public_url=(env.get("PADDOCK_PUBLIC_URL") or "").strip().rstrip("/") or None,
+        public_url=_public_url(env),
         backup_keep=_int(env, "PADDOCK_BACKUP_KEEP", 14),
+        test_mode=_bool(env, "PADDOCK_TEST_MODE"),
     )
+
+
+def check_server(cfg: Settings) -> None:
+    """Réglages exigés pour démarrer le serveur (les commandes create-admin, backup, import-ref s'en passent)."""
+    if cfg.public_url is None and not cfg.test_mode:
+        raise ConfigError("PADDOCK_PUBLIC_URL est obligatoire : adresse publique de Paddock, en HTTPS "
+                          "(https://paddock.example). Elle fixe l'origine attendue des requêtes et les adresses OAuth "
+                          "du connecteur, qui sinon viendraient de l'en-tête Host. PADDOCK_TEST_MODE=1 ne sert "
+                          "qu'aux tests.")
