@@ -44,7 +44,7 @@ function SearchPage({ kind }) {
         items={[['', 'Tout'], ['skill', 'Skills'], ['uma', 'Umas'], ['support_card', 'Cartes']]} />
       <form className="search" role="search" onSubmit={submit}>
         <label htmlFor="ref-q" className="sr-only">Nom à chercher</label>
-        <input id="ref-q" type="search" value={text} placeholder="nom (en anglais, comme en jeu)"
+        <input id="ref-q" type="search" value={text} placeholder="nom en anglais"
           onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="primary auto">Chercher</button>
       </form>
