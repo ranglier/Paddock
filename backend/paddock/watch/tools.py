@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from paddock.core.toolkit import Tool, ToolContext, ToolError, clamp_limit, register_tool
+from paddock.core.toolkit import Tool, ToolContext, ToolError, clamp_limit, register_overview, register_tool
 from paddock.watch import versions
 from paddock.watch.alerts import ANNOUNCEMENTS_URL, alert_to_dict, get_alert
 from paddock.watch.http import iso
@@ -48,10 +48,7 @@ def watch_status(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def watch_ack(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
-    if ctx.account_id is None:
-        raise ToolError("Aucun compte dans ce contexte")
-    role = ctx.conn.execute("SELECT role FROM users WHERE id = ? AND active = 1", (ctx.account_id,)).fetchone()
-    if not role or role[0] != "admin":
+    if ctx.account_id is None or not ctx.is_admin:   # admin_only appliqué par le socle ; garde pour un appel direct
         raise ToolError("Réservé à un administrateur : les alertes sont communes à l'instance")
     state = args.get("state")
     if state not in ACK_STATES:
@@ -86,7 +83,8 @@ WATCH_STATUS = register_tool(Tool(
 
 WATCH_ACK = register_tool(Tool(
     name="watch_ack",
-    description="Marque une alerte de veille vue (seen) ou traitée (done). Réservé à un administrateur.",
+    description="Marque une alerte de veille vue (seen) ou traitée (done). Réservé à un administrateur (outil "
+                "publié aux seuls administrateurs).",
     input_schema={
         "type": "object",
         "properties": {
@@ -98,4 +96,20 @@ WATCH_ACK = register_tool(Tool(
     },
     handler=watch_ack,
     write=True,
+    admin_only=True,
 ))
+
+
+def overview_block(ctx: ToolContext) -> dict[str, Any]:
+    """Bloc « watch » de l'outil overview : veille activée, dernière version relevée, alertes ouvertes."""
+    version = versions.latest_version(ctx.conn)
+    open_alerts = ctx.conn.execute("SELECT COUNT(*) FROM watch_alerts WHERE state != 'done'").fetchone()[0]
+    schedule = versions.schedule_state(ctx.conn)
+    return {"enabled": WatchSettings.from_env().enabled,
+            "version": None if version is None else {k: version[k] for k in ("app_version", "resource_version",
+                                                                             "observed_at", "last_seen_at")},
+            "last_success_at": schedule["last_success_at"], "last_error": schedule["last_error"],
+            "open_alerts": open_alerts, "tool": "watch_status"}
+
+
+register_overview("watch", overview_block)

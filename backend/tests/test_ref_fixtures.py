@@ -206,8 +206,11 @@ def master_data() -> dict[str, list[dict[str, Any]]]:
     return copy.deepcopy(MASTER_DATA)
 
 
-def write_master(path: Path, data: dict[str, list[dict[str, Any]]] | None = None) -> Path:
-    """Écrit le mini master.mdb (remplace le fichier s'il existe)."""
+def write_master(path: Path, data: dict[str, list[dict[str, Any]]] | None = None,
+                 primary_keys: dict[str, str] | None = None) -> Path:
+    """Écrit le mini master.mdb (remplace le fichier s'il existe). primary_keys : table -> colonne déclarée clé
+    primaire (comme dans la base du jeu ; utile à la comparaison de deux fichiers)."""
+    primary_keys = primary_keys or {}
     data = master_data() if data is None else data
     path.unlink(missing_ok=True)
     conn = sqlite3.connect(path)
@@ -216,7 +219,8 @@ def write_master(path: Path, data: dict[str, list[dict[str, Any]]] | None = None
             if not rows:
                 continue
             cols = list(rows[0].keys())
-            conn.execute(f"CREATE TABLE {table} ({', '.join(f'[{c}]' for c in cols)})")
+            defs = [f"[{c}]" + (" PRIMARY KEY" if primary_keys.get(table) == c else "") for c in cols]
+            conn.execute(f"CREATE TABLE {table} ({', '.join(defs)})")
             conn.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' for _ in cols)})",
                              [[r.get(c) for c in cols] for r in rows])
         conn.commit()

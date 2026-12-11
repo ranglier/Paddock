@@ -3,21 +3,23 @@
 ## Vue d'ensemble
 
 Un seul conteneur : serveur Starlette, base SQLite, interface servie par le même processus. Le connecteur MCP
-(serveur sous `/mcp`, autorisation OAuth par compte) expose à Claude le référentiel du jeu et les données du compte.
+(serveur sous `/mcp`, autorisation OAuth par compte) expose à Claude le référentiel du jeu et les données du compte ;
+le pont HTTP (`/api/k`, `/api/t`…) expose les mêmes registres à l'interface.
 
 ```
 backend/paddock/
-  core/         socle repris de Maze : base, comptes, sessions, OAuth, transport MCP (voir core/PROVENANCE.md)
+  core/         socle repris de Maze : base, comptes, sessions, OAuth, transport MCP, pont HTTP (core/PROVENANCE.md)
   migrations/   migrations SQL numérotées, une seule suite pour toute l'appli
-  ref/          référentiel du jeu, lu dans master.mdb (tables ref_*)
-  roster/       données du compte : umas, cartes support, vétérans (import des exports)
+  ref/          référentiel du jeu, lu dans master.mdb (tables ref_*) ; chaîne d'import d'un master.mdb reçu
+  roster/       données du compte : umas, cartes support, vétérans ; envoi des fichiers, jeton d'envoi, dépôt
   calc/         calculs déterministes, chacun avec sa formule, sa source et son statut
   knowledge/    base de connaissance : sources, faits, règles, hygiène
   prep/         préparations de Champions Meeting
   watch/        veille des changements du jeu
+  umamoe/       recherche de parents sur uma.moe, à la demande
 backend/tests/  tests unittest
 frontend/       interface React, construite par esbuild
-deploy/         fichiers de déploiement génériques
+deploy/         fichiers de déploiement génériques, script de synchronisation (deploy/sync)
 docs/fr/        documentation
 ```
 
@@ -38,36 +40,154 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 
 ### Numéros de migration
 
-| Numéro | Domaine |
+| Numéro | Fichier | Domaine |
+|---|---|---|
+| 001 à 003 | `001_users`, `002_core_sessions`, `003_core_connector` | socle (comptes, sessions, connecteur) |
+| 004 | `004_ref` | référentiel |
+| 005 | `005_roster` | roster |
+| 006 | `006_knowledge` | connaissance |
+| 007 | `007_watch` | veille |
+| 008 | `008_prep` | préparations |
+| 009 | `009_roster_upload_tokens` | jeton d'envoi du roster |
+| 010 | `010_upload_tickets` | liens de dépôt demandés par Claude (`request_upload`) |
+
+Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
+
+## Découverte des domaines
+
+Au démarrage, `app.load_domains()` parcourt les paquets de `paddock/` (sauf `core`) et importe, s'ils existent :
+
+- `<domaine>/tools.py` : déclarations auprès de `paddock.core.toolkit` (kinds, outils, blocs d'état) ;
+- `<domaine>/api.py` : liste `routes` de routes HTTP, et ensemble facultatif `BEARER_PATHS` de routes qui acceptent
+  aussi le jeton propre du domaine (aujourd'hui : l'envoi du roster).
+
+Toute route sous `/api/` exige une session (middleware `AuthMiddleware`), sauf les routes publiques du socle et une
+requête portant `Authorization: Bearer` sur une route de `BEARER_PATHS` (la route authentifie alors ce jeton seul).
+Toute requête modifiante doit porter l'en-tête `Origin` de l'interface (`OriginCheckMiddleware`), sauf `/mcp`,
+`/oauth/token` et les requêtes Bearer sur `BEARER_PATHS`. Un domaine qui reçoit un gros corps déclare sa limite
+dans `core.limits.ROUTE_LIMITS`. Une erreur d'import d'un module empêche le démarrage.
+
+## Contrat des domaines (`core/toolkit.py`)
+
+Un domaine n'écrit pas de code MCP ni de route générique. Dans `tools.py`, il déclare :
+
+- des `Kind` : familles d'objets servies par `search`, `list` et `get` (`name`, `scope` « ref » ou « account »,
+  `description`, `list`, `get`, `search` facultatif, `filters`, `freshness` facultatif) ;
+- des `Tool` : outils propres (`name`, `description`, `input_schema`, `handler`, `write`, `admin_only`) ;
+- des blocs d'état de l'outil overview : `register_overview(nom, fn(ctx))`.
+
+Chaque fonction reçoit un `ToolContext` :
+
+| Champ | Contenu |
 |---|---|
-| 001 à 003 | socle (comptes, sessions, connecteur) |
-| 004 | référentiel |
-| 005 | roster |
-| 006 | connaissance |
-| 007 | veille |
-| 008 | préparations |
-
-Les numéros suivants sont pris dans l'ordre des fusions.
-
-## Contrat des domaines avec le connecteur
-
-Un domaine n'écrit pas de code MCP. Dans son module `tools.py`, il déclare auprès de `paddock.core.toolkit` :
-
-- des `Kind` : familles d'objets servies par les outils génériques `search`, `list` et `get` ;
-- des `Tool` : outils propres (`cm_brief`, `calc`…).
-
-Le socle publie ces registres. Chaque fonction reçoit un `ToolContext` (connexion dans une transaction ouverte,
-compte du jeton). Voir les docstrings de `core/toolkit.py`.
+| `conn` | connexion dans une transaction ouverte par le socle : lecture seule, sauf outil `write=True` |
+| `account_id` | compte du jeton OAuth (connecteur) ou de la session (pont HTTP) ; jamais un argument |
+| `db_path` | chemin de la base, pour écrire hors de la transaction (journal d'un appel sortant) |
+| `is_admin` | rôle du compte |
+| `base_url` | adresse publique de Paddock, pour construire un lien |
 
 Règles :
 
-- le compte servi ne vient jamais d'un argument ;
-- réponses bornées, paginées par `offset` et `limit` ;
+- `Kind.list` renvoie `{"items", "total", ...}` ; `Kind.search` une liste ou `{"items": [...], ...}` ;
+- `Kind.freshness(ctx)` renvoie la date de mise à jour des données du kind ; overview la reprend ;
+- `admin_only` : l'outil n'est publié qu'aux administrateurs et refusé aux autres, par le connecteur comme par le
+  pont ;
+- réponses bornées, paginées par `offset` et `limit` (100 au plus) ;
 - des faits, jamais de score ni de classement ;
-- chaque réponse de données de compte ou de référentiel indique sa fraîcheur (date du dernier import).
+- chaque réponse de données de compte ou de référentiel indique sa fraîcheur.
+
+Vocabulaire commun : `core/vocab.py`, `STATUSES` (`verified_in_game`, `document`, `guide`, `heuristic`), repris par
+la base de connaissance et par les calculs.
+
+Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_loader` (chargeur par défaut
+`calc.loaders.load_affinity`, posé par `calc/tools.py`) et `knowledge.hygiene.set_cm_end_loader`
+(`ref.queries.cm_end_dates`, posé par `knowledge/tools.py`).
+
+## Connecteur MCP (`core/mcp.py`)
+
+`POST /mcp`, JSON-RPC 2.0 sans état, jeton OAuth du compte. Outils génériques : `overview`, `search`, `list`, `get`,
+`ping`. Outils des domaines :
+
+| Outil | Domaine | Transaction | Réservé |
+|---|---|---|---|
+| `annotate_veteran` | roster | écriture | |
+| `roster_status` | roster | lecture | |
+| `request_upload` | roster | écriture | |
+| `calc` | calc | lecture | |
+| `doc_search`, `notes_for`, `notes_to_review` | knowledge | lecture | |
+| `note_create`, `note_update`, `note_review` | knowledge | écriture | |
+| `watch_status` | watch | lecture | |
+| `watch_ack` | watch | écriture | administrateurs |
+| `parent_search` | umamoe | lecture (journal hors transaction) | |
+
+Kinds : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`, `doc_section` (portée
+« ref ») ; `owned_uma`, `owned_support`, `veteran`, `note` (portée « account »).
+
+`overview` renvoie le compte, chaque kind (portée, description, filtres, total, fraîcheur), les outils visibles du
+compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `watch` : veille activée, dernière
+version relevée, alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
+suspend le connecteur ; chaque appel est journalisé.
+
+## Pont HTTP (`core/bridge.py`)
+
+Toutes les routes sont sous `/api/`, donc protégées par la session ; le compte servi est celui de la session.
+
+| Route | Effet |
+|---|---|
+| `GET /api/k/{kind}?offset=&limit=&<filtres>` | `Kind.list` : `{"items", "total", "offset", "limit", ...}` |
+| `GET /api/k/{kind}/{id}` | `Kind.get` |
+| `GET /api/search?q=&kinds=a,b&limit=` | `Kind.search` : `{"items", "searched", "truncated"}` |
+| `POST /api/t/{tool}` (arguments en JSON) | `Tool.handler` ; réponse = résultat de l'outil |
+| `GET /api/registry` | kinds (nom, portée, description, filtres) et outils visibles (schéma, écriture, réservé) |
+| `GET /api/overview` | même contenu que l'outil overview |
+
+Mêmes règles que le connecteur : transaction en lecture seule sauf outil `write=True`, `admin_only` appliqué, compte
+jamais pris dans un paramètre (un filtre inconnu est refusé). Erreurs : `{"detail": "message en français"}` avec 400
+(`ToolError`, paramètre invalide), 403 (outil réservé, origine refusée), 404 (kind ou outil inconnu), 500 si un outil
+en lecture seule tente d'écrire. L'interrupteur du connecteur ne coupe pas le pont et les appels du pont ne vont pas
+au journal du connecteur.
+
+## Envoi des fichiers, de bout en bout
+
+Trois voies, un seul traitement (`roster.api.process`) :
+
+- script de synchronisation (`deploy/sync/paddock-sync.ps1`) : `POST /api/roster/upload` avec le jeton d'envoi du
+  compte (`Authorization: Bearer`, origine `sync`) ;
+- interface : `POST /api/roster/preview` puis `POST /api/roster/upload` avec la session (origine `manual`) ;
+- lien de dépôt demandé par Claude (`request_upload`) : page `/depot/<jeton>`, aperçu puis import (origine
+  `manual`), dans le compte du jeton du connecteur.
+
+Étapes :
+
+1. Authentification (jeton d'envoi, session, ou ticket de dépôt), puis lecture du multipart : noms permis
+   `card_data.json`, `support_card_data.json`, `trained_chara_data.json`, `master.mdb` ; 64 Mio au plus en tout.
+   `master.mdb` est écrit dans un fichier temporaire du dossier de données.
+2. `master.mdb` reconnu comme base du jeu (`ref.pipeline.check_master`), sinon 400 et rien n'est écrit.
+3. Fichiers d'export : `roster.upload.receive_upload` (ou `preview_upload`) dans une transaction d'écriture ; un
+   fichier mal formé donne 400 et rien n'est écrit.
+4. `master.mdb`, si le compte peut l'envoyer (administrateur, ou tout compte avec `PADDOCK_REF_UPLOAD=any`) :
+   `ref.pipeline.install_master` :
+   1. `ref.importer.import_master` charge le fichier dans les tables `ref_*` ;
+   2. la copie courante devient `<données>/reference/master.previous.mdb`, le fichier reçu `master.mdb` ;
+   3. s'il y avait une copie : `watch.diff.compare(ancienne, nouvelle)`, `watch.diff.record_reference_change`
+      (alerte « référentiel modifié »), `knowledge.hygiene.flag_after_reference_change` sur les objets modifiés ;
+   4. `watch.notify.notify_pending` ; un échec de notification ne fait jamais échouer l'envoi.
+   Sinon le fichier est ignoré et signalé (`reference.status = "refused"`).
+5. Réponse : résumé de l'import du roster et bloc `reference` (voir `docs/fr/roster.md`).
+
+La commande `python -m paddock import-ref <master.mdb>` passe par la même chaîne (étape 4).
+
+Lien de dépôt : ticket haché (table `upload_tickets`), valable 10 minutes, à usage unique ; le lien suffit, sans
+session, et ne permet que le dépôt dans le compte qui l'a demandé (compte désactivé : lien mort). Un dépôt refusé
+(fichier mal formé) rend le ticket ; Claude rappelle `request_upload` avec `ticket` pour connaître le résultat.
+
+## Tâches de fond
+
+Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu, sans effet tant
+que `PADDOCK_WATCH_ENABLED` n'est pas activé) et l'annule à l'arrêt.
 
 ## Données qui n'entrent jamais dans le dépôt
 
 `master.mdb`, les exports de compte et tout secret. Les tests construisent des bases factices. Un test peut se
 servir d'un vrai fichier s'il est indiqué par une variable d'environnement (`PADDOCK_TEST_MASTER_MDB`,
-`PADDOCK_TEST_EXPORT_DIR`) et s'ignore sinon.
+`PADDOCK_TEST_EXPORT_DIR`, `PADDOCK_TEST_AFFINITY_NOTES`, `PADDOCK_TEST_REFDOC`) et s'ignore sinon.

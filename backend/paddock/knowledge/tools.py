@@ -11,9 +11,10 @@ import json
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
-    require_account
+from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_overview, \
+    register_tool, require_account
 from paddock.knowledge import hygiene, model
+from paddock.ref import queries as ref_queries
 
 EXCERPT_CHARS = 400
 LIST_TEXT_CHARS = 800
@@ -314,6 +315,7 @@ register_kind(Kind(
     list=_section_list, get=_section_get, search=_section_search,
     filters={"doc_title": "titre du document", "query": "mots à chercher",
              "include_stale": "inclure les sections absentes de la dernière version"},
+    freshness=lambda ctx: {"documents": _documents(ctx.conn)},
 ))
 register_kind(Kind(
     name="note", scope="account",
@@ -323,6 +325,7 @@ register_kind(Kind(
     filters={"level": "fact ou rule", "state": "to_validate, validated, to_fix, stale",
              "status": STATUS_HELP, "object_type": "type d'objet rattaché", "object_key": "identifiant de l'objet",
              "query": "mots à chercher"},
+    freshness=lambda ctx: {"documents": _documents(ctx.conn)},
 ))
 register_tool(Tool(
     name="doc_search",
@@ -388,3 +391,14 @@ register_tool(Tool(
         "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
     handler=notes_to_review,
 ))
+
+
+def _due_count(ctx: ToolContext) -> dict[str, Any] | None:
+    if ctx.account_id is None:
+        return None
+    return {"count": hygiene.count_due(ctx.conn, ctx.account_id), "tool": "notes_to_review"}
+
+
+register_overview("notes_to_review", _due_count)
+
+hygiene.set_cm_end_loader(ref_queries.cm_end_dates)

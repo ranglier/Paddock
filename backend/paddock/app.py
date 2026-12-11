@@ -6,6 +6,7 @@ core/PROVENANCE.md.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import fcntl
 import importlib
@@ -14,6 +15,7 @@ import logging
 import os
 import pkgutil
 import sqlite3
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
 
@@ -27,9 +29,10 @@ from starlette.routing import BaseRoute, Mount, Route
 from starlette.staticfiles import StaticFiles
 
 import paddock
-from paddock.core import accounts, connector, db, limits, mcp, middleware, oauth, throttle
+from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
 from paddock.core.config import Settings, load_settings
 from paddock.core.web import RequestValidationError
+from paddock.watch import versions
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("paddock")
@@ -62,11 +65,18 @@ def lock_data_dir(data_dir: Path) -> IO[str]:
     return handle
 
 
-def load_domains() -> list[BaseRoute]:
+@dataclass
+class Domains:
+    routes: list[BaseRoute] = field(default_factory=list)
+    bearer_paths: set[str] = field(default_factory=set)
+
+
+def load_domains() -> Domains:
     """Importe les modules des domaines (paddock/<domaine>/tools.py : déclarations auprès de core.toolkit ;
-    paddock/<domaine>/api.py : liste `routes` de routes HTTP, protégées par la session sous /api/). Renvoie les
-    routes. Un module absent est ignoré ; une erreur d'import empêche le démarrage."""
-    routes: list[BaseRoute] = []
+    paddock/<domaine>/api.py : liste `routes` de routes HTTP, protégées par la session sous /api/, et ensemble
+    facultatif BEARER_PATHS de routes qui acceptent aussi le jeton propre du domaine). Un module absent est ignoré ;
+    une erreur d'import empêche le démarrage."""
+    found = Domains()
     for info in pkgutil.iter_modules(paddock.__path__):
         if not info.ispkg or info.name == "core":
             continue
@@ -76,8 +86,9 @@ def load_domains() -> list[BaseRoute]:
                 continue
             module = importlib.import_module(name)
             if part == "api":
-                routes.extend(getattr(module, "routes", []))
-    return routes
+                found.routes.extend(getattr(module, "routes", []))
+                found.bearer_paths |= set(getattr(module, "BEARER_PATHS", ()))
+    return found
 
 
 def create_app(cfg: Settings | None = None) -> Starlette:
@@ -86,9 +97,9 @@ def create_app(cfg: Settings | None = None) -> Starlette:
     try:
         db.migrate(cfg.db_path)
         throttle.load_known(cfg.db_path)
-        domain_routes = load_domains()
+        domains = load_domains()
         mcp.check_registries()
-        return _build_app(cfg, lock, domain_routes)
+        return _build_app(cfg, lock, domains)
     except BaseException:
         lock.close()
         raise
@@ -98,7 +109,7 @@ async def health(request: Request) -> Response:
     return JSONResponse({"status": "ok"})
 
 
-def _build_app(cfg: Settings, lock: IO[str], domain_routes: list[BaseRoute]) -> Starlette:
+def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
     index_file = cfg.static_dir / "index.html"
 
     async def spa(request: Request) -> Response:
@@ -116,7 +127,8 @@ def _build_app(cfg: Settings, lock: IO[str], domain_routes: list[BaseRoute]) -> 
         Route("/api/health", health),
         *accounts.routes,
         *connector.routes,
-        *domain_routes,
+        *bridge.routes,
+        *domains.routes,
         *oauth.routes,
         *mcp.routes,
     ]
@@ -143,17 +155,24 @@ def _build_app(cfg: Settings, lock: IO[str], domain_routes: list[BaseRoute]) -> 
     middleware_stack = [
         Middleware(middleware.SecurityHeadersMiddleware),
         Middleware(limits.BodyLimitMiddleware),
-        Middleware(middleware.OriginCheckMiddleware, public_url=cfg.public_url, exempt_paths=NO_COOKIE_PATHS),
+        Middleware(middleware.OriginCheckMiddleware, public_url=cfg.public_url, exempt_paths=NO_COOKIE_PATHS,
+                   bearer_paths=domains.bearer_paths),
         Middleware(SessionMiddleware, secret_key=cfg.secret_key, session_cookie="paddock_session",
                    max_age=cfg.session_days * 86400, same_site="lax", https_only=cfg.cookie_secure),
-        Middleware(middleware.AuthMiddleware, db_path=cfg.db_path, public_paths=accounts.PUBLIC_PATHS),
+        Middleware(middleware.AuthMiddleware, db_path=cfg.db_path, public_paths=accounts.PUBLIC_PATHS,
+                   bearer_paths=domains.bearer_paths),
     ]
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
+        # Veille des versions du jeu (watch/versions.py) : ne fait rien sans PADDOCK_WATCH_ENABLED.
+        watch = asyncio.create_task(versions.run_forever(cfg.db_path), name="paddock-veille")
         try:
             yield
         finally:
+            watch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watch
             lock.close()
 
     app = Starlette(

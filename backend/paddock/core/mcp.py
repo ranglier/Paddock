@@ -6,6 +6,8 @@ Repris de Maze (transport de backend/maze/mcp.py) : voir PROVENANCE.md. Chaque r
 - propres aux domaines : chaque Tool de toolkit.TOOLS ;
 - ping : outil de test, renvoie le compte du jeton.
 Le socle ouvre la transaction : lecture seule pour les outils génériques et les Tool write=False, écriture sinon.
+Il remplit le contexte (compte, rôle, chemin de la base) et applique admin_only : un outil réservé n'est publié
+qu'aux administrateurs et refusé aux autres comptes. Le pont HTTP (bridge.py) suit les mêmes règles.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ RESULT_MAX = 80_000
 SEARCH_MAX = 50
 SUSPENDED = "L'accès de Claude à Paddock est suspendu sur cette instance. Un administrateur peut le réactiver."
 READ_ONLY = "Outil en lecture seule : écriture refusée."
+ADMIN_ONLY = "Outil réservé à un administrateur de l'instance."
 INTERNAL = "Erreur interne de Paddock (voir le journal du serveur)."
 
 
@@ -65,6 +68,33 @@ def _offset(value: Any) -> int:
         raise ToolError("offset doit être un entier positif") from None
 
 
+def visible_tools(is_admin: bool) -> list[toolkit.Tool]:
+    """Outils de domaine visibles d'un compte (admin_only : administrateurs seulement), par nom."""
+    return [t for _, t in sorted(toolkit.TOOLS.items()) if is_admin or not t.admin_only]
+
+
+def freshness_of(ctx: ToolContext, kind: toolkit.Kind) -> dict[str, Any] | None:
+    if kind.freshness is None:
+        return None
+    try:
+        return kind.freshness(ctx)
+    except Exception:  # noqa: BLE001 - une fraîcheur illisible ne doit pas priver Claude du reste
+        log.exception("Fraîcheur du kind %s", kind.name)
+        return None
+
+
+def status_blocks(ctx: ToolContext) -> dict[str, Any]:
+    """Blocs d'état des domaines (toolkit.OVERVIEW) ; None pour un bloc en erreur."""
+    out: dict[str, Any] = {}
+    for name, fn in sorted(toolkit.OVERVIEW.items()):
+        try:
+            out[name] = fn(ctx)
+        except Exception:  # noqa: BLE001
+            log.exception("Bloc d'état %s de overview", name)
+            out[name] = None
+    return out
+
+
 def _overview(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
     kinds = {}
     for kind in sorted(toolkit.KINDS.values(), key=lambda k: k.name):
@@ -72,10 +102,14 @@ def _overview(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> d
             total = kind.list(ctx, {}, 0, 1).get("total")
         except ToolError:
             total = None
-        kinds[kind.name] = {"scope": kind.scope, "description": kind.description, "filters": kind.filters,
-                            "total": total}
-    return {"account": {"username": user["username"], "display_name": user["display_name"]},
-            "kinds": kinds, "tools": sorted(toolkit.TOOLS),
+        entry = {"scope": kind.scope, "description": kind.description, "filters": kind.filters, "total": total}
+        fresh = freshness_of(ctx, kind)
+        if fresh is not None:
+            entry["freshness"] = fresh
+        kinds[kind.name] = entry
+    return {"account": {"id": user["id"], "username": user["username"], "display_name": user["display_name"]},
+            "kinds": kinds, "tools": [t.name for t in visible_tools(ctx.is_admin)],
+            "status": status_blocks(ctx),
             "guide": f"Règles et détail des familles : ressource {guide.GUIDE_URI}"}
 
 
@@ -94,7 +128,7 @@ def _search(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> dic
         if kind.search is None:
             continue
         searched.append(kind.name)
-        results.extend(kind.search(ctx, query.strip(), limit))
+        results.extend(toolkit.search_items(kind.search(ctx, query.strip(), limit)))
     return {"results": results[:limit], "searched": searched, "truncated": len(results) > limit}
 
 
@@ -155,8 +189,12 @@ def check_registries() -> None:
         raise RuntimeError(f"Outil(s) de domaine au nom réservé par le socle : {', '.join(clash)}")
 
 
-def _published() -> list[dict[str, Any]]:
-    tools = [*GENERICS.values(), *(t for n, t in sorted(toolkit.TOOLS.items()) if n not in GENERICS)]
+def is_admin(user: dict[str, Any]) -> bool:
+    return user.get("role") == "admin"
+
+
+def _published(user: dict[str, Any]) -> list[dict[str, Any]]:
+    tools = [*GENERICS.values(), *(t for t in visible_tools(is_admin(user)) if t.name not in GENERICS)]
     return [{"name": t.name, "description": t.description, "inputSchema": t.input_schema,
              "annotations": {"readOnlyHint": not t.write}} for t in tools]
 
@@ -173,11 +211,23 @@ def _target(args: dict[str, Any]) -> str:
     return " ".join(parts)[:200]
 
 
-def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[str, Any]) -> Any:
+def context(conn: sqlite3.Connection, user: dict[str, Any], path, base_url: str | None = None) -> ToolContext:
+    """Contexte d'un appel au nom d'un compte (connecteur ou pont HTTP)."""
+    return ToolContext(conn=conn, account_id=user["id"], db_path=path, is_admin=is_admin(user), base_url=base_url)
+
+
+def check_admin(user: dict[str, Any], tool: Generic | toolkit.Tool) -> None:
+    if getattr(tool, "admin_only", False) and not is_admin(user):
+        raise ToolError(ADMIN_ONLY)
+
+
+def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[str, Any],
+         base_url: str | None = None) -> Any:
+    check_admin(user, tool)
     with db.transaction(path, write=tool.write) as conn:
         if not connector.is_enabled(conn):
             raise ToolError(SUSPENDED)
-        ctx = ToolContext(conn=conn, account_id=user["id"])
+        ctx = context(conn, user, path, base_url)
         if isinstance(tool, Generic):
             return tool.handler(ctx, args, user)
         return tool.handler(ctx, args)
@@ -187,7 +237,7 @@ async def _call_tool(request: Request, user: dict[str, Any], name: str, args: di
     tool = GENERICS.get(name) or toolkit.TOOLS.get(name)
     path = settings(request).db_path
     try:
-        result = await db.run_db(_run, path, user, tool, args, write=tool.write)
+        result = await db.run_db(_run, path, user, tool, args, connector.public_base(request), write=tool.write)
         out, ok, detail = _text_result(result), True, ""
         size = len(out["content"][0]["text"])
         if size > RESULT_MAX:
@@ -253,7 +303,7 @@ async def _handle(request: Request, user: dict[str, Any], message: Any) -> dict[
     if method == "ping":
         return _ok(rid, {})
     if method == "tools/list":
-        return _ok(rid, {"tools": _published()})
+        return _ok(rid, {"tools": _published(user)})
     if method == "tools/call":
         name, args = params.get("name"), params.get("arguments") or {}
         if not isinstance(name, str) or (name not in GENERICS and name not in toolkit.TOOLS):

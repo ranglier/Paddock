@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from paddock.core import db
@@ -51,10 +52,9 @@ def _schema() -> dict[str, Any]:
     return {"type": "object", "properties": properties, "additionalProperties": False}
 
 
-def _journal_for(conn: sqlite3.Connection) -> umamoe.Journal:
-    """Journal des appels dans une connexion à part : l'outil tourne dans une transaction en lecture seule."""
-    row = conn.execute("PRAGMA database_list").fetchone()
-    path = row[2] if row else ""
+def _journal_for(path: Path | None) -> umamoe.Journal:
+    """Journal des appels dans une connexion à part (ctx.db_path) : l'outil tourne dans une transaction en lecture
+    seule."""
 
     def journal(service: str, route: str, status: int | None, duration_ms: int, error: str | None) -> None:
         if not path:
@@ -93,7 +93,7 @@ def parent_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not key:
         return {"configured": False, "message": NOT_CONFIGURED}
     try:
-        api = umamoe.UmamoeClient(key, TRANSPORT, umamoe.QUOTA, journal=_journal_for(ctx.conn))
+        api = umamoe.UmamoeClient(key, TRANSPORT, umamoe.QUOTA, journal=_journal_for(ctx.db_path))
     except ValueError:
         return {"configured": False, "message": "Clé API uma.moe mal formée dans la configuration du serveur."}
     try:

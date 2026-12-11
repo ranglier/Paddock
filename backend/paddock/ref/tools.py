@@ -7,6 +7,7 @@ retirées du jeu sont exclues. Des faits seulement : aucun tri par intérêt, au
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from paddock.core.toolkit import Kind, ToolContext, ToolError, clamp_limit, register_kind
@@ -354,5 +355,5 @@ REF_KINDS: dict[str, Kind] = {
     )
 }
 
-for _kind in REF_KINDS.values():
-    register_kind(_kind)
+for _name, _kind in REF_KINDS.items():
+    REF_KINDS[_name] = register_kind(replace(_kind, freshness=freshness))

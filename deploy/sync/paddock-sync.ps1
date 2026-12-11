@@ -169,8 +169,12 @@ function Send-Files($Config, [string]$Token, $Files) {
 
 function Show-Result([string]$Body) {
     try { $result = $Body | ConvertFrom-Json } catch { Write-Host 'Envoi accepté (réponse illisible).'; return }
-    Write-Host "Envoi accepté : import n° $($result.import_id), $($result.changes) changement(s)." `
-        -ForegroundColor Green
+    if ($result.PSObject.Properties.Name -contains 'import_id') {
+        Write-Host "Envoi accepté : import n° $($result.import_id), $($result.changes) changement(s)." `
+            -ForegroundColor Green
+    } else {
+        Write-Host 'Envoi accepté.' -ForegroundColor Green
+    }
     if ($result.PSObject.Properties.Name -contains 'umas') {
         Write-Host ("  Umas : {0} nouvelle(s), {1} modifiée(s)" -f @($result.umas.new).Count,
                     @($result.umas.changed).Count)
@@ -182,6 +186,16 @@ function Show-Result([string]$Body) {
     if ($result.PSObject.Properties.Name -contains 'veterans') {
         Write-Host ("  Vétérans : {0} nouveau(x), {1} sorti(s), {2} rétabli(s)" -f @($result.veterans.new).Count,
                     @($result.veterans.left).Count, @($result.veterans.restored).Count)
+    }
+    if (($result.PSObject.Properties.Name -contains 'reference') -and $null -ne $result.reference) {
+        switch ($result.reference.status) {
+            'imported' {
+                $changed = if ($result.reference.comparison -and $result.reference.comparison.changed) {
+                    'modifié depuis le précédent envoi' } else { 'sans changement détecté' }
+                Write-Host "  Référentiel (master.mdb) : importé, $changed."
+            }
+            'refused' { Write-Host "  Référentiel (master.mdb) : $($result.reference.reason)" -ForegroundColor Yellow }
+        }
     }
 }
 
@@ -199,7 +213,10 @@ switch ($answer.Status) {
     { $_ -in 401, 403 } { Stop-Sync 2 'jeton d''envoi refusé : vérifiez-le ou relancez avec -SaveToken' }
     { $_ -in 400, 413, 422 } {
         $message = $answer.Body
-        try { $message = ($answer.Body | ConvertFrom-Json).error } catch { }
+        try {
+            $parsed = $answer.Body | ConvertFrom-Json
+            if ($parsed.PSObject.Properties.Name -contains 'detail') { $message = $parsed.detail }
+        } catch { }
         Stop-Sync 3 "fichier refusé ($($answer.Status)) : $message"
     }
     default { Stop-Sync 4 "réponse inattendue de Paddock ($($answer.Status))" }

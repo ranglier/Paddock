@@ -14,7 +14,7 @@ from tests.test_calc_affinity import REF, parent
 class CalcToolTest(DbTestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.addCleanup(loaders.set_affinity_loader, None)
+        self.addCleanup(loaders.set_affinity_loader, loaders.affinity_loader())
 
     def call(self, args: dict) -> dict:
         tool = toolkit.TOOLS["calc"]
@@ -42,6 +42,7 @@ class CalcToolTest(DbTestCase):
             self.call({"name": "aptitude_effect", "args": {"kind": "style", "rank": "Z"}})
 
     def test_affinity_needs_a_loader(self) -> None:
+        loaders.set_affinity_loader(None)
         with self.assertRaises(ToolError):
             self.call({"name": "affinity", "args": {"trainee_chara_id": 11, "parent1_id": 1, "parent2_id": 2}})
 

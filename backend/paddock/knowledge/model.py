@@ -13,15 +13,9 @@ from datetime import datetime, timezone
 from typing import Any
 
 from paddock.core import db
+from paddock.core.vocab import STATUSES  # noqa: F401  (statut d'une note, vocabulaire commun)
 
 LEVELS = {"source": "source", "fact": "fait", "rule": "règle"}
-# Statut d'une affirmation ou d'une formule. Partagé avec paddock.calc.
-STATUSES = {
-    "verified_in_game": "vérifié en jeu",
-    "document": "document",
-    "guide": "guide",
-    "heuristic": "heuristique",
-}
 STATES = {"to_validate": "à valider", "validated": "validée", "to_fix": "à corriger", "stale": "périmée"}
 AUTHORS = {"player": "joueur", "claude": "claude", "import": "import"}
 OBJECT_TYPES = {

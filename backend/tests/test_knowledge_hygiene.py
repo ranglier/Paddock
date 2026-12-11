@@ -15,7 +15,7 @@ class HygieneTest(DbTestCase):
     def setUp(self) -> None:
         super().setUp()
         self.other_id = self.add_account("autre")
-        self.addCleanup(hygiene.set_cm_end_loader, None)
+        self.addCleanup(hygiene.set_cm_end_loader, hygiene.cm_end_loader())
 
     def note(self, level="fact", status="document", days=0, links=(), account_id=None, state="validated",
              author="player") -> int:

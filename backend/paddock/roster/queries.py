@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import ToolError
+from paddock.roster import names as ref_names
 from paddock.roster.parser import ANCESTOR_POSITIONS, APTITUDE_KEYS
 
 APTITUDE_LETTERS = {1: "G", 2: "F", 3: "E", 4: "D", 5: "C", 6: "B", 7: "A", 8: "S"}
@@ -81,6 +82,16 @@ def _page(conn: sqlite3.Connection, base: str, where: list[str], args: list[Any]
     return rows, total
 
 
+def _name_filter(filters: dict[str, Any], where: list[str], args: list[Any], column: str,
+                 support: bool = False) -> None:
+    text = filters.get("name")
+    if text is None or str(text).strip() == "":
+        return
+    clause, params = (ref_names.support_card_clause if support else ref_names.uma_card_clause)(column, str(text))
+    where.append(clause)
+    args.extend(params)
+
+
 def _ident(value: Any, label: str) -> int:
     try:
         if isinstance(value, bool):
@@ -106,6 +117,7 @@ def list_umas(conn: sqlite3.Connection, account_id: int, filters: dict[str, Any]
     if card is not None:
         where.append("card_id = ?")
         args.append(card)
+    _name_filter(filters, where, args, "card_id")
     rows, total = _page(conn, "roster_umas", where, args, "card_id", offset, limit)
     return {"items": [_uma(r) for r in rows], "total": total, "offset": offset, "limit": limit,
             "freshness": freshness(conn, account_id, "umas")}
@@ -139,6 +151,7 @@ def list_supports(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
     if min_lb is not None:
         where.append("limit_break_count >= ?")
         args.append(min_lb)
+    _name_filter(filters, where, args, "support_card_id", support=True)
     rows, total = _page(conn, "roster_supports", where, args, "support_card_id", offset, limit)
     return {"items": [_support(r) for r in rows], "total": total, "offset": offset, "limit": limit,
             "freshness": freshness(conn, account_id, "supports")}
@@ -191,6 +204,7 @@ def list_veterans(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
     if card is not None:
         where.append("v.card_id = ?")
         args.append(card)
+    _name_filter(filters, where, args, "v.card_id")
     min_score = _int(filters, "min_score")
     if min_score is not None:
         where.append("v.rank_score >= ?")
@@ -268,26 +282,52 @@ def _escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _labelled(conn: sqlite3.Connection, results: list[dict[str, Any]], card_ids: list[int],
+              support: bool = False) -> list[dict[str, Any]]:
+    """Ajoute le nom de la carte (référentiel) au libellé de chaque résultat."""
+    names = ref_names.Names(conn)
+    for result, card_id in zip(results, card_ids):
+        name = (names.support_card(card_id) if support else names.uma_card(card_id))["name"]
+        if name:
+            result["label"] = f"{result['label']} : {name}"
+    return results
+
+
 def search_umas(conn: sqlite3.Connection, account_id: int, query: str, limit: int) -> list[dict[str, Any]]:
-    if not query.strip().isdigit():
+    """Recherche par identifiant de carte ou par nom (carte, tenue, personnage)."""
+    text = query.strip()
+    if not text:
         return []
-    rows = conn.execute("SELECT card_id, rarity FROM roster_umas WHERE account_id = ? AND card_id = ?",
-                        (account_id, int(query))).fetchall()
-    return [{"kind": "owned_uma", "id": r["card_id"], "label": f"Uma possédée {r['card_id']}",
-             "snippet": f"{r['rarity']} étoiles"} for r in rows][:limit]
+    if text.isdigit():
+        where, args = "card_id = ?", [int(text)]
+    else:
+        where, args = ref_names.uma_card_clause("card_id", text)
+    rows = conn.execute(f"SELECT card_id, rarity FROM roster_umas WHERE account_id = ? AND {where} "
+                        "ORDER BY card_id LIMIT ?", (account_id, *args, limit)).fetchall()
+    results = [{"kind": "owned_uma", "id": r["card_id"], "label": f"Uma possédée {r['card_id']}",
+                "snippet": f"{r['rarity']} étoiles"} for r in rows]
+    return _labelled(conn, results, [r["card_id"] for r in rows])
 
 
 def search_supports(conn: sqlite3.Connection, account_id: int, query: str, limit: int) -> list[dict[str, Any]]:
-    if not query.strip().isdigit():
+    """Recherche par identifiant de carte support ou par nom (carte, titre, personnage)."""
+    text = query.strip()
+    if not text:
         return []
-    rows = conn.execute("SELECT support_card_id, limit_break_count, level FROM roster_supports "
-                        "WHERE account_id = ? AND support_card_id = ?", (account_id, int(query))).fetchall()
-    return [{"kind": "owned_support", "id": r["support_card_id"], "label": f"Carte support {r['support_card_id']}",
-             "snippet": f"niveau {r['level']}, {r['limit_break_count']} limit break(s)"} for r in rows][:limit]
+    if text.isdigit():
+        where, args = "support_card_id = ?", [int(text)]
+    else:
+        where, args = ref_names.support_card_clause("support_card_id", text)
+    rows = conn.execute(f"SELECT support_card_id, limit_break_count, level FROM roster_supports "
+                        f"WHERE account_id = ? AND {where} ORDER BY support_card_id LIMIT ?",
+                        (account_id, *args, limit)).fetchall()
+    results = [{"kind": "owned_support", "id": r["support_card_id"], "label": f"Carte support {r['support_card_id']}",
+                "snippet": f"niveau {r['level']}, {r['limit_break_count']} limit break(s)"} for r in rows]
+    return _labelled(conn, results, [r["support_card_id"] for r in rows], support=True)
 
 
 def search_veterans(conn: sqlite3.Connection, account_id: int, query: str, limit: int) -> list[dict[str, Any]]:
-    """Recherche par identifiant (vétéran ou carte) ou dans la note d'annotation."""
+    """Recherche par identifiant (vétéran ou carte), par nom de la carte ou dans la note d'annotation."""
     text = query.strip()
     if not text:
         return []
@@ -295,11 +335,15 @@ def search_veterans(conn: sqlite3.Connection, account_id: int, query: str, limit
         rows = conn.execute(f"{VETERAN_SELECT} WHERE v.account_id = ? AND (v.trained_chara_id = ? OR v.card_id = ?) "
                             "ORDER BY v.trained_chara_id LIMIT ?", (account_id, int(text), int(text), limit))
     else:
-        rows = conn.execute(f"{VETERAN_SELECT} WHERE v.account_id = ? AND n.note LIKE ? ESCAPE '\\' "
-                            "ORDER BY v.trained_chara_id LIMIT ?", (account_id, f"%{_escape_like(text)}%", limit))
-    return [{"kind": "veteran", "id": r["trained_chara_id"],
-             "label": f"Vétéran {r['trained_chara_id']} (carte {r['card_id']})",
-             "snippet": (r["note"] or "")[:200] or f"score {r['rank_score']}"} for r in rows]
+        clause, params = ref_names.uma_card_clause("v.card_id", text)
+        rows = conn.execute(f"{VETERAN_SELECT} WHERE v.account_id = ? AND (n.note LIKE ? ESCAPE '\\' OR {clause}) "
+                            "ORDER BY v.trained_chara_id LIMIT ?",
+                            (account_id, f"%{_escape_like(text)}%", *params, limit))
+    rows = rows.fetchall()
+    results = [{"kind": "veteran", "id": r["trained_chara_id"],
+                "label": f"Vétéran {r['trained_chara_id']} (carte {r['card_id']})",
+                "snippet": (r["note"] or "")[:200] or f"score {r['rank_score']}"} for r in rows]
+    return _labelled(conn, results, [r["card_id"] for r in rows])
 
 
 # Annotations

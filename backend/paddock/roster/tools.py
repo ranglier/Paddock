@@ -7,19 +7,27 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, clamp_limit, register_kind, register_tool, require_account
-from paddock.roster import queries
+from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
+    require_account
+from paddock.roster import depot, names, queries
 
 
-def _list(fn):
+def _list(kind: str, fn):
     def handler(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
-        return fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit))
+        result = fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit))
+        return names.page(ctx.conn, kind, result)
     return handler
 
 
-def _get(fn):
+def _get(kind: str, fn):
     def handler(ctx: ToolContext, ident: Any) -> dict[str, Any]:
-        return fn(ctx.conn, require_account(ctx), ident)
+        return names.one(ctx.conn, kind, fn(ctx.conn, require_account(ctx), ident))
+    return handler
+
+
+def _freshness(family: str):
+    def handler(ctx: ToolContext) -> dict[str, Any]:
+        return queries.freshness(ctx.conn, require_account(ctx), family)
     return handler
 
 
@@ -29,23 +37,28 @@ def _search(fn):
     return handler
 
 
+NAME_HELP = "nom contient (carte, tenue ou personnage ; référentiel importé requis)"
 APTITUDE_HELP = "aptitude minimale, lettre G à S ou nombre 1 à 8 (7 = A, 8 = S) ; A par défaut"
 
 register_kind(Kind(
     name="owned_uma", scope="account",
-    description="Umas possédées par le compte : carte (card_id du jeu), étoiles (rarity), niveau d'éveil "
-                "(talent_level), date d'obtention. id = card_id.",
-    list=_list(queries.list_umas), get=_get(queries.get_uma), search=_search(queries.search_umas),
-    filters={"card_id": "identifiant de carte d'uma"},
+    description="Umas possédées par le compte : carte (card_id du jeu, avec nom, tenue et personnage), étoiles "
+                "(rarity), niveau d'éveil (talent_level), date d'obtention. id = card_id.",
+    list=_list("owned_uma", queries.list_umas), get=_get("owned_uma", queries.get_uma),
+    search=_search(queries.search_umas),
+    filters={"card_id": "identifiant de carte d'uma", "name": NAME_HELP},
+    freshness=_freshness("umas"),
 ))
 
 register_kind(Kind(
     name="owned_support", scope="account",
     description="Cartes support possédées : niveau, niveau maximal, limit breaks (0 à 4), expérience. "
                 "id = support_card_id.",
-    list=_list(queries.list_supports), get=_get(queries.get_support), search=_search(queries.search_supports),
-    filters={"support_card_id": "identifiant de carte support",
+    list=_list("owned_support", queries.list_supports),
+    get=_get("owned_support", queries.get_support), search=_search(queries.search_supports),
+    filters={"support_card_id": "identifiant de carte support", "name": NAME_HELP,
              "min_limit_break": "nombre minimal de limit breaks (0 à 4)"},
+    freshness=_freshness("supports"),
 ))
 
 register_kind(Kind(
@@ -53,10 +66,12 @@ register_kind(Kind(
     description="Vétérans (umas entraînées) du compte : stats, aptitudes, score, scénario, skills, facteurs, "
                 "lignée de six ancêtres avec leurs facteurs et victoires, deck de la run, annotation. "
                 "id = trained_chara_id. Un vétéran sorti du jeu reste visible avec status=left.",
-    list=_list(queries.list_veterans), get=_get(queries.get_veteran), search=_search(queries.search_veterans),
+    list=_list("veteran", queries.list_veterans), get=_get("veteran", queries.get_veteran),
+    search=_search(queries.search_veterans),
     filters={
         "status": "in_game (défaut), left (sorti du jeu) ou all",
         "card_id": "identifiant de carte d'uma",
+        "name": NAME_HELP,
         "min_score": "score d'évaluation minimal (rank_score)",
         "distance": "short, mile, middle ou long", "distance_min": APTITUDE_HELP,
         "style": "front, pace, late ou end", "style_min": APTITUDE_HELP,
@@ -65,6 +80,7 @@ register_kind(Kind(
         "skill_id": "possède ce skill",
         "factor_id": "porte ce facteur en propre (hors ancêtres)",
     },
+    freshness=_freshness("veterans"),
 ))
 
 
@@ -104,4 +120,44 @@ register_tool(Tool(
                 "origine du dernier import de chaque famille.",
     input_schema={"type": "object", "properties": {}, "additionalProperties": False},
     handler=_status,
+))
+
+
+def _request_upload(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    if "ticket" in args:
+        try:
+            ticket = int(args["ticket"])
+        except (TypeError, ValueError):
+            raise ToolError("ticket : identifiant entier attendu (donné seul, pour suivre un lien déjà demandé)") \
+                from None
+        try:
+            return depot.ticket_status(ctx.conn, account_id, ticket)
+        except LookupError as exc:
+            raise ToolError(str(exc)) from None
+    made = depot.create_ticket(ctx.conn, account_id)
+    minutes = depot.TICKET_SECONDS // 60
+    base = (ctx.base_url or "").rstrip("/")
+    return {
+        "ticket": made["id"], "url": f"{base}/depot/{made['token']}", "expires_at": depot.iso(made["expires_at"]),
+        "valid_minutes": minutes,
+        "next": (f"Donner ce lien au joueur (valable {minutes} minutes, une seule fois) : il l'ouvre dans son "
+                 "navigateur et y dépose les fichiers d'export d'umadump. Attendre qu'il dise l'avoir fait, puis "
+                 f"appeler request_upload avec ticket={made['id']} pour connaître le résultat de l'import."),
+    }
+
+
+register_tool(Tool(
+    name="request_upload",
+    description="Lien de dépôt pour les fichiers d'export du roster (card_data.json, support_card_data.json, "
+                "trained_chara_data.json ; master.mdb pour un administrateur) : Claude ne peut pas transmettre "
+                "lui-même des fichiers joints à la conversation. Crée un lien vers une page de Paddock, valable 10 "
+                "minutes et une seule fois, où le joueur dépose ses fichiers, importés dans ce compte. Rappeler "
+                "ensuite l'outil avec ticket seul : état (pending, used, expired) et résumé de l'import.",
+    input_schema={
+        "type": "object",
+        "properties": {"ticket": {"type": "integer", "description": "suivi d'un lien déjà demandé (à donner seul)"}},
+        "additionalProperties": False,
+    },
+    handler=_request_upload, write=True,
 ))

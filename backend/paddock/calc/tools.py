@@ -9,7 +9,8 @@ from paddock.core.toolkit import Tool, ToolContext, ToolError, register_tool
 
 CATALOG = [
     {"name": "affinity", "status": "verified_in_game",
-     "args": "trainee_chara_id, parent1_id, parent2_id (vétérans du compte)",
+     "args": "trainee_card_id (carte d'uma) ou trainee_chara_id, parent1_id, parent2_id (trained_chara_id de deux "
+             "vétérans du compte)",
      "description": "Affinité d'un trio uma - parent 1 - parent 2 et palier (cercle, double cercle)."},
     {"name": "speed_skill_gain", "status": "document",
      "args": "speed_mps, base_duration_s, course_length_m",
@@ -43,6 +44,8 @@ def _speed(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 def _aptitude(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return aptitude.aptitude_effect(args.get("kind"), args.get("rank"))
 
+
+loaders.set_affinity_loader(loaders.load_affinity)
 
 HANDLERS = {"affinity": _affinity, "speed_skill_gain": _speed, "aptitude_effect": _aptitude}
 

@@ -80,6 +80,8 @@ Fonctions (`knowledge/hygiene.py`) :
   jour, signalement effacé, note validée), `to_fix`, `stale` ;
 - `set_cm_end_loader(fn)` : `fn(conn, clés de CM) -> {clé: date de fin}` ; sans chargeur, seule la règle des
   deux mois s'applique.
+  Chargeur branché par défaut : `ref.queries.cm_end_dates` (clé = identifiant du CM dans `ref_cms`, date de fin
+  `end_at`) ; une clé non numérique ou inconnue n'a pas de date de fin.
 
 ## Connecteur
 

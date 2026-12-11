@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.knowledge.model import STATUSES
+from paddock.core.vocab import STATUSES
 
 REFERENCE_DOCUMENT = "Umamusume Global Reference Document"
 
