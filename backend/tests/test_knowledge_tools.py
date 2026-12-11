@@ -68,7 +68,7 @@ class KnowledgeToolsTest(DbTestCase):
     def test_note_create_by_claude_is_to_validate(self) -> None:
         note = self.create()["note"]
         self.assertEqual((note["state"], note["author"]), ("to_validate", "claude"))
-        self.assertEqual(note["links"], [{"type": "skill", "key": "900001"}])
+        self.assertEqual(note["links"], [{"type": "skill", "key": "900001", "name": None}])
         with self.assertRaises(ToolError):
             self.create(level="source")
         with self.assertRaises(ToolError):
@@ -80,8 +80,33 @@ class KnowledgeToolsTest(DbTestCase):
         section = self.call("doc_search", {"query": "festive"})["results"][0]
         note = self.create(source_section_id=section["id"], status="document")["note"]
         self.assertEqual(note["source_note_id"], section["id"])
+        # Essai de bout en bout : la réponse nommait source_note_id ce que l'outil reçoit en source_section_id, et
+        # la date et l'adresse de la section n'étaient pas reprises.
+        self.assertEqual(note["source_section_id"], section["id"])
+        self.assertEqual(note["source"]["date"], "2025-11-14")
+        own = self.create(source_section_id=section["id"], source_date="2025-12-01")["note"]
+        self.assertEqual(own["source"]["date"], "2025-12-01")
         with self.assertRaises(ToolError):
             self.create(source_section_id=note["id"])
+
+    def test_links_carry_reference_names(self) -> None:
+        from paddock.ref.importer import import_master
+        from tests.test_ref_fixtures import write_master
+        import_master(self.db_path, write_master(self.data_dir / "master.mdb"))
+        links = [{"type": "skill", "key": 290001}, {"type": "uma", "key": 900101}, {"type": "uma", "key": 9001},
+                 {"type": "cm", "key": 22}, {"type": "support_card", "key": 30901}, {"type": "general", "key": "x"},
+                 {"type": "skill", "key": 1}]
+        note = self.create(links=links)["note"]
+        names = {(link["type"], link["key"]): link["name"] for link in note["links"]}
+        self.assertEqual(names[("skill", "290001")], "Front Push")
+        self.assertEqual(names[("uma", "900101")], "[Dawn Test] Alpha Runner")
+        self.assertEqual(names[("uma", "9001")], "Alpha Runner")
+        self.assertEqual(names[("cm", "22")], "Test Cup")
+        self.assertEqual(names[("support_card", "30901")], "[Test Card] Beta Comet")
+        self.assertIsNone(names[("general", "x")])
+        self.assertIsNone(names[("skill", "1")])
+        listed = self.kind_call("note", "get", note["id"])
+        self.assertEqual({link["name"] for link in listed["links"]} - {None}, set(names.values()) - {None})
 
     def test_note_kind_is_scoped_to_account(self) -> None:
         mine = self.create()["note"]

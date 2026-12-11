@@ -28,7 +28,30 @@ def _cut(text: str, size: int) -> tuple[str, bool]:
     return text[:size].rstrip() + "…", True
 
 
-def _note_out(note: dict[str, Any], full: bool = False) -> dict[str, Any]:
+LINK_NAME_SQL = {
+    "skill": ["SELECT name FROM ref_skills WHERE id = ?"],
+    # Une note d'uma est rattachée à une carte (tenue) ou à un personnage (cm_brief propose les deux).
+    "uma": ["SELECT name FROM ref_uma_cards WHERE id = ?", "SELECT name FROM ref_characters WHERE id = ?"],
+    "support_card": ["SELECT name FROM ref_support_cards WHERE id = ?"],
+    "cm": ["SELECT name FROM ref_cms WHERE id = ?"],
+    "track": ["SELECT name FROM ref_race_tracks WHERE id = ?"],
+}
+
+
+def _link_name(conn: sqlite3.Connection, kind: str, key: str) -> str | None:
+    if not str(key).isdigit():
+        return None
+    for sql in LINK_NAME_SQL.get(kind, ()):
+        try:
+            row = conn.execute(sql, (int(key),)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        if row is not None and row[0]:
+            return row[0]
+    return None
+
+
+def _note_out(note: dict[str, Any], full: bool = False, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
     text, truncated = (note["body"], False) if full else _cut(note["body"], LIST_TEXT_CHARS)
     out = {
         "id": note["id"], "level": note["level"], "level_label": note["level_label"], "title": note["title"],
@@ -38,7 +61,9 @@ def _note_out(note: dict[str, Any], full: bool = False) -> dict[str, Any]:
         "author": note["author"], "scope": note["scope"], "scope_label": note["scope_label"],
         "source": {"label": note["source_label"], "url": note["source_url"], "date": note["source_date"]},
         "source_note_id": note.get("source_note_id"),
-        "links": note.get("links", []),
+        "source_section_id": note.get("source_note_id"),
+        "links": [{**link, "name": _link_name(conn, link["type"], link["key"])} if conn is not None else link
+                  for link in note.get("links", [])],
         "age_days": note.get("age_days"),
         "created_at": note["created_at"], "updated_at": note["updated_at"], "reviewed_at": note["reviewed_at"],
         "review_reason": note.get("review_reason"),
@@ -159,14 +184,14 @@ def _ordered_page(conn: sqlite3.Connection, rows: list[sqlite3.Row], offset: Any
     notes = hygiene.order_notes(conn, [model.note_dict(r, links[r["id"]]) for r in rows])
     start = max(0, int(offset or 0))
     page = notes[start:start + clamp_limit(limit)]
-    return {"items": [_note_out(n) for n in page], "total": len(notes)}
+    return {"items": [_note_out(n, conn=conn) for n in page], "total": len(notes)}
 
 
 def _note_get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
     note = model.get_note(ctx.conn, ident, require_account(ctx))
     if note is None or note["level"] == "source":
         raise NotFound("Note introuvable")
-    return _note_out(hygiene.order_notes(ctx.conn, [note])[0], full=True)
+    return _note_out(hygiene.order_notes(ctx.conn, [note])[0], full=True, conn=ctx.conn)
 
 
 def _note_search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
@@ -197,17 +222,18 @@ def doc_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
             "note": "Extraits bornés : lire la section entière avec get (kind doc_section)."}
 
 
-def _source_section(conn: sqlite3.Connection, ident: Any) -> int | None:
+def _source_section(conn: sqlite3.Connection, ident: Any) -> sqlite3.Row | None:
+    """Section citée par source_section_id (id, source_url, source_date), ou None."""
     if ident in (None, ""):
         return None
     try:
-        row = conn.execute("SELECT id FROM knowledge_notes WHERE id = ? AND level = 'source'",
+        row = conn.execute("SELECT id, source_url, source_date FROM knowledge_notes WHERE id = ? AND level = 'source'",
                            (int(ident),)).fetchone()
     except (TypeError, ValueError):
         row = None
     if row is None:
         raise ToolError("source_section_id : section de source introuvable")
-    return row["id"]
+    return row
 
 
 def note_create(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -217,13 +243,17 @@ def note_create(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         raise ToolError("level : « fact » ou « rule »")
     if not str(args.get("source_label") or "").strip():
         raise ToolError("source_label obligatoire : d'où vient cette affirmation ?")
+    section = _source_section(ctx.conn, args.get("source_section_id"))
+    # Adresse et date de la section reprises quand la note ne les donne pas.
+    url = args.get("source_url") or (section["source_url"] if section is not None else None)
+    date = args.get("source_date") or (section["source_date"] if section is not None else None)
     try:
         note_id = model.create_note(
             ctx.conn, level=level, account_id=account_id, body=str(args.get("text") or ""),
             title=str(args.get("title") or ""), source_label=str(args["source_label"]),
-            source_url=args.get("source_url"), source_date=args.get("source_date"),
+            source_url=url, source_date=date,
             status=str(args.get("status") or ""), author="claude", state="to_validate",
-            links=args.get("links") or [], source_note_id=_source_section(ctx.conn, args.get("source_section_id")))
+            links=args.get("links") or [], source_note_id=section["id"] if section is not None else None)
     except ValueError as exc:
         raise _fail(exc) from None
     return {"note": _note_get(ctx, note_id)}
@@ -265,7 +295,7 @@ def note_review(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         note = hygiene.review_note(ctx.conn, require_account(ctx), args.get("id"), str(args.get("verdict") or ""))
     except (ValueError, LookupError) as exc:
         raise _fail(exc) from None
-    return {"note": _note_out(note, full=False)}
+    return {"note": _note_out(note, full=False, conn=ctx.conn)}
 
 
 def notes_for(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -297,7 +327,7 @@ def notes_to_review(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         raise _fail(exc) from None
     start = max(0, int(args.get("offset") or 0))
     page = queue[start:start + clamp_limit(args.get("limit", 25))]
-    return {"items": [_note_out(n) for n in page], "total": len(queue)}
+    return {"items": [_note_out(n, conn=ctx.conn) for n in page], "total": len(queue)}
 
 
 OBJECTS_SCHEMA = {

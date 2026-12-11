@@ -20,8 +20,11 @@ modification, dernière revue). Valeurs internes en anglais, libellés français
 - état : `to_validate` (à valider), `validated` (validée), `to_fix` (à corriger), `stale` (périmée).
 
 Rattachements (`knowledge_links`, plusieurs par note) : type `skill`, `uma`, `support_card`, `track`, `cm` ou
-`general`, et identifiant du jeu ou clé libre (en texte). Un fait tiré d'une section de source garde le lien
-vers elle (`source_note_id`).
+`general`, et identifiant du jeu ou clé libre (en texte). Chaque rattachement renvoyé porte `name`, le nom lu
+dans le référentiel (`uma` : carte, ou à défaut personnage), `null` pour une clé libre ou un objet inconnu.
+Un fait tiré d'une section de source (`note_create` avec `source_section_id`) garde le lien vers elle : réponse
+`source_section_id` (et son ancien nom `source_note_id`) ; l'adresse et la date de la section deviennent celles de
+la source si la note ne les donne pas.
 
 Visibilité : un compte voit les notes communes et les siennes, jamais celles d'un autre compte. Chaque note renvoyée
 porte `scope` (`shared` : commune à l'instance, `account` : du compte ; valeur interne stable) et `scope_label`
@@ -32,7 +35,9 @@ par déclencheurs, sans accents (`remove_diacritics`), chaque mot cherché en d�
 
 ## Import d'un texte de référence
 
-Le document n'entre jamais dans le dépôt. Il est importé à l'exécution :
+Le document n'entre jamais dans le dépôt. Il est importé à l'exécution, sur le serveur, par
+`python -m paddock import-doc` (voir `docs/fr/installation.md`, section 5). Variante de développement, sur une
+base désignée directement :
 
 ```
 python -m paddock.knowledge.docs --db <base> --title "Umamusume Global Reference Document" \
