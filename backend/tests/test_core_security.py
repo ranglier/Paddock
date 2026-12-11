@@ -86,3 +86,25 @@ class LogoutTest(ServerTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AdminJournalTest(ServerTestCase):
+    """A3 : l'administrateur voit compte, outil, réussite et date ; la cible et le détail restent au compte."""
+
+    def test_admin_does_not_see_queries_or_errors(self) -> None:
+        alice = self.login_user("alice")
+        self.server.admin.call("PUT", "/api/admin/connector", {"enabled": True})
+        token = oauth_tokens(self.server, alice, "alice", "alice-mot-de-passe")["access_token"]
+        call_tool(self.server, token, "search", {"query": "recherche-privee-alice"})
+        call_tool(self.server, token, "get", {"kind": "kind-inconnu-alice", "id": 1})
+        status, state, _ = self.server.admin.call("GET", "/api/admin/connector")
+        self.assertEqual(status, 200)
+        entries = [e for e in state["log"] if e["username"] == "alice"]
+        self.assertEqual(len(entries), 2)
+        for entry in entries:
+            self.assertEqual(set(entry), {"id", "at", "tool", "ok", "username"})
+        self.assertNotIn("recherche-privee-alice", str(state))
+        self.assertNotIn("kind-inconnu-alice", str(state))
+        own = alice.call("GET", "/api/connector")[1]["log"]
+        self.assertIn("recherche-privee-alice", str(own))
+        self.assertIn("kind-inconnu-alice", str(own))

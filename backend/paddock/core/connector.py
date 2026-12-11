@@ -157,9 +157,13 @@ def log_action(conn: sqlite3.Connection, account_id: int | None, tool: str, targ
 
 
 def _log(conn: sqlite3.Connection, account_id: int | None, limit: int) -> list[dict[str, Any]]:
+    """Journal d'un compte (cible et détail compris), ou de tous les comptes pour l'administrateur (account_id None) :
+    compte, outil, réussite et date seulement, la cible (requête de recherche, identifiant) et le message d'erreur
+    restant au compte concerné (revue de sécurité, A3)."""
     where, params = ("WHERE l.account_id = ?", [account_id]) if account_id is not None else ("", [])
+    private = "l.target, l.detail, " if account_id is not None else ""
     rows = db.rows_to_dicts(conn.execute(
-        f"""SELECT l.id, l.at, l.tool, l.target, l.ok, l.detail, u.username
+        f"""SELECT l.id, l.at, l.tool, {private}l.ok, u.username
               FROM mcp_log l LEFT JOIN users u ON u.id = l.account_id {where}
              ORDER BY l.id DESC LIMIT ?""", [*params, limit]).fetchall())
     for row in rows:
