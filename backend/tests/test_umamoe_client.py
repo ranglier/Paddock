@@ -90,6 +90,24 @@ class ClientTest(DbTestCase):
         later = UmamoeClient(KEY, FakeTransport(search_answer(0)), quota, clock=lambda: T0 + timedelta(hours=1))
         later.search({})
 
+    def test_per_account_cap(self):
+        """Revue de sécurité, B5 : un compte ne peut pas épuiser seul le plafond de l'instance."""
+        quota = HourlyQuota()
+        per = umamoe_client.MAX_CALLS_PER_ACCOUNT_PER_HOUR
+        self.assertLess(per, umamoe_client.MAX_CALLS_PER_HOUR)
+        transport = FakeTransport(*[search_answer(0) for _ in range(per + 1)])
+        alice = UmamoeClient(KEY, transport, quota, clock=lambda: T0, account_id=1)
+        for _ in range(per):
+            alice.search({})
+        with self.assertRaises(UmamoeError) as caught:
+            alice.search({})
+        self.assertIn("ce compte", str(caught.exception))
+        self.assertEqual(quota.remaining(T0, 1), 0)
+        self.assertEqual(quota.remaining(T0, 2), per)
+        bob = UmamoeClient(KEY, transport, quota, clock=lambda: T0, account_id=2)
+        bob.search({})
+        self.assertEqual(len(transport.requests), per + 1)
+
     def test_429_stops_until_retry_after(self):
         quota = HourlyQuota()
         transport = FakeTransport(Response(429, {"Retry-After": "600"}))

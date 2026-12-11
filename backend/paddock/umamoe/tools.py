@@ -93,7 +93,8 @@ def parent_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if not key:
         return {"configured": False, "message": NOT_CONFIGURED}
     try:
-        api = umamoe.UmamoeClient(key, TRANSPORT, umamoe.QUOTA, journal=_journal_for(ctx.db_path))
+        api = umamoe.UmamoeClient(key, TRANSPORT, umamoe.QUOTA, journal=_journal_for(ctx.db_path),
+                                  account_id=ctx.account_id)
     except ValueError:
         return {"configured": False, "message": "Clé API uma.moe mal formée dans la configuration du serveur."}
     try:
@@ -124,7 +125,8 @@ def parent_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         "items": items,
         "truncated": len(records) > len(items),
         "quota": {"max_per_hour": umamoe.MAX_CALLS_PER_HOUR,
-                  "remaining": umamoe.QUOTA.remaining(datetime.now(timezone.utc))},
+                  "max_per_account_per_hour": umamoe.MAX_CALLS_PER_ACCOUNT_PER_HOUR,
+                  "remaining": umamoe.QUOTA.remaining(datetime.now(timezone.utc), ctx.account_id)},
         "note": "trainer_id : identifiant de joueur du prêteur sur uma.moe, à saisir dans le jeu pour l'ajouter.",
     }
 

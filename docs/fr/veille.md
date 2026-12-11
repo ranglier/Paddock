@@ -60,7 +60,8 @@ uma.moe est un service communautaire tiers. Paddock s'impose :
   décalage aléatoire de quelques minutes ; l'échéance suivante est réservée avant l'appel, si bien qu'un redémarrage
   ne provoque pas d'appel supplémentaire ;
 - pour la recherche : appels uniquement à la demande (un appel d'outil), **30 requêtes par heure au plus** pour
-  l'instance (plafond codé en dur, remis à zéro au redémarrage), arrêt sur 429 ;
+  l'instance, dont 10 au plus pour un même compte (plafonds codés en dur, remis à zéro au redémarrage), arrêt sur
+  429 ;
 - la clé du joueur (en-tête `X-API-Key`) n'est jamais journalisée, jamais renvoyée, jamais placée dans une URL ni
   dans un message d'erreur.
 

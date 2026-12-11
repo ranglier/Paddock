@@ -4,7 +4,8 @@ du dépôt du service). Seules ces routes documentées sont appelées.
 Règles de bon usage d'un service communautaire tiers :
 - clé du joueur dans l'en-tête X-API-Key, lue dans un fichier de secret ou l'environnement ; jamais journalisée,
   jamais renvoyée, jamais dans une URL ni dans un message d'erreur ;
-- appels à la demande seulement, plafond codé en dur de MAX_CALLS_PER_HOUR par heure et par instance ;
+- appels à la demande seulement, plafond codé en dur de MAX_CALLS_PER_HOUR par heure et par instance, dont
+  MAX_CALLS_PER_ACCOUNT_PER_HOUR au plus pour un même compte (un compte n'épuise pas seul le plafond commun) ;
 - aucune relance ; sur 429, plus aucun appel avant Retry-After (une heure s'il manque).
 """
 
@@ -29,6 +30,7 @@ SERVICE = "uma.moe"
 SEARCH_ROUTE = "/api/v3/search"
 COUNT_ROUTE = "/api/v3/count"
 MAX_CALLS_PER_HOUR = 30
+MAX_CALLS_PER_ACCOUNT_PER_HOUR = 10
 DEFAULT_BLOCK = timedelta(hours=1)
 KEY_MAX = 256
 
@@ -82,12 +84,15 @@ def _valid_key(key: str) -> bool:
 
 
 class HourlyQuota:
-    """Plafond d'appels sur une heure glissante et blocage après un 429, communs à toute l'instance."""
+    """Plafond d'appels sur une heure glissante et blocage après un 429, communs à toute l'instance ; sous-plafond
+    par compte (revue de sécurité, B5)."""
 
-    def __init__(self, max_calls: int = MAX_CALLS_PER_HOUR) -> None:
+    def __init__(self, max_calls: int = MAX_CALLS_PER_HOUR,
+                 max_per_account: int = MAX_CALLS_PER_ACCOUNT_PER_HOUR) -> None:
         self.max_calls = max_calls
+        self.max_per_account = max_per_account
         self._lock = threading.Lock()
-        self._calls: deque[datetime] = deque()
+        self._calls: deque[tuple[datetime, int | None]] = deque()
         self.blocked_until: datetime | None = None
 
     def reset(self) -> None:
@@ -95,23 +100,36 @@ class HourlyQuota:
             self._calls.clear()
             self.blocked_until = None
 
-    def acquire(self, now: datetime) -> None:
+    def _prune(self, now: datetime) -> None:
+        while self._calls and self._calls[0][0] <= now - timedelta(hours=1):
+            self._calls.popleft()
+
+    def _used_by(self, account: int | None) -> int:
+        return sum(1 for _, who in self._calls if who == account) if account is not None else 0
+
+    def acquire(self, now: datetime, account: int | None = None) -> None:
         with self._lock:
             if self.blocked_until and now < self.blocked_until:
                 raise UmamoeError(f"uma.moe a demandé de ralentir : recherche suspendue jusqu'à "
                                   f"{iso(self.blocked_until)}")
-            while self._calls and self._calls[0] <= now - timedelta(hours=1):
-                self._calls.popleft()
+            self._prune(now)
             if len(self._calls) >= self.max_calls:
-                free = self._calls[0] + timedelta(hours=1)
+                free = self._calls[0][0] + timedelta(hours=1)
                 raise UmamoeError(f"Plafond de {self.max_calls} requêtes par heure vers uma.moe atteint : "
                                   f"prochaine requête possible à {iso(free)}")
-            self._calls.append(now)
+            if account is not None and self._used_by(account) >= self.max_per_account:
+                free = next(at for at, who in self._calls if who == account) + timedelta(hours=1)
+                raise UmamoeError(f"Plafond de {self.max_per_account} requêtes par heure vers uma.moe atteint pour "
+                                  f"ce compte : prochaine requête possible à {iso(free)}")
+            self._calls.append((now, account))
 
-    def remaining(self, now: datetime) -> int:
+    def remaining(self, now: datetime, account: int | None = None) -> int:
         with self._lock:
-            recent = sum(1 for moment in self._calls if moment > now - timedelta(hours=1))
-            return max(0, self.max_calls - recent)
+            recent = [(at, who) for at, who in self._calls if at > now - timedelta(hours=1)]
+            left = max(0, self.max_calls - len(recent))
+            if account is not None:
+                left = min(left, max(0, self.max_per_account - sum(1 for _, who in recent if who == account)))
+            return left
 
     def block(self, until: datetime) -> None:
         with self._lock:
@@ -179,7 +197,8 @@ class UmamoeClient:
     """journal(service, route, status, duration_ms, error) : appelé après chaque requête, route sans paramètre."""
 
     def __init__(self, api_key: str, transport: Transport, quota: HourlyQuota | None = None,
-                 journal: Journal | None = None, clock: Callable[[], datetime] | None = None) -> None:
+                 journal: Journal | None = None, clock: Callable[[], datetime] | None = None,
+                 account_id: int | None = None) -> None:
         if not _valid_key(api_key):
             raise ValueError("Clé uma.moe mal formée")
         self.__key = api_key
@@ -187,6 +206,7 @@ class UmamoeClient:
         self._quota = quota or QUOTA
         self._journal = journal
         self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._account = account_id
 
     def __repr__(self) -> str:
         return "UmamoeClient(clé masquée)"
@@ -197,7 +217,7 @@ class UmamoeClient:
 
     def _get(self, route: str, pairs: list[tuple[str, str]]) -> Any:
         now = self._clock()
-        self._quota.acquire(now)
+        self._quota.acquire(now, self._account)
         headers = {"User-Agent": http.user_agent(), "Accept": "application/json", "X-API-Key": self.__key}
         started = time.monotonic()
         response: Response | None = None
