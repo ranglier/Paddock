@@ -48,8 +48,19 @@ attendue pour toute requête qui modifie des données (une requête venue d'une 
 | `PADDOCK_SECRET_KEY` ou `PADDOCK_SECRET_KEY_FILE` | clé de signature des cookies | générée une fois dans le volume |
 | `PADDOCK_BACKUP_KEEP` | sauvegardes gardées | 14 |
 | `FORWARDED_ALLOW_IPS` | proxys de confiance pour uvicorn | réseaux privés et locaux |
+| `PADDOCK_BIND`, `PADDOCK_PORT` | adresse et port publiés par Docker (exemple compose) | `127.0.0.1`, 8000 |
+| `PADDOCK_STATIC_DIR` | dossier de l'interface construite | `/app/static` dans l'image |
+| `PADDOCK_DB_WRITE_THREADS`, `PADDOCK_DB_READ_THREADS` | fils réservés à SQLite (écritures, lectures) | 5, 11 |
+| `PADDOCK_REF_UPLOAD` | qui peut envoyer `master.mdb` : `admin` ou `any` (tout compte) | `admin` |
+| `PADDOCK_WATCH_ENABLED` | active la veille de la version du jeu (`true`, `1`, `oui`…) | désactivée |
+| `PADDOCK_WATCH_INTERVAL_HOURS` | intervalle entre deux relevés de version, plancher 1 | 24 |
+| `PADDOCK_NOTIFY_URL` | adresse de notification des alertes (POST de texte, type ntfy) | aucune |
+| `PADDOCK_NOTIFY_TOKEN_FILE` | fichier du jeton de notification (`Authorization: Bearer`) | aucun |
+| `PADDOCK_UMAMOE_API_KEY_FILE` ou `PADDOCK_UMAMOE_API_KEY` | clé API uma.moe (outil `parent_search`) | aucune |
 
-Toute variable `PADDOCK_X` secrète peut être lue dans un fichier avec `PADDOCK_X_FILE` (secret Docker).
+Toute variable `PADDOCK_X` secrète peut être lue dans un fichier avec `PADDOCK_X_FILE` (secret Docker). Les
+variables de la veille, de la notification, de uma.moe et de `PADDOCK_REF_UPLOAD` sont passées par l'exemple
+compose ; les secrets (jeton de notification, clé uma.moe) se montent comme la clé de session.
 
 ## 2. Créer le premier compte
 
@@ -84,7 +95,67 @@ révoque aussi les accès de Claude. Générer de nouveaux identifiants remplace
 
 Le journal des appels de Claude est visible par chaque joueur (ses appels) et par l'administrateur (tous).
 
-## 4. Sauvegarde
+## 4. Première synchronisation
+
+Paddock ne connaît rien du jeu avant le premier envoi de `master.mdb` (référentiel commun à l'instance) et ne
+connaît un roster qu'après l'envoi des fichiers d'export d'umadump du compte.
+
+1. Chaque joueur crée son jeton d'envoi dans l'interface (onglet du roster, ou `POST /api/roster/token`). Il n'est
+   affiché qu'une fois ; Paddock n'en garde que l'empreinte. Il ne sert qu'à l'envoi des fichiers.
+2. Sur le PC Windows du joueur : copier `deploy/sync/paddock-sync.config.example.json` en
+   `%APPDATA%\Paddock\paddock-sync.config.json`, y mettre l'adresse publique, le dossier de l'export et le chemin
+   de `master.mdb`, puis lancer une première fois
+   `powershell -NoProfile -ExecutionPolicy Bypass -File paddock-sync.ps1 -SaveToken` (jeton saisi masqué, gardé
+   chiffré pour l'utilisateur Windows).
+3. Le premier envoi d'un administrateur avec `master.mdb` remplit le référentiel. Les joueurs non administrateurs
+   lancent le script avec `-SkipMaster` (sauf `PADDOCK_REF_UPLOAD=any`) : sinon `master.mdb` est ignoré et signalé,
+   les fichiers d'export étant traités quand même.
+
+Variante sans script : le référentiel peut être importé sur le serveur, le fichier copié dans le conteneur :
+
+```sh
+docker compose cp <chemin local>/master.mdb paddock:/tmp/master.mdb
+docker compose exec paddock python -m paddock import-ref /tmp/master.mdb
+docker compose exec paddock rm /tmp/master.mdb
+```
+
+Chaque import garde une copie dans `/data/reference/master.mdb` et la précédente dans `master.previous.mdb` ; à
+partir du deuxième, la comparaison des deux crée une alerte « référentiel modifié » et signale à revoir les faits
+de la base de connaissance qui citent un objet modifié. Contrat de l'envoi : `docs/fr/roster.md`.
+
+Claude peut aussi demander un lien de dépôt (outil `request_upload`, 10 minutes, une seule fois) : le joueur y
+dépose ses fichiers depuis son navigateur.
+
+## 5. Import du document de référence
+
+Le Umamusume Global Reference Document (licence CC BY-NC) n'est pas fourni avec Paddock. Son texte exporté en UTF-8
+s'importe par sections, une fois par version :
+
+```sh
+docker compose cp <chemin local>/reference.txt paddock:/tmp/reference.txt
+docker compose exec paddock python -m paddock import-doc /tmp/reference.txt \
+  --title "Umamusume Global Reference Document" --version <version> --date <AAAA-MM-JJ> --url <adresse>
+docker compose exec paddock rm /tmp/reference.txt
+```
+
+Réimporter une nouvelle version signale à revoir les faits tirés d'une section modifiée ou disparue
+(`docs/fr/connaissance.md`).
+
+## 6. Activation de la veille
+
+La veille relève une fois par jour la version publiée du jeu (serveur Global) sur la route publique de uma.moe et
+crée une alerte quand elle change. Désactivée par défaut ; pour l'activer, dans `.env` :
+
+```sh
+PADDOCK_WATCH_ENABLED=true
+# Facultatif : notification des alertes (service de type ntfy).
+# PADDOCK_NOTIFY_URL=https://notifications.example.org/<sujet>
+```
+
+puis `docker compose up -d`. Le relevé tourne dans le serveur (jamais plus d'une fois par heure, plancher codé en
+dur) ; l'outil `watch_status` et le bloc `watch` de `overview` en donnent l'état. Détail : `docs/fr/veille.md`.
+
+## 7. Sauvegarde
 
 ```sh
 docker compose exec paddock python -m paddock backup
@@ -106,7 +177,7 @@ docker compose up -d
 
 Toutes les sessions et les autorisations de Claude postérieures à la sauvegarde sont perdues.
 
-## 5. Mise à jour
+## 8. Mise à jour
 
 ```sh
 git pull
@@ -118,7 +189,7 @@ docker compose up -d
 Les migrations de la base s'appliquent au démarrage. La mise à jour depuis l'interface (bouton, sauvegarde et retour
 arrière automatiques, comme dans Maze) n'existe pas encore : elle est prévue au jalon J6.
 
-## 6. Développement sans Docker
+## 9. Développement sans Docker
 
 ```sh
 cd backend

@@ -25,6 +25,16 @@ services:
       # Clé de signature des cookies : facultative (générée et gardée dans le volume sinon). Pour la fournir par un
       # secret Docker, décommenter ces lignes et la section secrets plus bas.
       # PADDOCK_SECRET_KEY_FILE: /run/secrets/paddock_secret_key
+      # Envoi de master.mdb (référentiel commun) : admin (défaut) ou any (tout compte).
+      PADDOCK_REF_UPLOAD: ${PADDOCK_REF_UPLOAD:-admin}
+      # Veille de la version du jeu (un relevé par jour sur uma.moe) : désactivée par défaut.
+      PADDOCK_WATCH_ENABLED: ${PADDOCK_WATCH_ENABLED:-false}
+      PADDOCK_WATCH_INTERVAL_HOURS: ${PADDOCK_WATCH_INTERVAL_HOURS:-24}
+      # Notification des alertes (facultative) : adresse et, s'il en faut un, fichier du jeton (secret Docker).
+      PADDOCK_NOTIFY_URL: ${PADDOCK_NOTIFY_URL:-}
+      # PADDOCK_NOTIFY_TOKEN_FILE: /run/secrets/paddock_notify_token
+      # Recherche de parents sur uma.moe (outil parent_search) : clé API par un secret Docker.
+      # PADDOCK_UMAMOE_API_KEY_FILE: /run/secrets/paddock_umamoe_api_key
     # secrets:
     #   - paddock_secret_key
     volumes:

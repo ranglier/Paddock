@@ -50,6 +50,15 @@ arguments de l'outil (`trainee_chara_id`, `parent1_id`, `parent2_id`) et renvoie
 
 Il lève `LookupError` ou `ValueError` avec un message en français si une donnée manque.
 
+Chargeur branché par défaut : `calc.loaders.load_affinity`. Arguments de l'outil : `trainee_card_id` (carte d'uma ;
+personnage lu dans `ref_uma_cards.chara_id`, à défaut card_id // 100) ou `trainee_chara_id`, et `parent1_id`,
+`parent2_id` : `trained_chara_id` de deux vétérans différents du compte (un vétéran sorti du jeu reste utilisable).
+Victoires du parent : celles du vétéran (position 0) ; grands-parents : ses parents (positions 10 et 20) et leurs
+victoires. Référentiel lu dans `ref_succession_relations`, `ref_succession_relation_members`, `ref_win_saddles`
+(`win_saddle_type = 3`) et `ref_succession_relation_ranks`. `freshness` : dernier import du référentiel et des
+vétérans. Sans référentiel importé : erreur explicite. Vérifié sur les vrais fichiers : l'outil redonne exactement
+le calcul direct depuis master.mdb et l'export (test `tests/test_calc_loaders.py`, ignoré sans les fichiers).
+
 ## Gain d'un skill de vitesse (`speed_skill_gain`) : document
 
 ```
