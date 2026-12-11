@@ -27,7 +27,7 @@ function errorMessage(status, data) {
     const reason = reasons[first.type] || first.msg;
     return label ? `${label} : ${reason}` : reason;
   }
-  return data?.detail || `Erreur ${status}`;
+  return data?.detail || data?.error || `Erreur ${status}`;
 }
 
 let unauthorizedHandler = () => {};
@@ -35,15 +35,10 @@ export function onUnauthorized(fn) {
   unauthorizedHandler = fn;
 }
 
-export async function request(method, url, body) {
-  const options = { method, credentials: 'same-origin', headers: { Accept: 'application/json' } };
-  if (body !== undefined) {
-    options.headers['Content-Type'] = 'application/json';
-    options.body = JSON.stringify(body);
-  }
+async function send(url, options) {
   let response;
   try {
-    response = await fetch(url, options);
+    response = await fetch(url, { credentials: 'same-origin', ...options });
   } catch {
     throw new ApiError(0, 'Connexion au serveur impossible');
   }
@@ -55,6 +50,32 @@ export async function request(method, url, body) {
     throw new ApiError(response.status, errorMessage(response.status, data));
   }
   return data;
+}
+
+export function request(method, url, body) {
+  const options = { method, headers: { Accept: 'application/json' } };
+  if (body !== undefined) {
+    options.headers['Content-Type'] = 'application/json';
+    options.body = JSON.stringify(body);
+  }
+  return send(url, options);
+}
+
+// Envoi multipart : une partie « files » par fichier, nommée comme le fichier d'origine.
+function upload(url, files) {
+  const form = new FormData();
+  for (const file of files) form.append('files', file, file.name);
+  return send(url, { method: 'POST', headers: { Accept: 'application/json' }, body: form });
+}
+
+function query(params) {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, Array.isArray(value) ? value.join(',') : String(value));
+  }
+  const text = search.toString();
+  return text ? `?${text}` : '';
 }
 
 export const api = {
@@ -74,6 +95,42 @@ export const api = {
   setConnector: (enabled) => request('PUT', '/api/admin/connector', { enabled }),
   revokeAccount: (accountId) => request('POST', '/api/admin/connector/revoke', { account_id: accountId }),
 };
+
+// Pont générique vers les registres du connecteur (kinds et outils), pour le compte de la session.
+export const bridge = {
+  list: (kind, filters = {}, offset = 0, limit = 50) =>
+    request('GET', `/api/k/${kind}${query({ ...filters, offset, limit })}`),
+  get: (kind, id) => request('GET', `/api/k/${kind}/${encodeURIComponent(id)}`),
+  search: (q, kinds, limit = 20) => request('GET', `/api/search${query({ q, kinds, limit })}`),
+  tool: (name, args = {}) => request('POST', `/api/t/${name}`, args),
+  registry: () => request('GET', '/api/registry'),
+};
+
+export const roster = {
+  preview: (files) => upload('/api/roster/preview', files),
+  upload: (files) => upload('/api/roster/upload', files),
+  token: () => request('GET', '/api/roster/token'),
+  newToken: () => request('POST', '/api/roster/token', {}),
+  revokeToken: () => request('DELETE', '/api/roster/token'),
+};
+
+export function formatDay(iso) {
+  if (!iso) return '-';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? iso : date.toLocaleDateString('fr-FR', { dateStyle: 'short' });
+}
+
+// Âge d'une date en clair : « aujourd'hui », « il y a 3 j », « il y a 2 mois ».
+export function formatAge(iso) {
+  if (!iso) return '';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const days = Math.floor((Date.now() - date.getTime()) / 86400000);
+  if (days <= 0) return "aujourd'hui";
+  if (days === 1) return 'hier';
+  if (days < 60) return `il y a ${days} j`;
+  return `il y a ${Math.round(days / 30)} mois`;
+}
 
 // Date ISO 8601 (UTC) lisible, à l'heure locale du téléphone.
 export function formatDate(iso) {

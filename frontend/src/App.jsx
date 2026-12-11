@@ -4,22 +4,40 @@ import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
 import Connector from './screens/Connector.jsx';
 import Admin from './screens/Admin.jsx';
+import More from './screens/More.jsx';
+import Roster from './screens/Roster.jsx';
+import Import from './screens/Import.jsx';
+import Preps from './screens/Preps.jsx';
+import Knowledge from './screens/Knowledge.jsx';
+import Reference from './screens/Reference.jsx';
 
-// Navigation par l'ancre de l'adresse (#/claude, #/admin) : le serveur renvoie l'interface pour toute adresse.
+// Navigation par l'ancre de l'adresse (#/roster/veterans/12) : le serveur renvoie l'interface pour toute adresse.
+function readPath() {
+  return window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean)
+    .map((part) => decodeURIComponent(part));
+}
+
 function useRoute() {
-  const read = () => window.location.hash.replace(/^#\/?/, '').split('/')[0];
-  const [route, setRoute] = useState(read);
+  const [path, setPath] = useState(readPath);
   useEffect(() => {
-    const onChange = () => setRoute(read());
+    const onChange = () => {
+      setPath(readPath());
+      window.scrollTo(0, 0);
+    };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
   }, []);
-  return route;
+  return path;
 }
+
+// Onglets de la barre du bas (à portée du pouce) ; les écrans moins fréquents passent par « Plus ».
+const TABS = [['', 'Accueil'], ['preps', 'Prépas'], ['roster', 'Roster'], ['ref', 'Réf.'], ['notes', 'Notes'],
+  ['plus', 'Plus']];
+const UNDER_MORE = ['plus', 'import', 'claude', 'admin'];
 
 export default function App() {
   const [state, setState] = useState({ loading: true, user: null });
-  const route = useRoute();
+  const path = useRoute();
 
   const refresh = useCallback(async () => {
     try {
@@ -31,19 +49,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    onUnauthorized(() => setState((s) => ({ ...s, user: null })));
+    onUnauthorized(() => setState((s) => ({ ...s, user: null, expired: Boolean(s.user) })));
     refresh();
   }, [refresh]);
 
   if (state.loading) return <main className="center"><p className="muted">Chargement…</p></main>;
   if (!state.user) {
-    return <Login offline={state.offline} onLoggedIn={(user) => setState({ loading: false, user })} />;
+    return <Login offline={state.offline} expired={state.expired}
+      onLoggedIn={(user) => setState({ loading: false, user })} />;
   }
 
   const user = state.user;
-  const tabs = [['', 'Accueil'], ['claude', 'Claude']];
-  if (user.role === 'admin') tabs.push(['admin', 'Administration']);
-  const current = tabs.some(([key]) => key === route) ? route : '';
+  const [route = '', ...rest] = path;
+  const known = ['', 'preps', 'roster', 'ref', 'notes', 'plus', 'import', 'claude'];
+  if (user.role === 'admin') known.push('admin');
+  const current = known.includes(route) ? route : '';
+  const tab = UNDER_MORE.includes(current) ? 'plus' : current;
 
   const logout = async () => {
     try { await api.logout(); } finally { setState({ loading: false, user: null }); }
@@ -51,20 +72,26 @@ export default function App() {
 
   return (
     <div className="shell">
+      <a className="skip" href="#contenu">Aller au contenu</a>
       <header className="topbar">
-        <span className="brand">Paddock</span>
-        <span className="muted small">{user.display_name || user.username}</span>
-        <button type="button" className="ghost small" onClick={logout}>Déconnexion</button>
+        <a className="brand" href="#/">Paddock</a>
+        <span className="muted small ellipsis">{user.display_name || user.username}</span>
       </header>
-      <main className="content">
+      <main className="content" id="contenu">
         {current === '' && <Home user={user} />}
+        {current === 'preps' && <Preps path={rest} />}
+        {current === 'roster' && <Roster path={rest} />}
+        {current === 'ref' && <Reference path={rest} />}
+        {current === 'notes' && <Knowledge path={rest} />}
+        {current === 'import' && <Import user={user} />}
+        {current === 'plus' && <More user={user} onLogout={logout} />}
         {current === 'claude' && <Connector />}
         {current === 'admin' && <Admin me={user} />}
       </main>
-      <nav className="tabbar" aria-label="Navigation">
-        {tabs.map(([key, label]) => (
-          <a key={key} href={`#/${key}`} className={key === current ? 'active' : ''}
-            aria-current={key === current ? 'page' : undefined}>{label}</a>
+      <nav className="tabbar" aria-label="Navigation principale">
+        {TABS.map(([key, label]) => (
+          <a key={key} href={`#/${key}`} className={key === tab ? 'active' : ''}
+            aria-current={key === tab ? 'page' : undefined}>{label}</a>
         ))}
       </nav>
     </div>

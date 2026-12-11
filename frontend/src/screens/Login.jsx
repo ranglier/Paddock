@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 
-export default function Login({ offline, onLoggedIn }) {
+export default function Login({ offline, expired, onLoggedIn }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState(offline ? 'Connexion au serveur impossible' : '');
+  const [error, setError] = useState(offline ? 'Connexion au serveur impossible'
+    : expired ? 'Session expirée : reconnectez-vous.' : '');
   const [busy, setBusy] = useState(false);
 
   const submit = async (event) => {
