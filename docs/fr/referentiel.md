@@ -152,6 +152,6 @@ variables ne comptent pas.
 
 ## Écart avec le relevé manuel des indices
 
-Le relevé manuel du projet (part compatible Pace Chaser / Medium) donnait 5 sur 9 pour Mejiro Ramonu [Radiant].
-La règle mécanique en trouve 6 : Graceful Gait a pour condition « Mile ou Medium » (deux branches), donc compatible
-Medium. Les cinq autres cartes du relevé redonnent exactement les valeurs manuelles.
+Le relevé manuel du projet (part compatible Pace Chaser / Medium) donnait 5 sur 9 pour l'une des cartes relevées.
+La règle mécanique en trouve 6 : l'un de ses skills a pour condition « Mile ou Medium » (deux branches), donc
+compatible Medium. Les cinq autres cartes du relevé redonnent exactement les valeurs manuelles.

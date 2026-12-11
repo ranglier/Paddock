@@ -77,7 +77,7 @@ class KnowledgeModelTest(DbTestCase):
             self.assertEqual(model.search_notes(conn, "libelle", self.account_id), [])
 
     def test_fts_query_quotes_words(self) -> None:
-        self.assertEqual(model.fts_query("Oguri Cap (Christmas)"), '"Oguri"* "Cap"* "Christmas"*')
+        self.assertEqual(model.fts_query("Alpha Runner (Winter)"), '"Alpha"* "Runner"* "Winter"*')
         self.assertIsNone(model.fts_query("  ( ) "))
 
 

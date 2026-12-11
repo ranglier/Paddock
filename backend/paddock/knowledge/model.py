@@ -218,7 +218,7 @@ def get_note(conn: sqlite3.Connection, note_id: Any, account_id: int | None,
 
 
 def fts_query(text: str) -> str | None:
-    """« oguri christ » -> "oguri"* "christ"* : chaque mot (début de mot) doit apparaître. Repris de Maze."""
+    """« alpha run » -> "alpha"* "run"* : chaque mot (début de mot) doit apparaître. Repris de Maze."""
     words = re.findall(r"\w+", text or "")[:12]
     if not words or sum(len(w) for w in words) < 2:
         return None

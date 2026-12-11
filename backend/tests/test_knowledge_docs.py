@@ -184,7 +184,7 @@ class RealDocumentTest(DbTestCase):
                                            version="2025-11-14", source_date="2025-11-14")
             print(f"\nSections du vrai document : {summary['added']}")
             found = []
-            for query in ("Christmas Oguri", "Oguri Cap (Christmas)"):
+            for query in ("healing skills", "three recoveries"):
                 rows = model.search_notes(conn, query, None, levels=("source",), limit=10)
                 print(f"« {query} » : " + " ; ".join(json_path(r) for r in rows[:5]))
                 found += [r for r in rows if "three recoveries" in r["body"] or "3 healing skills" in r["body"]]
