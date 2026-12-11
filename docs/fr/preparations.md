@@ -166,7 +166,8 @@ ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
 - `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
   dans la base.
 - Noms (`name`, `title`, `type_label`, `factor_name`, `scenario`) : traduits par le référentiel s'il est chargé,
-  sinon `null`.
+  sinon `null`. `name` est le nom complet du référentiel (pour une carte, il comprend la tenue, comme
+  `[Dawn Test] Alpha Runner`), `title` la tenue seule.
 
 ### Résumé de vétéran
 
@@ -360,7 +361,7 @@ Entrée : `{"run_id": 77, "offset": 0, "limit": 25}` (limite 50 au plus).
 - `rule_satisfied` : `true` si toutes les conditions sont `met`, `false` si l'une est `not_met`, sinon `null`. C'est
   l'application de la règle saisie, pas une note ; règle vide : `null`.
 - `expected_skills` : skills des achats et des conditions `skills_all` et `skills_count`, dans l'ordre d'apparition.
-- Ordre des vétérans : date de rattachement, puis identifiant du vétéran. Aucun tri par valeur.
+- Ordre des vétérans : date de rattachement, puis ordre d'insertion. Aucun tri par valeur.
 - Un vétéran rattaché mais absent de la base : `found` `false`, `veteran` `null`, résultats `unknown`.
 
 ## 6. `cm_brief` (write = false)

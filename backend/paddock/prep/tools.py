@@ -1,0 +1,201 @@
+"""Préparations exposées au connecteur : kind « preparation », outils d'écriture et run_compare.
+
+Contrat JSON : docs/fr/preparations.md. Le compte vient toujours du contexte (require_account).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
+    require_account
+from paddock.prep import common, compare, model
+
+COMPARE_MAX = 50
+NODE_SCHEMA = {"type": "string", "enum": list(model.NODES)}
+
+
+def _offset(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        raise ToolError("offset : entier attendu") from None
+
+
+def _list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+    return model.list_preparations(ctx.conn, require_account(ctx), filters or {}, _offset(offset), clamp_limit(limit))
+
+
+def _get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    return model.Reader(ctx.conn, account_id).preparation(model.prep_row(ctx.conn, account_id, ident))
+
+
+def _search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
+    return model.search_preparations(ctx.conn, require_account(ctx), str(query or ""), clamp_limit(limit))
+
+
+register_kind(Kind(
+    name="preparation", scope="account",
+    description="Préparations de Champions Meeting du compte : cible (CM du référentiel ou description libre, "
+                "dates et leur statut), état, notes ; candidates (uma, rôle, style) ; runs planifiées (build ou "
+                "parent : scénario, deck, cibles de stats, règle de conservation, achats par type de skill, "
+                "parents, raisons) ; vétérans obtenus rattachés. get renvoie l'arbre complet avec les noms et une "
+                "révision par nœud (à passer en base_revision pour modifier).",
+    list=_list, get=_get, search=_search,
+    filters={"state": "draft (brouillon), in_progress (en cours) ou done (terminée)"},
+))
+
+
+def _written(ctx: ToolContext, prep_id: int | None) -> dict[str, Any]:
+    if prep_id is None:
+        return {"preparation_id": None, "preparation_updated_at": None}
+    return {"preparation_id": prep_id, "preparation_updated_at": model.touch(ctx.conn, prep_id)}
+
+
+def prep_create(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    prep_id = model.create_preparation(ctx.conn, account_id, args or {})
+    written = _written(ctx, prep_id)
+    return {"preparation": _get(ctx, prep_id), **written}
+
+
+def prep_update(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    node = args.get("node")
+    ident, prep_id = model.update_node(ctx.conn, account_id, node, args.get("id"), args.get("base_revision"),
+                                       args.get("changes"))
+    written = _written(ctx, prep_id)
+    return {"node": node, "item": model.Reader(ctx.conn, account_id).node(node, ident), **written}
+
+
+def prep_add(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    node = args.get("node")
+    ident, prep_id = model.add_node(ctx.conn, account_id, node, args.get("parent_id"), args.get("fields"))
+    written = _written(ctx, prep_id)
+    return {"node": node, "item": model.Reader(ctx.conn, account_id).node(node, ident), **written}
+
+
+def prep_remove(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    node = args.get("node")
+    prep_id = model.remove_node(ctx.conn, account_id, node, args.get("id"), args.get("base_revision"))
+    removed = {"node": node, "id": int(args["id"])}
+    if node == "preparation":
+        return {"removed": removed, "preparation_id": prep_id, "preparation_updated_at": None}
+    return {"removed": removed, **_written(ctx, prep_id)}
+
+
+def prep_attach_veteran(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    run_id, veteran_id, prep_id = model.attach_veteran(ctx.conn, account_id, args or {})
+    written = _written(ctx, prep_id)
+    return {"item": model.Reader(ctx.conn, account_id).attachment_of(run_id, veteran_id), **written}
+
+
+def prep_detach_veteran(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    run_id, veteran_id, prep_id = model.detach_veteran(ctx.conn, account_id, args or {})
+    return {"removed": {"run_id": run_id, "veteran_id": veteran_id}, **_written(ctx, prep_id)}
+
+
+def run_compare(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account_id = require_account(ctx)
+    limit = min(COMPARE_MAX, clamp_limit(args.get("limit", 25)))
+    return compare.run_compare(ctx.conn, account_id, args.get("run_id"), _offset(args.get("offset")), limit)
+
+
+ID = {"type": "integer", "minimum": 1}
+REVISION = {"type": "integer", "minimum": 1, "description": "révision du nœud lue par get (contrôle de concurrence)"}
+TARGET_SCHEMA = {
+    "type": "object", "description": "cible libre ; en modification, chaque clé fournie remplace, null efface",
+    "properties": {
+        "racecourse": {"type": ["string", "null"]},
+        "surface": {"type": ["string", "null"], "enum": [*common.SURFACES, None]},
+        "distance": {"type": ["integer", "null"], "minimum": 1000, "maximum": 4000},
+        "distance_category": {"type": ["string", "null"], "enum": [*common.DISTANCE_CATEGORIES, None]},
+        "direction": {"type": ["string", "null"], "enum": [*model.DIRECTIONS, None]},
+        "season": {"type": ["string", "null"], "enum": [*model.SEASONS, None]},
+        "weather": {"type": ["string", "null"], "enum": [*model.WEATHERS, None]},
+        "ground_condition": {"type": ["string", "null"], "enum": [*model.GROUND_CONDITIONS, None]},
+        "start_at": {"type": ["string", "null"]}, "end_at": {"type": ["string", "null"]},
+        "date_status": {"type": ["string", "null"], "enum": [*model.DATE_STATUSES, None]},
+    },
+    "additionalProperties": False,
+}
+FIELDS_HELP = ("préparation : title, cm_id, target, state, notes ; candidate : card_id, role, style, position ; "
+               "run : kind, label, card_id (parent), scenario_id, deck [{support_card_id, source owned|borrowed}], "
+               "stat_targets {stat: valeur}, keep_rule [{type aptitude_min|stat_min|skills_all|skills_count|"
+               "factor_min, …, label}], purchases [{category, label, rank, reason, skills [{skill_id, note}]}], "
+               "parents {owned {veteran_id}, borrowed {lender_id, description}}, reasons, position. "
+               "Détail : docs/fr/preparations.md")
+
+register_tool(Tool(
+    name="prep_create",
+    description="Crée une préparation de CM du compte : titre, CM du référentiel (cm_id) et/ou cible libre "
+                "(hippodrome, surface, distance, sens, saison, météo, terrain, dates et leur statut estimated ou "
+                "confirmed), état (draft par défaut), notes. Renvoie la préparation complète.",
+    input_schema={"type": "object", "required": ["title"], "additionalProperties": False, "properties": {
+        "title": {"type": "string", "maxLength": model.SHORT}, "cm_id": {"type": ["integer", "null"]},
+        "target": TARGET_SCHEMA, "state": {"type": "string", "enum": list(model.STATES)},
+        "notes": {"type": "string", "maxLength": model.LONG}}},
+    handler=prep_create, write=True,
+))
+register_tool(Tool(
+    name="prep_update",
+    description="Modifie un nœud (preparation, candidate ou run) : champs partiels dans changes ; deck, "
+                "stat_targets, keep_rule, purchases et parents sont remplacés en entier. base_revision obligatoire : "
+                "refus si le nœud a changé (relire avec get). " + FIELDS_HELP,
+    input_schema={"type": "object", "required": ["node", "id", "base_revision", "changes"],
+                  "additionalProperties": False, "properties": {
+                      "node": NODE_SCHEMA, "id": ID, "base_revision": REVISION, "changes": {"type": "object"}}},
+    handler=prep_update, write=True,
+))
+register_tool(Tool(
+    name="prep_add",
+    description="Ajoute une candidate à une préparation (node candidate, parent_id = préparation, card_id "
+                "obligatoire) ou une run à une candidate (node run, parent_id = candidate, kind obligatoire, "
+                "card_id obligatoire pour une run parent). " + FIELDS_HELP,
+    input_schema={"type": "object", "required": ["node", "parent_id", "fields"], "additionalProperties": False,
+                  "properties": {"node": {"type": "string", "enum": ["candidate", "run"]}, "parent_id": ID,
+                                 "fields": {"type": "object"}}},
+    handler=prep_add, write=True,
+))
+register_tool(Tool(
+    name="prep_remove",
+    description="Supprime un nœud et ses descendants (préparation : candidates, runs et rattachements). "
+                "base_revision obligatoire. Les vétérans eux-mêmes ne sont pas touchés.",
+    input_schema={"type": "object", "required": ["node", "id", "base_revision"], "additionalProperties": False,
+                  "properties": {"node": NODE_SCHEMA, "id": ID, "base_revision": REVISION}},
+    handler=prep_remove, write=True,
+))
+register_tool(Tool(
+    name="prep_attach_veteran",
+    description="Rattache un vétéran du compte (veteran_id = trained_chara_id) à une run, avec une étiquette "
+                "(candidate par défaut, reserve, discarded) et une note. Déjà rattaché : modifie étiquette et "
+                "note, base_revision du rattachement obligatoire.",
+    input_schema={"type": "object", "required": ["run_id", "veteran_id"], "additionalProperties": False,
+                  "properties": {"run_id": ID, "veteran_id": ID,
+                                 "label": {"type": "string", "enum": list(model.LABELS)},
+                                 "note": {"type": "string", "maxLength": model.NOTE}, "base_revision": REVISION}},
+    handler=prep_attach_veteran, write=True,
+))
+register_tool(Tool(
+    name="prep_detach_veteran",
+    description="Détache un vétéran d'une run (base_revision facultatif, contrôlé s'il est fourni).",
+    input_schema={"type": "object", "required": ["run_id", "veteran_id"], "additionalProperties": False,
+                  "properties": {"run_id": ID, "veteran_id": ID, "base_revision": REVISION}},
+    handler=prep_detach_veteran, write=True,
+))
+register_tool(Tool(
+    name="run_compare",
+    description="Pour une run, les vétérans rattachés face aux cibles et à la règle de conservation : stats et "
+                "écart à chaque cible, chaque condition remplie, non remplie ou inconnue avec la valeur constatée, "
+                "skills attendus présents et absents. Des faits seulement : aucun score, aucun classement ; ordre "
+                "de rattachement. À Claude de comparer et de dire ce qu'il en tire, sources à l'appui.",
+    input_schema={"type": "object", "required": ["run_id"], "additionalProperties": False, "properties": {
+        "run_id": ID, "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": COMPARE_MAX}}},
+    handler=run_compare,
+))
