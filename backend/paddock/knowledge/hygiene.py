@@ -45,6 +45,10 @@ def set_cm_end_loader(fn: CmEndLoader | None) -> None:
     _cm_end_loader = fn
 
 
+def cm_end_loader() -> CmEndLoader | None:
+    return _cm_end_loader
+
+
 def _cm_ends(conn: sqlite3.Connection, notes: Iterable[dict[str, Any]]) -> dict[str, str]:
     keys = sorted({link["key"] for note in notes for link in note.get("links", []) if link["type"] == "cm"})
     if not keys or _cm_end_loader is None:

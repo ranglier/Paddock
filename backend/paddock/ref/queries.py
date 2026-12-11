@@ -318,5 +318,18 @@ def cm(conn: sqlite3.Connection, cm_id: int) -> dict[str, Any] | None:
     return data
 
 
+def cm_end_dates(conn: sqlite3.Connection, keys: list[str]) -> dict[str, str]:
+    """Dates de fin des CM (clé = identifiant de ref_cms en texte) ; clés inconnues ou non numériques ignorées.
+    Chargeur des dates de fin pour l'hygiène de la base de connaissance (knowledge.hygiene.set_cm_end_loader)."""
+    ids = sorted({int(k) for k in keys if str(k).strip().isdigit()})
+    out: dict[str, str] = {}
+    for start in range(0, len(ids), 500):
+        chunk = ids[start:start + 500]
+        rows = conn.execute(f"SELECT id, end_at FROM ref_cms WHERE id IN ({', '.join('?' for _ in chunk)}) "
+                            "AND end_at IS NOT NULL", chunk)
+        out.update({str(r["id"]): r["end_at"] for r in rows})
+    return out
+
+
 def scenario(conn: sqlite3.Connection, scenario_id: int) -> dict[str, Any] | None:
     return _one(conn, f"SELECT * FROM ref_scenarios WHERE id = ? AND {ACTIVE}", (scenario_id,))

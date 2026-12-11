@@ -14,6 +14,7 @@ from typing import Any
 from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_overview, \
     register_tool, require_account
 from paddock.knowledge import hygiene, model
+from paddock.ref import queries as ref_queries
 
 EXCERPT_CHARS = 400
 LIST_TEXT_CHARS = 800
@@ -399,3 +400,5 @@ def _due_count(ctx: ToolContext) -> dict[str, Any] | None:
 
 
 register_overview("notes_to_review", _due_count)
+
+hygiene.set_cm_end_loader(ref_queries.cm_end_dates)
