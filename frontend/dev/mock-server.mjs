@@ -140,7 +140,68 @@ const SECTIONS = [
 ];
 
 // --- Préparations factices (contrat docs/fr/preparations.md) ---
-const PREPS = EMPTY ? [] : [];
+const vetSummary = (id) => {
+  const v = VETERANS.find((x) => x.id === id);
+  if (!v) return null;
+  const a = v.aptitudes;
+  return { id: v.id, card_id: v.card_id, name: umaName(v.card_id), title: null, rank_score: v.rank_score, rank: 12,
+    scenario_id: 1, stats: v.stats, created_at: v.created_at, status: v.status,
+    aptitudes: { turf: a.turf, dirt: a.dirt, sprint: a.short, mile: a.mile, medium: a.middle, long: a.long,
+      front: a.front, pace: a.pace, late: a.late, end: a.end } };
+};
+const attach = (runId, vid, label, note = '') => ({ run_id: runId, veteran_id: vid, label, note, revision: 1,
+  label_text: { candidate: 'candidate', reserve: 'réserve', discarded: 'écarté' }[label], created_at: ago(1),
+  updated_at: ago(1), veteran: vetSummary(vid) });
+const sk = (id) => ({ skill_id: id, name: skillName(id) });
+const RUN = {
+  id: 77, candidate_id: 40, preparation_id: 1, kind: 'build', label: 'Run principale', card_id: 900301,
+  uma: { name: 'Perle des Dunes', title: '[Lanterne]' }, scenario_id: 1, scenario: { name: 'Scénario inventé' },
+  deck: [
+    { support_card_id: 70001, source: 'owned', name: 'Brume d\'Avril', title: '[Thé du matin]', type_label: 'Speed',
+      owned: { level: 50, limit_break_count: 4 } },
+    { support_card_id: 70002, source: 'owned', name: 'Perle des Dunes', title: '[Carnet bleu]',
+      type_label: 'Stamina', owned: { level: 40, limit_break_count: 2 } },
+    { support_card_id: 70003, source: 'borrowed', name: 'Comète Tranquille', title: '[Pas de côté]',
+      type_label: 'Wit', owned: null }],
+  stat_targets: { speed: 1150, stamina: 750, power: 900, wiz: 600 },
+  keep_rule: [
+    { type: 'aptitude_min', aptitude: 'medium', min: 'A', label: 'Medium A' },
+    { type: 'stat_min', stat: 'speed', min: 1100, label: '' },
+    { type: 'skills_all', skill_ids: [80002], skills: [sk(80002)], label: 'le virage' },
+    { type: 'skills_count', skill_ids: [80001, 80003], min: 1, skills: [sk(80001), sk(80003)], label: '' }],
+  purchases: [
+    { category: 'corner', label: 'Virages', rank: 1, reason: 'La piste inventée a deux longs virages.',
+      skills: [{ ...sk(80002), note: 'dès que l\'indice tombe' }] },
+    { category: 'accel', label: 'Accélération', rank: 2, reason: 'Fin de course courte (raison inventée).',
+      skills: [sk(80003)] },
+    { category: 'other', label: 'Reste des points', rank: 3, reason: '', skills: [sk(80001), sk(80004)] }],
+  parents: { owned: { veteran_id: 101, veteran: vetSummary(101) },
+    borrowed: { lender_id: '000000000001', description: '3 étoiles Stamina, 2 étoiles Medium (inventé)' } },
+  reasons: 'Raisons rédigées par Claude (texte inventé pour la démonstration).',
+  position: 1, revision: 4, created_at: ago(5), updated_at: ago(1),
+  veterans: [attach(77, 102, 'candidate', 'Medium S'), attach(77, 103, 'reserve')],
+};
+const PREPS = EMPTY ? [] : [{
+  id: 1, title: 'CM inventé, Pace', state: 'in_progress', state_label: 'en cours',
+  notes: 'Notes libres de la préparation.', revision: 3, created_at: ago(6), updated_at: ago(1),
+  target: { cm_id: 3, cm: { id: 3, name: 'Coupe de démonstration', start_at: ago(-10), end_at: ago(-17),
+    date_status: 'confirmed', date_source: 'master.mdb', found: true },
+  description: { racecourse: 'Hippodrome inventé', surface: 'turf', distance: 2200, distance_category: 'medium',
+    direction: 'right', season: 'winter', weather: 'sunny', ground_condition: 'firm', start_at: null, end_at: null,
+    date_status: null } },
+  counts: { candidates: 1, runs: 1, veterans: 2 },
+  candidates: [{ id: 40, preparation_id: 1, card_id: 900301, uma: { name: 'Perle des Dunes', title: '[Lanterne]' },
+    owned: true, role: 'as', style: 'pace', position: 1, revision: 1, runs: [RUN] }],
+  freshness: { reference: refFresh, veterans: rosterFresh('veterans') },
+}, { id: 2, title: 'Brouillon de démonstration', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
+  created_at: ago(3), updated_at: ago(3), target: { cm_id: null, cm: null, description: {} },
+  counts: { candidates: 0, runs: 0, veterans: 0 }, candidates: [], freshness: {} }];
+const prepSummary = (p) => ({ id: p.id, title: p.title, state: p.state, state_label: p.state_label,
+  target: { cm_id: p.target.cm_id, cm_name: p.target.cm?.name || null, racecourse: p.target.description.racecourse,
+    surface: p.target.description.surface, distance: p.target.description.distance,
+    start_at: p.target.cm?.start_at, end_at: p.target.cm?.end_at, date_status: p.target.cm?.date_status },
+  candidates: p.counts.candidates, runs: p.counts.runs, revision: p.revision, created_at: p.created_at,
+  updated_at: p.updated_at });
 
 const sendJson = (res, status, data) => {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -179,7 +240,7 @@ function listKind(kind, url) {
     }
     case 'note': return page(NOTES.filter((n) => !f.query || n.text.toLowerCase().includes(f.query.toLowerCase())),
       url);
-    case PREP_KIND: return page(PREPS, url);
+    case PREP_KIND: return page(PREPS.filter((x) => !f.state || x.state === f.state).map(prepSummary), url);
     default: return null;
   }
 }
@@ -257,7 +318,59 @@ function tool(name, args) {
   }
 }
 
-function prepTool(name) {
+function prepTool(name, args) {
+  const conflict = () => { throw new Error('Révision périmée : la préparation a changé, relisez-la.'); };
+  if (name === 'prep_update' && args.node === 'preparation') {
+    const p = PREPS.find((x) => x.id === args.id);
+    if (!p) throw new Error('Préparation introuvable');
+    if (args.base_revision !== p.revision) conflict();
+    Object.assign(p, args.changes, { revision: p.revision + 1, updated_at: new Date().toISOString() });
+    p.state_label = { draft: 'brouillon', in_progress: 'en cours', done: 'terminée' }[p.state];
+    return { node: 'preparation', item: p, preparation_id: p.id, preparation_updated_at: p.updated_at };
+  }
+  if (name === 'prep_attach_veteran') {
+    const found = RUN.veterans.find((a) => a.veteran_id === args.veteran_id);
+    if (found) {
+      if (args.base_revision !== found.revision) conflict();
+      Object.assign(found, { label: args.label, note: args.note ?? found.note, revision: found.revision + 1,
+        label_text: { candidate: 'candidate', reserve: 'réserve', discarded: 'écarté' }[args.label] });
+      return { item: found, preparation_id: 1 };
+    }
+    const item = attach(RUN.id, args.veteran_id, args.label || 'candidate');
+    RUN.veterans.push(item);
+    return { item, preparation_id: 1 };
+  }
+  if (name === 'prep_detach_veteran') {
+    RUN.veterans = RUN.veterans.filter((a) => a.veteran_id !== args.veteran_id);
+    return { removed: { run_id: args.run_id, veteran_id: args.veteran_id }, preparation_id: 1 };
+  }
+  if (name === 'run_compare') {
+    const items = RUN.veterans.map((a) => {
+      const v = vetSummary(a.veteran_id);
+      const stats = Object.fromEntries(['speed', 'stamina', 'power', 'guts', 'wiz'].map((k) => {
+        const target = RUN.stat_targets[k] ?? null;
+        return [k, { value: v.stats[k], target, gap: target === null ? null : v.stats[k] - target }];
+      }));
+      const medium = 'GFEDCBAS'.indexOf(v.aptitudes.medium) >= 'GFEDCBAS'.indexOf('A');
+      const rule = [
+        { index: 0, type: 'aptitude_min', label: 'Medium A', result: medium ? 'met' : 'not_met', expected: 'A',
+          observed: v.aptitudes.medium },
+        { index: 1, type: 'stat_min', label: '', result: v.stats.speed >= 1100 ? 'met' : 'not_met' },
+        { index: 2, type: 'skills_all', label: 'le virage', result: a.veteran_id === 102 ? 'met' : 'not_met' },
+        { index: 3, type: 'skills_count', label: '', result: 'unknown' }];
+      const satisfied = rule.some((r) => r.result === 'not_met') ? false : rule.every((r) => r.result === 'met')
+        ? true : null;
+      return { veteran_id: a.veteran_id, label: a.label, label_text: a.label_text, note: a.note,
+        attached_at: a.created_at, found: true, veteran: v, stats, rule, rule_satisfied: satisfied,
+        skills: { present: [sk(80002)], absent: a.veteran_id === 102 ? [sk(80003)] : [sk(80003), sk(80004)] } };
+    });
+    return { run: { id: RUN.id, kind: RUN.kind, label: RUN.label, card_id: RUN.card_id, uma: RUN.uma,
+      candidate_id: 40, preparation_id: 1 }, stat_targets: RUN.stat_targets, keep_rule: RUN.keep_rule,
+    expected_skills: [{ ...sk(80002), from: ['purchases', 'keep_rule'] }, { ...sk(80003), from: ['purchases'] },
+      { ...sk(80001), from: ['purchases'] }, { ...sk(80004), from: ['purchases'] }],
+    veterans: { items, total: items.length, offset: 0, limit: 25 },
+    freshness: { reference: refFresh, veterans: rosterFresh('veterans') } };
+  }
   const e = new Error(`Outil inconnu : ${name}`);
   e.status = 404;
   throw e;

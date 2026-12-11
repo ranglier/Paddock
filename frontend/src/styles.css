@@ -236,3 +236,14 @@ ul.plain li { padding: 2px 0; }
 ul.indent { padding-left: 14px; border-left: 2px solid var(--line); }
 .family h3 { margin-top: 10px; }
 .actions button.primary { width: auto; flex: 1; }
+.candidate + .candidate { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 4px; }
+.candidate h3 { margin-bottom: 0; }
+th.sticky { position: sticky; left: 0; z-index: 1; background: var(--surface); max-width: 150px; white-space: normal; }
+thead th.sticky { background: var(--bg); }
+.apt { white-space: nowrap; margin-right: 8px; }
+.apts { display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.apts .apt { margin: 0; }
+.rows.links a { position: relative; padding-right: 22px; }
+.rows.links a::after {
+  content: '>'; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); color: var(--muted);
+}
