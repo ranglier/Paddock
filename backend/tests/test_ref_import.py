@@ -130,3 +130,35 @@ class ImportTest(DbTestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ref_skills", result.stdout)
         self.assertEqual(self.conn().execute("SELECT COUNT(*) FROM ref_imports").fetchone()[0], 1)
+
+
+class UntrustedOpenTest(DbTestCase):
+    """Revue de sécurité, B1 : base reçue ouverte en mode défensif, chemin échappé dans l'URI."""
+
+    def test_path_with_uri_characters(self) -> None:
+        folder = self.data_dir / "dossier?mode=rwc#x%41"
+        folder.mkdir()
+        master = write_master(folder / "master ?#%.mdb")
+        summary = import_master(self.db_path, master)
+        self.assertEqual(summary["tables"]["ref_skills"]["added"], 9)
+        from paddock.ref import pipeline
+        pipeline.check_master(master)
+
+    def test_opened_defensively(self) -> None:
+        import sqlite3
+        from paddock.core import db
+        from paddock.ref.importer import Source
+        from paddock.watch import diff
+        master = write_master(self.data_dir / "master.mdb")
+        source = Source(master)
+        try:
+            for conn in (source.conn, diff.open_read_only(master), db.open_untrusted(master)):
+                self.assertEqual(conn.execute("PRAGMA trusted_schema").fetchone()[0], 0)
+                self.assertEqual(conn.execute("PRAGMA query_only").fetchone()[0], 1)
+                self.assertTrue(conn.getconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE))
+                with self.assertRaises(sqlite3.OperationalError):
+                    conn.execute("CREATE TABLE essai (x)")
+                if conn is not source.conn:
+                    conn.close()
+        finally:
+            source.close()

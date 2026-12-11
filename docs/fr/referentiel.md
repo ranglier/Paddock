@@ -11,8 +11,10 @@ Code : `backend/paddock/ref/` (`importer.py`, `conditions.py`, `queries.py`, `to
 python -m paddock.ref.importer --db <base Paddock> <master.mdb> [--resource-version <version>]
 ```
 
-- `master.mdb` est ouvert en lecture seule (`file:…?mode=ro`). Son empreinte SHA-256 et sa taille sont journalisées
-  dans `ref_imports`, avec la durée, le résumé par table et les avertissements.
+- `master.mdb` est ouvert en lecture seule et en mode défensif (`core.db.open_untrusted` : chemin échappé dans
+  l'URI `file:…?mode=ro`, `trusted_schema=OFF`, `SQLITE_DBCONFIG_DEFENSIVE`, `query_only`). Son empreinte SHA-256
+  et sa taille sont journalisées dans `ref_imports`, avec la durée, le résumé par table et les avertissements. Un
+  `master.mdb` envoyé n'est importé que pour un administrateur (sauf `PADDOCK_REF_UPLOAD=any`).
 - Upsert table par table, dans une seule transaction : ligne ajoutée, modifiée, inchangée, ou retirée. Une ligne
   disparue de `master.mdb` n'est pas supprimée : `retired_at` est renseigné ; si elle revient, il est remis à NULL
   (comptée « modifiée »). Les lectures ignorent les lignes retirées.

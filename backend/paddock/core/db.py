@@ -17,6 +17,7 @@ import weakref
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, TypeVar
+from urllib.parse import quote
 from collections.abc import Callable, Iterator
 
 import anyio
@@ -94,6 +95,28 @@ def connect(db_path: Path, timeout: float | None = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute(f"PRAGMA busy_timeout = {int(timeout * 1000)}")
+    return conn
+
+
+def open_untrusted(path: Path) -> sqlite3.Connection:
+    """Ouvre en lecture seule une base SQLite reçue de l'extérieur (master.mdb envoyé, copie gardée) : chemin échappé
+    dans l'URI (un « ? » ou un « # » du chemin ne devient pas un paramètre), mode défensif (SQLITE_DBCONFIG_DEFENSIVE),
+    schéma non approuvé (trusted_schema=OFF : ni fonction à effet de bord ni table virtuelle depuis une vue ou un
+    déclencheur de la base reçue), query_only. Revue de sécurité, B1. FileNotFoundError si le fichier n'existe pas."""
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f"Fichier introuvable : {path.name}")
+    conn = sqlite3.connect(f"file:{quote(str(path.resolve()))}?mode=ro", uri=True, isolation_level=None)
+    try:
+        if hasattr(sqlite3, "SQLITE_DBCONFIG_DEFENSIVE"):
+            conn.setconfig(sqlite3.SQLITE_DBCONFIG_DEFENSIVE, True)
+        if hasattr(sqlite3, "SQLITE_DBCONFIG_TRUSTED_SCHEMA"):
+            conn.setconfig(sqlite3.SQLITE_DBCONFIG_TRUSTED_SCHEMA, False)
+        conn.execute("PRAGMA trusted_schema = OFF")
+        conn.execute("PRAGMA query_only = ON")
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 

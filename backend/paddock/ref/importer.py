@@ -80,7 +80,7 @@ class Source:
     """master.mdb ouvert en lecture seule ; avertissements des tables et colonnes manquantes."""
 
     def __init__(self, path: Path) -> None:
-        self.conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        self.conn = db.open_untrusted(path)
         self.conn.row_factory = sqlite3.Row
         self.tables = {r[0] for r in self.conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         self.warnings: list[str] = []

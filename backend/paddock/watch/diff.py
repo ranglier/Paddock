@@ -17,8 +17,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Iterable, Sequence
-from urllib.parse import quote
 
+from paddock.core import db
 from paddock.watch.alerts import ANNOUNCEMENTS_URL, create_alert
 
 # Tables qui portent l'équilibrage ; noms et clés vérifiés sur le master.mdb Global de décembre 2026.
@@ -63,13 +63,8 @@ def _ident(name: str) -> str:
 
 
 def open_read_only(path: Path) -> sqlite3.Connection:
-    """Ouvre un fichier SQLite sans pouvoir l'écrire ni le créer."""
-    path = Path(path)
-    if not path.is_file():
-        raise FileNotFoundError(f"Fichier introuvable : {path.name}")
-    conn = sqlite3.connect(f"file:{quote(str(path.resolve()))}?mode=ro", uri=True)
-    conn.execute("PRAGMA query_only = ON")
-    return conn
+    """Ouvre un fichier SQLite sans pouvoir l'écrire ni le créer, en mode défensif (core.db.open_untrusted)."""
+    return db.open_untrusted(path)
 
 
 def _tables(conn: sqlite3.Connection) -> set[str]:
