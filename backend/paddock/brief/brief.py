@@ -81,7 +81,7 @@ def _category(distance: int | None, explicit: Any) -> tuple[str | None, str | No
         return common.canonical(explicit, common.DISTANCE_CATEGORIES, "distance_category"), "fournie"
     if distance is None:
         return None, None
-    return common.distance_category(distance), common.DISTANCE_CATEGORY_SOURCE
+    return common.distance_category(distance), common.distance_category_source(distance)
 
 
 def resolve_target(conn: sqlite3.Connection, args: dict[str, Any], ref_loaded: bool) -> Target:

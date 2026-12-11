@@ -32,9 +32,19 @@ VETERAN_APT_COLUMNS = {"turf": "apt_turf", "dirt": "apt_dirt", "sprint": "apt_sh
 CARD_APT_COLUMNS = {"turf": "apt_turf", "dirt": "apt_dirt", "sprint": "apt_short", "mile": "apt_mile",
                     "medium": "apt_medium", "long": "apt_long", "front": "apt_front", "pace": "apt_pace",
                     "late": "apt_late", "end": "apt_end"}
-# Bornes des catégories de distance. Statut : usage courant de la communauté, non vérifié dans master.mdb.
+# Catégories de distance (intégration C7). master.mdb ne porte aucune table qui relie une distance en mètres à sa
+# catégorie (race_course_set n'a que la distance ; distance_type n'existe que dans les conditions des skills).
+# Source : Umamusume Global Reference Document, section « Team Trials Race Frequencies », qui range chaque distance
+# courue dans sa catégorie (statut « document » ; la section Dirt, toujours en Mile, n'est pas reprise). Les distances
+# absentes de cette liste (1150, 1300, 1700, 1900, 2100 m dans race_course_set) sont rangées par les bornes qui
+# séparent les catégories documentées : statut « heuristique ».
+DOCUMENTED_DISTANCES = {1000: "sprint", 1200: "sprint", 1400: "sprint", 1500: "mile", 1600: "mile", 1800: "mile",
+                        2000: "medium", 2200: "medium", 2300: "medium", 2400: "medium", 2500: "long", 2600: "long",
+                        3000: "long", 3200: "long", 3400: "long", 3600: "long"}
 DISTANCE_BOUNDS = ((1400, "sprint"), (1800, "mile"), (2400, "medium"))
-DISTANCE_CATEGORY_SOURCE = "déduite de la distance (usage courant, non vérifié dans master.mdb)"
+DISTANCE_DOCUMENT = "Umamusume Global Reference Document, « Team Trials Race Frequencies »"
+DISTANCE_CATEGORY_SOURCE = (f"déduite de la distance (statut : document pour les distances listées par "
+                            f"{DISTANCE_DOCUMENT}, heuristique entre deux d'entre elles)")
 # factor_type : 1 stats (étincelles bleues), 2 aptitudes (roses) ; vérifié par les noms des facteurs dans master.mdb.
 BLUE_FACTOR_TYPE = 1
 PINK_FACTOR_TYPE = 2
@@ -56,7 +66,16 @@ def letter_value(value: Any, field: str) -> int:
     return LETTERS.index(text) + 1
 
 
+def distance_category_source(meters: int) -> str:
+    """Source et statut de distance_category(meters)."""
+    if meters in DOCUMENTED_DISTANCES:
+        return f"déduite de la distance (statut : document ; {DISTANCE_DOCUMENT})"
+    return ("déduite de la distance (statut : heuristique ; distance absente du document, rangée par les bornes "
+            "des catégories documentées)")
+
+
 def distance_category(meters: int) -> str:
+    """Catégorie d'une distance en mètres : voir DOCUMENTED_DISTANCES (document) et DISTANCE_BOUNDS (heuristique)."""
     for bound, name in DISTANCE_BOUNDS:
         if meters <= bound:
             return name
