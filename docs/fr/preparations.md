@@ -1,5 +1,14 @@
 # Préparations de Champions Meeting et dossier d'une cible
 
+## Changements depuis la première version
+
+- `cm_brief` : plafonds par défaut réduits (`umas` 25, `supports` 30, `veterans` 15) pour garder la réponse
+  lisible ; les maximums ne changent pas. Dans `lineage`, plus de `title` (déjà compris dans `name`).
+- `cm_brief` : `target.cm.found` vaut `true` pour un CM trouvé ; `sparks.unclassified` liste des identifiants de
+  facteurs ; `distance_category_source` vaut `fournie` quand la catégorie est donnée.
+- `run_compare` : à date de rattachement égale, ordre d'insertion (et non identifiant du vétéran).
+- `name` d'une uma ou d'une carte : nom complet du référentiel, tenue comprise.
+
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
 
@@ -386,7 +395,8 @@ Le dossier d'une cible en un appel (cadrage, section 6 ; étapes 1 à 3 de la m�
 
 `freshness` et `missing` sont toujours renvoyés.
 
-Plafonds par page (défaut / maximum) : `umas` 40 / 60, `supports` 60 / 60, `veterans` 25 / 50, `knowledge` 20 / 50.
+Plafonds par page (défaut / maximum) : `umas` 25 / 60, `supports` 30 / 60, `veterans` 15 / 50, `knowledge` 20 / 50.
+Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète par défaut pèse environ 80 Ko.
 
 ### Sortie
 
@@ -397,7 +407,8 @@ Plafonds par page (défaut / maximum) : `umas` 40 / 60, `supports` 60 / 60, `vet
   "target": {
     "source": "cm",
     "cm": {"id": 22, "name": "Test Cup", "start_at": "…", "end_at": "…", "date_status": "confirmed",
-           "date_source": "master.mdb", "rounds": [{"id": 1, "round": 1, "start_at": "…", "end_at": "…"}]},
+           "date_source": "master.mdb", "found": true,
+           "rounds": [{"id": 1, "round": 1, "start_at": "…", "end_at": "…"}]},
     "races": [{"round_id": 0, "race_instance_id": 600026, "race_name": "Test Cup Race", "season": 4,
                "weather": 4, "ground_condition": 3}],
     "course": {"course_id": 10611, "track_id": 10006, "track_name": "Test Racecourse", "distance": 1600,
@@ -422,7 +433,7 @@ Plafonds par page (défaut / maximum) : `umas` 40 / 60, `supports` 60 / 60, `vet
                                  "surface_required": null}},
       "skills": [{"skill_id": 290001, "name": "Front Push", "need_rank": 0}]
     }],
-    "total": 3, "offset": 0, "limit": 40, "next_offset": null
+    "total": 3, "offset": 0, "limit": 25, "next_offset": null
   },
   "supports": {
     "items": [{
@@ -433,7 +444,7 @@ Plafonds par page (défaut / maximum) : `umas` 40 / 60, `supports` 60 / 60, `vet
     }],
     "constraints": {"ground_type": 2, "distance_type": 2, "running_style": 2},
     "rule": "compatible : une branche de la condition n'est contredite ni par le style, ni par la distance, …",
-    "total": 2, "offset": 0, "limit": 60, "next_offset": null
+    "total": 2, "offset": 0, "limit": 30, "next_offset": null
   },
   "veterans": {
     "filter": {"surface": "dirt", "distance": "mile", "style": "pace", "min": "A", "applied": true},
@@ -445,11 +456,10 @@ Plafonds par page (défaut / maximum) : `umas` 40 / 60, `supports` 60 / 60, `vet
       "tags": ["keep_parent"],
       "sparks": {"blue": [{"factor_id": 103, "name": "Speed", "stars": 3}],
                  "pink": [{"factor_id": 3301, "name": "Medium", "stars": 1}], "unclassified": []},
-      "lineage": [{"position_id": 10, "role": "parent 1", "card_id": 900201, "name": "Beta Comet",
-                   "title": "[Iron Test]",
+      "lineage": [{"position_id": 10, "role": "parent 1", "card_id": 900201, "name": "[Iron Test] Beta Comet",
                    "sparks": {"blue": [], "pink": [], "unclassified": []}}]
     }],
-    "total": 1, "offset": 0, "limit": 25, "next_offset": null
+    "total": 1, "offset": 0, "limit": 15, "next_offset": null
   },
   "knowledge": {
     "objects": [{"type": "cm", "key": "22"}, {"type": "track", "key": "10006"}, {"type": "uma", "key": "900101"}],
@@ -468,6 +478,7 @@ Plafonds par page (défaut / maximum) : `umas` 40 / 60, `supports` 60 / 60, `vet
 
 Détails :
 
+- `target.distance_category_source` : `fournie` si la catégorie est donnée en entrée, sinon la règle de déduction.
 - `target.source` : `cm` ou `free`. Pour une cible libre, `cm`, `races` et `course` valent `null`. Pour un CM dont
   les manches ont des courses différentes, `course` vaut `null` et `missing` contient `track_unknown`.
 - `umas` : toutes les umas possédées, par `card_id`. Aptitudes de base de la carte (rareté de base du référentiel)
@@ -480,9 +491,12 @@ Détails :
 - `veterans` : vétérans en jeu (pas les sortis) dont les aptitudes de surface, de catégorie de distance et de style
   (si donné) sont au moins `min_aptitude`, par identifiant. `sparks` : facteurs propres (bleus : `factor_type` 1,
   stats ; roses : `factor_type` 2, aptitudes ; codes vérifiés par les noms des facteurs dans master.mdb ;
-  `unclassified` si le facteur est absent du référentiel). `lineage` : les six ancêtres (positions 10, 11, 12, 20,
-  21, 22) avec leurs étincelles bleues et roses. Si la cible n'a ni surface ni distance connues, `filter.applied`
-  vaut `false` et la liste n'est pas filtrée.
+  `unclassified` : identifiants des facteurs absents du référentiel). `lineage` : les six ancêtres (positions 10, 11,
+  12, 20, 21, 22) avec leurs étincelles bleues et roses. Si la cible n'a ni surface ni distance connues,
+  `filter.applied` vaut `false` et la liste n'est pas filtrée.
+  `aptitudes` : lettres de la surface, de la catégorie de distance et du style demandé (les quatre styles si aucun
+  style n'est donné ; les dix aptitudes si le filtre n'est pas appliqué). `tags` : étiquettes de l'annotation du
+  roster (`keep_parent`, `candidate`, `reserve`).
 - `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
   (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles
   (niveau `rule`). Tri de l'hygiène (état, statut, échéance, âge), texte coupé à 400 caractères (`truncated`).

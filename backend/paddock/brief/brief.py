@@ -1,0 +1,385 @@
+"""cm_brief : le dossier d'une cible en un appel (cadrage, sections 2 et 6).
+
+Rassemble des faits datés : la cible (CM du référentiel ou cible libre), les umas possédées avec leurs aptitudes de
+base et la condition de leur unique, les cartes support possédées avec la part de leurs indices compatible avec la
+cible, les vétérans en jeu qui ont les aptitudes de la cible avec leur lignée, les notes de connaissance liées.
+Aucun score, aucun tri par qualité : les listes sont triées par identifiant, les notes selon l'hygiène.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from dataclasses import dataclass
+from typing import Any
+
+from paddock.core.toolkit import ToolError
+from paddock.knowledge import hygiene
+from paddock.knowledge import model as knowledge
+from paddock.prep import common
+from paddock.ref import conditions
+from paddock.ref import queries as ref_queries
+from paddock.roster import queries as roster_queries
+
+SECTIONS = ("target", "umas", "supports", "veterans", "knowledge")
+# Rubrique -> (taille de page par défaut, maximum).
+PAGES = {"umas": (25, 60), "supports": (30, 60), "veterans": (15, 50), "knowledge": (20, 50)}
+NOTE_CHARS = 400
+ANCESTORS = (10, 11, 12, 20, 21, 22)
+NOTICE = ("Des faits seulement : aucune note, aucun classement. Les listes sont triées par identifiant, les notes de "
+          "connaissance selon l'hygiène (état, statut, échéance, âge).")
+MISSING = {
+    "reference_empty": "Référentiel vide : importer master.mdb (noms, aptitudes de base, conditions, indices)",
+    "cm_unknown": "CM absent du référentiel",
+    "track_unknown": "Piste de la cible inconnue (CM absent ou courses différentes selon les manches)",
+    "roster_umas_empty": "Aucune uma dans le roster du compte",
+    "roster_supports_empty": "Aucune carte support dans le roster du compte",
+    "roster_veterans_empty": "Aucun vétéran dans le roster du compte",
+}
+
+
+@dataclass
+class Target:
+    source: str
+    surface: str | None
+    distance: int | None
+    category: str | None
+    category_source: str | None
+    style: str | None
+    cm: dict[str, Any] | None = None
+    course: dict[str, Any] | None = None
+    races: list[dict[str, Any]] | None = None
+    track_id: int | None = None
+
+
+def _page(args: dict[str, Any], section: str) -> tuple[int, int]:
+    default, maximum = PAGES[section]
+    page = (args.get("page") or {}).get(section) or {}
+    if not isinstance(page, dict):
+        raise ToolError(f"page.{section} : objet {{offset, limit}} attendu")
+    offset = common.integer(page.get("offset", 0), f"page.{section}.offset", 0)
+    limit = common.integer(page.get("limit", default), f"page.{section}.limit", 1)
+    return offset, min(limit, maximum)
+
+
+def _paged(items: list[Any], total: int, offset: int, limit: int, **extra: Any) -> dict[str, Any]:
+    return {**extra, "items": items, "total": total, "offset": offset, "limit": limit,
+            "next_offset": offset + limit if offset + limit < total else None}
+
+
+# --- Cible ---------------------------------------------------------------------------------------------------
+
+def _style(args: dict[str, Any]) -> str | None:
+    raw = args.get("style")
+    if raw is None and isinstance(args.get("target"), dict):
+        raw = args["target"].get("style")
+    return None if raw in (None, "") else common.canonical(raw, common.STYLES, "style")
+
+
+def _category(distance: int | None, explicit: Any) -> tuple[str | None, str | None]:
+    if explicit not in (None, ""):
+        return common.canonical(explicit, common.DISTANCE_CATEGORIES, "distance_category"), "fournie"
+    if distance is None:
+        return None, None
+    return common.distance_category(distance), common.DISTANCE_CATEGORY_SOURCE
+
+
+def resolve_target(conn: sqlite3.Connection, args: dict[str, Any], ref_loaded: bool) -> Target:
+    has_cm = args.get("cm_id") is not None
+    has_free = args.get("target") is not None
+    if has_cm == has_free:
+        raise ToolError("Indiquer cm_id ou target (surface et distance), l'un ou l'autre")
+    style = _style(args)
+    if has_free:
+        free = args["target"]
+        if not isinstance(free, dict):
+            raise ToolError("target : objet {surface, distance, distance_category, style} attendu")
+        extra = sorted(set(free) - {"surface", "distance", "distance_category", "style"})
+        if extra:
+            raise ToolError(f"target : champs inconnus {', '.join(extra)}")
+        surface = common.canonical(free.get("surface"), common.SURFACES, "target.surface")
+        if free.get("distance") is None:
+            raise ToolError("target.distance : distance en mètres obligatoire")
+        distance = common.integer(free.get("distance"), "target.distance", 1000, 4000)
+        category, source = _category(distance, free.get("distance_category"))
+        return Target("free", surface, distance, category, source, style)
+    cm_id = common.integer(args["cm_id"], "cm_id", 1)
+    data = ref_queries.cm(conn, cm_id) if ref_loaded else None
+    if data is None:
+        if ref_loaded:
+            raise ToolError(f"CM {cm_id} inconnu dans le référentiel")
+        return Target("cm", None, None, None, None, style, cm={"id": cm_id, "found": False})
+    course = data.get("course")
+    cm = {"id": cm_id, "name": data["name"], "start_at": data["start_at"], "end_at": data["end_at"],
+          "date_status": "confirmed", "date_source": "master.mdb", "found": True,
+          "rounds": data["rounds"]}
+    races = [{"round_id": r["round_id"], "race_instance_id": r["race_instance_id"], "race_name": r.get("race_name"),
+              "season": r["season"], "weather": r["weather"], "ground_condition": r["ground_condition"]}
+             for r in data["races"]]
+    if not course:
+        return Target("cm", None, None, None, None, style, cm=cm, races=races)
+    course_out = {"course_id": course["id"], "track_id": course["track_id"], "track_name": course["track_name"],
+                  "distance": course["distance"], "surface": course["surface"], "turn": course["turn"],
+                  "turn_label": course["turn_label"], "inout": course["inout"]}
+    category, source = _category(course["distance"], None)
+    return Target("cm", course["surface"], course["distance"], category, source, style, cm=cm, course=course_out,
+                  races=races, track_id=course["track_id"])
+
+
+def _codes(target: Target) -> dict[str, int]:
+    codes = {}
+    if target.surface:
+        codes[conditions.GROUND_VAR] = common.SURFACE_CODES[target.surface]
+    if target.category:
+        codes[conditions.DISTANCE_VAR] = common.DISTANCE_CODES[target.category]
+    if target.style:
+        codes[conditions.STYLE_VAR] = common.STYLE_CODES[target.style]
+    return codes
+
+
+def target_section(target: Target) -> dict[str, Any]:
+    return {
+        "source": target.source, "cm": target.cm, "races": target.races, "course": target.course,
+        "surface": target.surface, "distance": target.distance, "distance_category": target.category,
+        "distance_category_source": target.category_source, "style": target.style, "codes": _codes(target),
+        "notice": "season, weather, ground_condition : codes bruts de race_condition (voir docs/fr/referentiel.md)",
+    }
+
+
+# --- Umas possédées ------------------------------------------------------------------------------------------
+
+def _uma_item(conn: sqlite3.Connection, row: sqlite3.Row, target: Target, names: common.Names) -> dict[str, Any]:
+    card = conn.execute("SELECT * FROM ref_uma_cards WHERE id = ? AND retired_at IS NULL",
+                        (row["card_id"],)).fetchone()
+    item: dict[str, Any] = {"card_id": row["card_id"], "name": None, "title": None, "rarity": row["rarity"],
+                            "talent_level": row["talent_level"], "in_reference": card is not None,
+                            "aptitudes": None, "unique_skill": None, "skills": []}
+    if card is None:
+        return item
+    item.update(name=card["name"], title=card["title"])
+
+    def grade(key: str) -> str | None:
+        return common.letter(card[common.CARD_APT_COLUMNS[key]])
+
+    item["aptitudes"] = {
+        "surface": {k: grade(k) for k in ([target.surface] if target.surface else common.SURFACES)},
+        "distance": {k: grade(k) for k in ([target.category] if target.category else common.DISTANCE_CATEGORIES)},
+        "styles": {k: grade(k) for k in common.STYLES},
+    }
+    if card["unique_skill_id"]:
+        blocks = ref_queries.skill_blocks(conn, card["unique_skill_id"])
+        flags = conditions.profile(blocks)
+        flags.pop("rule", None)
+        item["unique_skill"] = {"id": card["unique_skill_id"], "name": names.skill(card["unique_skill_id"]),
+                                "conditions": [{"precondition": p or None, "condition": c} for p, c in blocks],
+                                "flags": flags}
+    item["skills"] = [{"skill_id": r["skill_id"], "name": r["name"], "need_rank": r["need_rank"]}
+                      for r in conn.execute("""SELECT s.skill_id, k.name, s.need_rank FROM ref_uma_card_skills s
+                                               LEFT JOIN ref_skills k ON k.id = s.skill_id
+                                               WHERE s.card_id = ? AND s.retired_at IS NULL
+                                               ORDER BY s.need_rank, s.skill_id""", (row["card_id"],))]
+    return item
+
+
+def umas_section(conn: sqlite3.Connection, account_id: int, target: Target, names: common.Names,
+                 page: tuple[int, int]) -> dict[str, Any]:
+    offset, limit = page
+    total = conn.execute("SELECT COUNT(*) FROM roster_umas WHERE account_id = ?", (account_id,)).fetchone()[0]
+    rows = conn.execute("SELECT * FROM roster_umas WHERE account_id = ? ORDER BY card_id LIMIT ? OFFSET ?",
+                        (account_id, limit, offset)).fetchall()
+    return _paged([_uma_item(conn, r, target, names) for r in rows], total, offset, limit)
+
+
+# --- Cartes support possédées --------------------------------------------------------------------------------
+
+def supports_section(conn: sqlite3.Connection, account_id: int, target: Target, names: common.Names,
+                     page: tuple[int, int]) -> dict[str, Any]:
+    offset, limit = page
+    codes = _codes(target)
+    total = conn.execute("SELECT COUNT(*) FROM roster_supports WHERE account_id = ?", (account_id,)).fetchone()[0]
+    rows = conn.execute("SELECT * FROM roster_supports WHERE account_id = ? ORDER BY support_card_id "
+                        "LIMIT ? OFFSET ?", (account_id, limit, offset)).fetchall()
+    items = []
+    for row in rows:
+        info = names.support(row["support_card_id"])
+        hints = None
+        if info is not None:
+            found = ref_queries.support_card_hints(conn, row["support_card_id"],
+                                                   style=codes.get(conditions.STYLE_VAR),
+                                                   distance=codes.get(conditions.DISTANCE_VAR),
+                                                   surface=codes.get(conditions.GROUND_VAR))
+            hints = {"total": found["total"], "compatible": found["compatible"],
+                     "incompatible": [{"skill_id": h["skill_id"], "name": h["name"], "conflicts": h["conflicts"]}
+                                      for h in found["hints"] if not h["compatible"]]}
+        items.append({"support_card_id": row["support_card_id"], "name": (info or {}).get("name"),
+                      "title": (info or {}).get("title"), "type_label": (info or {}).get("type_label"),
+                      "rarity": (info or {}).get("rarity"), "level": row["level"],
+                      "limit_break_count": row["limit_break_count"], "hints": hints})
+    return _paged(items, total, offset, limit, constraints=codes,
+                  rule="compatible : une branche de la condition n'est contredite ni par le style, ni par la "
+                       "distance, ni par la surface de la cible ; les autres variables ne comptent pas. Fait "
+                       "mécanique (voir docs/fr/referentiel.md), pas un jugement.")
+
+
+# --- Vétérans ------------------------------------------------------------------------------------------------
+
+def _sparks(factor_ids: list[int], names: common.Names) -> dict[str, list[Any]]:
+    out: dict[str, list[Any]] = {"blue": [], "pink": [], "unclassified": []}
+    for factor_id in factor_ids:
+        info = names.factor(factor_id)
+        if info is None:
+            out["unclassified"].append(factor_id)
+            continue
+        entry = {"factor_id": factor_id, "name": info["name"], "stars": info["rarity"]}
+        if info["factor_type"] == common.BLUE_FACTOR_TYPE:
+            out["blue"].append(entry)
+        elif info["factor_type"] == common.PINK_FACTOR_TYPE:
+            out["pink"].append(entry)
+    return out
+
+
+def veterans_section(conn: sqlite3.Connection, account_id: int, target: Target, names: common.Names,
+                     minimum: int, page: tuple[int, int]) -> dict[str, Any]:
+    offset, limit = page
+    where, params = ["v.account_id = ?", "v.left_at IS NULL"], [account_id]
+    keys: list[str] = []
+    applied = bool(target.surface and target.category)
+    if applied:
+        keys = [target.surface, target.category]
+        if target.style:
+            keys.append(target.style)
+        for key in keys:
+            where.append(f"v.{common.VETERAN_APT_COLUMNS[key]} >= ?")
+            params.append(minimum)
+    shown = (keys if target.style else keys + list(common.STYLES)) if applied else list(common.VETERAN_APT_COLUMNS)
+    clause = " AND ".join(where)
+    total = conn.execute(f"SELECT COUNT(*) FROM roster_veterans v WHERE {clause}", params).fetchone()[0]
+    rows = conn.execute(f"""SELECT v.*, n.keep_parent, n.candidate, n.reserve FROM roster_veterans v
+                            LEFT JOIN roster_veteran_notes n ON n.account_id = v.account_id
+                                 AND n.trained_chara_id = v.trained_chara_id
+                            WHERE {clause} ORDER BY v.trained_chara_id LIMIT ? OFFSET ?""",
+                        [*params, limit, offset]).fetchall()
+    items = []
+    for row in rows:
+        key = (account_id, row["trained_chara_id"])
+        factors: dict[int, list[int]] = {}
+        for f in conn.execute("SELECT position_id, factor_id FROM roster_veteran_factors WHERE account_id = ? "
+                              "AND trained_chara_id = ? ORDER BY rowid", key):
+            factors.setdefault(f["position_id"], []).append(f["factor_id"])
+        ancestors = {a["position_id"]: a["card_id"] for a in conn.execute(
+            "SELECT position_id, card_id FROM roster_veteran_ancestors WHERE account_id = ? AND trained_chara_id = ?",
+            key)}
+        uma = names.uma(row["card_id"]) or {}
+        items.append({
+            "id": row["trained_chara_id"], "card_id": row["card_id"], "name": uma.get("name"),
+            "title": uma.get("title"), "rank_score": row["rank_score"], "created_at": row["created_at"],
+            "scenario_id": row["scenario_id"], "stats": {k: row[k] for k in common.STATS},
+            "aptitudes": {k: common.letter(row[common.VETERAN_APT_COLUMNS[k]]) for k in shown},
+            "tags": [t for t in ("keep_parent", "candidate", "reserve") if row[t]],
+            "sparks": _sparks(factors.get(0, []), names),
+            "lineage": [{"position_id": p, "role": roster_queries.ANCESTOR_ROLES[p], "card_id": ancestors[p],
+                         "name": (names.uma(ancestors[p]) or {}).get("name"),
+                         "sparks": _sparks(factors.get(p, []), names)}
+                        for p in ANCESTORS if p in ancestors],
+        })
+    filt = {"surface": target.surface, "distance": target.category, "style": target.style,
+            "min": common.LETTERS[minimum - 1], "applied": applied}
+    return _paged(items, total, offset, limit, filter=filt)
+
+
+# --- Connaissance --------------------------------------------------------------------------------------------
+
+def knowledge_objects(conn: sqlite3.Connection, account_id: int, target: Target) -> list[tuple[str, str]]:
+    objects: list[tuple[str, str]] = []
+    if target.cm and target.cm.get("found"):
+        objects.append(("cm", str(target.cm["id"])))
+    if target.track_id is not None:
+        objects.append(("track", str(target.track_id)))
+    for row in conn.execute("""SELECT u.card_id, c.chara_id FROM roster_umas u
+                               LEFT JOIN ref_uma_cards c ON c.id = u.card_id
+                               WHERE u.account_id = ? ORDER BY u.card_id""", (account_id,)):
+        for key in (row["card_id"], row["chara_id"]):
+            if key is not None and ("uma", str(key)) not in objects:
+                objects.append(("uma", str(key)))
+    return objects
+
+
+def knowledge_section(conn: sqlite3.Connection, account_id: int, target: Target,
+                      page: tuple[int, int]) -> dict[str, Any]:
+    offset, limit = page
+    objects = knowledge_objects(conn, account_id, target)
+    keys = json.dumps([f"{t}:{k}" for t, k in objects])
+    rows = conn.execute(f"""
+        SELECT n.* FROM knowledge_notes n
+         WHERE {knowledge.visible_clause()} AND n.level IN ('fact', 'rule')
+           AND (n.level = 'rule' OR n.id IN (
+                SELECT l.note_id FROM knowledge_links l
+                 WHERE l.object_type = 'general'
+                    OR l.object_type || ':' || l.object_key IN (SELECT value FROM json_each(?))))""",
+                        (account_id, keys)).fetchall()
+    links = knowledge.links_of(conn, [r["id"] for r in rows])
+    notes = hygiene.order_notes(conn, [knowledge.note_dict(r, links[r["id"]]) for r in rows])
+    items = []
+    for note in notes[offset:offset + limit]:
+        body = note["body"]
+        truncated = len(body) > NOTE_CHARS
+        items.append({
+            "id": note["id"], "level": note["level"], "title": note["title"],
+            "text": body[:NOTE_CHARS].rstrip() + "…" if truncated else body, "truncated": truncated,
+            "status": note["status"], "status_label": note["status_label"], "state": note["state"],
+            "state_label": note["state_label"], "age_days": note["age_days"], "due": note["due"],
+            "due_reasons": note["due_reasons"], "links": note["links"],
+            "source": {"label": note["source_label"], "url": note["source_url"], "date": note["source_date"]},
+        })
+    return _paged(items, len(notes), offset, limit, objects=[{"type": t, "key": k} for t, k in objects])
+
+
+# --- Assemblage ----------------------------------------------------------------------------------------------
+
+def cm_brief(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> dict[str, Any]:
+    extra = sorted(set(args) - {"cm_id", "target", "style", "min_aptitude", "sections", "page"})
+    if extra:
+        raise ToolError(f"Arguments inconnus : {', '.join(extra)}")
+    sections = args.get("sections") or list(SECTIONS)
+    if not isinstance(sections, list) or any(s not in SECTIONS for s in sections):
+        raise ToolError(f"sections : liste attendue parmi {', '.join(SECTIONS)}")
+    page = args.get("page") or {}
+    if not isinstance(page, dict) or any(k not in PAGES for k in page):
+        raise ToolError(f"page : rubriques paginées {', '.join(PAGES)}")
+    minimum = common.letter_value(args.get("min_aptitude") or "A", "min_aptitude")
+    ref_loaded = common.ref_loaded(conn)
+    target = resolve_target(conn, args, ref_loaded)
+    names = common.Names(conn)
+    out: dict[str, Any] = {"request": {"cm_id": args.get("cm_id"), "target": args.get("target"),
+                                       "style": target.style, "min_aptitude": common.LETTERS[minimum - 1],
+                                       "sections": [s for s in SECTIONS if s in sections]}}
+    if "target" in sections:
+        out["target"] = target_section(target)
+    if "umas" in sections:
+        out["umas"] = umas_section(conn, account_id, target, names, _page(args, "umas"))
+    if "supports" in sections:
+        out["supports"] = supports_section(conn, account_id, target, names, _page(args, "supports"))
+    if "veterans" in sections:
+        out["veterans"] = veterans_section(conn, account_id, target, names, minimum, _page(args, "veterans"))
+    if "knowledge" in sections:
+        out["knowledge"] = knowledge_section(conn, account_id, target, _page(args, "knowledge"))
+    reference = ref_queries.last_import(conn) or {"imported_at": None, "source": "master.mdb",
+                                                  "note": "référentiel jamais importé"}
+    out["freshness"] = {"reference": reference,
+                        **{family: roster_queries.freshness(conn, account_id, family)
+                           for family in ("umas", "supports", "veterans")}}
+    missing = []
+    if not ref_loaded:
+        missing.append("reference_empty")
+    if target.cm is not None and not target.cm.get("found", True):
+        missing.append("cm_unknown")
+    if target.source == "cm" and target.course is None:
+        missing.append("track_unknown")
+    for family, table, extra_where in (("umas", "roster_umas", ""), ("supports", "roster_supports", ""),
+                                       ("veterans", "roster_veterans", " AND left_at IS NULL")):
+        if conn.execute(f"SELECT 1 FROM {table} WHERE account_id = ?{extra_where} LIMIT 1",
+                        (account_id,)).fetchone() is None:
+            missing.append(f"roster_{family}_empty")
+    out["missing"] = [{"code": code, "message": MISSING[code]} for code in missing]
+    out["notice"] = NOTICE
+    return out
