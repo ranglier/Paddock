@@ -1,0 +1,56 @@
+"""Consignes servies à Claude par le connecteur : instructions du serveur (réponse à initialize, courtes) et guide
+détaillé (ressource paddock://guide, composé à partir des registres de core/toolkit.py).
+
+Les règles reprennent celles du projet : ne jamais répondre de mémoire sur le jeu, raisonner sur le serveur Global,
+citer la source et donner le statut de chaque affirmation, lire la condition de l'unique et le document de référence
+avant de proposer des skills.
+"""
+
+from __future__ import annotations
+
+from . import toolkit
+
+GUIDE_URI = "paddock://guide"
+
+RULES = (
+    "Règles (toujours) :\n"
+    "- Ne jamais répondre de mémoire sur les mécaniques, la méta ou les données du jeu : s'appuyer sur les outils "
+    "de Paddock, sur le Umamusume Global Reference Document (mécaniques) et sur uma.moe (méta).\n"
+    "- Raisonner sur le serveur Global, jamais sur le serveur japonais.\n"
+    "- Citer la source de chaque affirmation et donner son statut : vérifié en jeu, document, guide ou "
+    "heuristique ; signaler ce qui n'est pas vérifié.\n"
+    "- Avant de proposer des skills : lire la condition de l'unique de l'uma et la section concernée du "
+    "Reference Document.\n"
+    "- Paddock fournit des faits datés et des calculs ; Claude fait la synthèse et rédige ; le joueur décide. "
+    "Dire la date de mise à jour des données utilisées."
+)
+
+INSTRUCTIONS = (
+    "Paddock : roster Umamusume Pretty Derby (serveur Global) du compte connecté et préparation des Champions "
+    "Meetings. Les données servies sont celles du seul compte qui a autorisé ce connecteur.\n"
+    "Outils : overview (état du compte, familles de données, volumes), search (plein texte), list (une famille, "
+    "filtres, offset, limit), get (un objet complet), ping (compte connecté), plus les outils propres listés par "
+    f"tools/list. Guide détaillé : ressource {GUIDE_URI}.\n"
+    f"{RULES}\n"
+    "Répondre dans la langue du joueur (français par défaut)."
+)
+
+
+def guide_text() -> str:
+    """Guide complet : règles, familles de données (kinds) et leurs filtres, outils propres des domaines."""
+    lines = ["# Guide du connecteur Paddock", "", RULES, "", "## Familles de données (kind)"]
+    if not toolkit.KINDS:
+        lines.append("Aucune pour l'instant.")
+    for kind in sorted(toolkit.KINDS.values(), key=lambda k: k.name):
+        scope = "référentiel commun" if kind.scope == "ref" else "données du compte"
+        lines.append(f"- {kind.name} ({scope}) : {kind.description}")
+        for name, description in sorted(kind.filters.items()):
+            lines.append(f"  - filtre {name} : {description}")
+    lines += ["", "## Outils propres"]
+    if not toolkit.TOOLS:
+        lines.append("Aucun pour l'instant.")
+    for tool in sorted(toolkit.TOOLS.values(), key=lambda t: t.name):
+        lines.append(f"- {tool.name}{' (écriture)' if tool.write else ''} : {tool.description}")
+    lines += ["", "## Pagination", f"list : offset et limit (au plus {toolkit.MAX_LIMIT}, {toolkit.DEFAULT_LIMIT} par "
+              "défaut) ; total donne le nombre d'objets. Préférer filtres et search à de longues listes."]
+    return "\n".join(lines)
