@@ -298,6 +298,12 @@ def race_instance(conn: sqlite3.Connection, instance_id: int) -> dict[str, Any] 
             "instance_name": inst["name"], **{k: v for k, v in base.items() if k not in ("id", "name")}}
 
 
+RACE_CONDITION_CODES = ("season, weather, ground_condition : codes bruts de race_condition. Dans les conditions de "
+                        "skills, weather 1 à 4 = sunny, cloudy, rainy, snowy, season 2 à 4 = summer, fall, winter "
+                        "et ground_condition 1 = firm (concordance avec les descriptions des skills) ; que "
+                        "race_condition suive le même codage n'est pas vérifié")
+
+
 def cm(conn: sqlite3.Connection, cm_id: int) -> dict[str, Any] | None:
     """Champions Meeting : dates, manches, course de chaque manche (piste, distance, surface, sens, conditions)."""
     data = _one(conn, f"SELECT * FROM ref_cms WHERE id = ? AND {ACTIVE}", (cm_id,))
@@ -313,8 +319,7 @@ def cm(conn: sqlite3.Connection, cm_id: int) -> dict[str, Any] | None:
     data["races"] = races
     courses = {r.get("course_set_id") for r in races}
     data["course"] = course(conn, courses.pop()) if len(courses) == 1 else None
-    data["codes"] = ("season, weather, ground_condition : codes bruts de race_condition ; sens non établi dans "
-                     "master.mdb pour cette table (voir docs/fr/referentiel.md)")
+    data["codes"] = RACE_CONDITION_CODES
     return data
 
 

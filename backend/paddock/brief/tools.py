@@ -13,8 +13,11 @@ def cm_brief(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return brief.cm_brief(ctx.conn, require_account(ctx), args or {})
 
 
-PAGE = {"type": "object", "properties": {"offset": {"type": "integer", "minimum": 0},
-                                         "limit": {"type": "integer", "minimum": 1}}}
+def _page(maximum: int, default: int) -> dict[str, Any]:
+    return {"type": "object", "properties": {
+        "offset": {"type": "integer", "minimum": 0},
+        "limit": {"type": "integer", "minimum": 1, "maximum": maximum,
+                  "description": f"{default} par défaut, {maximum} au plus (au-delà : ramené à {maximum})"}}}
 
 register_tool(Tool(
     name="cm_brief",
@@ -42,7 +45,8 @@ register_tool(Tool(
             "min_aptitude": {"type": "string", "enum": list(common.LETTERS),
                              "description": "lettre minimale des vétérans retenus (A par défaut)"},
             "sections": {"type": "array", "items": {"type": "string", "enum": list(brief.SECTIONS)}},
-            "page": {"type": "object", "properties": {k: PAGE for k in brief.PAGES}, "additionalProperties": False},
+            "page": {"type": "object", "additionalProperties": False,
+                     "properties": {k: _page(m, d) for k, (d, m) in brief.PAGES.items()}},
         },
     },
     handler=cm_brief,

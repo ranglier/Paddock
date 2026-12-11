@@ -132,7 +132,7 @@ def _get(kind: str, fetch: Callable[[Any, int], dict[str, Any] | None]) -> Calla
 
 SKILL_FILTERS = {
     "name": "nom contient (casse ignorée)",
-    "rarity": "rareté du jeu (1 blanc, 2 doré, 3 à 5 unique, 6 : voir la documentation)",
+    "rarity": "rareté du jeu (1 blanc, 2 doré, 3 à 5 unique, 6 : sens non établi)",
     "style": "la condition exige ce style (front, pace, late, end ou 1 à 4)",
     "distance": "la condition exige cette distance (sprint, mile, medium, long ou 1 à 4)",
     "surface": "la condition exige cette surface (turf, dirt ou 1, 2)",
@@ -222,7 +222,7 @@ SUPPORT_FILTERS = {
     "name": "nom complet contient", "id": "identifiant de carte", "chara_id": "personnage",
     "rarity": "rareté (1, 2, 3)",
     "type": "type d'entraînement : libellé (speed, stamina, power, guts, wit) ou command_id ; friend/group : "
-            "support_card_type 2/3 non libellés, voir la documentation",
+            "support_card_type 2/3 non libellés (probablement amie et groupe, non vérifié)",
     "hint_skill_id": "donne ce skill en indice",
     "style": "avec distance/surface : ajoute à chaque carte hints_total et hints_compatible",
     "distance": "voir style", "surface": "voir style",

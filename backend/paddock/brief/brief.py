@@ -153,7 +153,7 @@ def target_section(target: Target) -> dict[str, Any]:
         "source": target.source, "cm": target.cm, "races": target.races, "course": target.course,
         "surface": target.surface, "distance": target.distance, "distance_category": target.category,
         "distance_category_source": target.category_source, "style": target.style, "codes": _codes(target),
-        "notice": "season, weather, ground_condition : codes bruts de race_condition (voir docs/fr/referentiel.md)",
+        "notice": ref_queries.RACE_CONDITION_CODES,
     }
 
 
@@ -229,7 +229,7 @@ def supports_section(conn: sqlite3.Connection, account_id: int, target: Target, 
     return _paged(items, total, offset, limit, constraints=codes,
                   rule="compatible : une branche de la condition n'est contredite ni par le style, ni par la "
                        "distance, ni par la surface de la cible ; les autres variables ne comptent pas. Fait "
-                       "mécanique (voir docs/fr/referentiel.md), pas un jugement.")
+                       "mécanique, pas un jugement.")
 
 
 # --- Vétérans ------------------------------------------------------------------------------------------------
