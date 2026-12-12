@@ -84,6 +84,43 @@ def decorate(cond: dict[str, Any], names: common.Names) -> dict[str, Any]:
     return out
 
 
+def covering(conn: sqlite3.Connection, held: set[int]) -> dict[int, int]:
+    """Pour chaque skill que les skills possédés rendent « présent » : le skill possédé qui le couvre.
+
+    Un skill possédé se couvre lui-même, et couvre les niveaux strictement inférieurs du même skill : dans
+    master.mdb, les niveaux d'un skill (simple et double, blanc et doré) partagent un group_id et grade_value
+    croît avec le niveau, dans le même ordre que group_rate (statut : relevé sur les données du jeu, aucun écart
+    sur l'ensemble des groupes). La liste d'un vétéran ne porte que le niveau le plus haut : sans cette règle, un
+    skill attendu au niveau simple paraîtrait absent chez qui l'a au niveau double. La version à malus (grade_value négatif) ne couvre rien et n'est couverte par rien.
+    """
+    covers = {skill_id: skill_id for skill_id in held}
+    if not held:
+        return covers
+    marks = ",".join("?" * len(held))
+    levels = conn.execute(f"SELECT id, group_id, grade_value FROM ref_skills WHERE id IN ({marks})",
+                          sorted(held)).fetchall()
+    best: dict[int, tuple[int, int]] = {}
+    for row in levels:
+        if row["group_id"] is None or row["grade_value"] is None or row["grade_value"] <= 0:
+            continue
+        if row["group_id"] not in best or row["grade_value"] > best[row["group_id"]][0]:
+            best[row["group_id"]] = (row["grade_value"], row["id"])
+    for group_id, (grade, holder) in best.items():
+        lower = conn.execute("SELECT id FROM ref_skills WHERE group_id = ? AND grade_value > 0 AND grade_value < ?",
+                             (group_id, grade))
+        for row in lower:
+            covers.setdefault(row["id"], holder)
+    return covers
+
+
+def _held(facts: dict[str, Any], skill_ids: list[int]) -> tuple[list[int], list[int], dict[str, int]]:
+    """Skills attendus présents, absents, et ceux tenus par un niveau supérieur ({attendu: possédé})."""
+    covers = facts.get("covers") or {s: s for s in facts["skills"]}
+    present = [s for s in skill_ids if s in covers]
+    held_as = {str(s): covers[s] for s in present if covers[s] != s}
+    return present, [s for s in skill_ids if s not in covers], held_as
+
+
 def veteran_facts(conn: sqlite3.Connection, account_id: int, trained_id: int,
                   names: common.Names) -> dict[str, Any] | None:
     """Données d'un vétéran utiles à la règle. factors : None si un facteur propre est absent du référentiel."""
@@ -100,14 +137,15 @@ def veteran_facts(conn: sqlite3.Connection, account_id: int, trained_id: int,
             factors = None
             break
         factors.append({"group_id": info["group_id"], "stars": info["rarity"]})
-    return {"row": row, "skills": skills, "factors": factors,
+    return {"row": row, "skills": skills, "covers": covering(conn, skills), "factors": factors,
             "stats": {k: row[k] for k in common.STATS},
             "aptitudes": {k: common.letter(row[c]) for k, c in common.VETERAN_APT_COLUMNS.items()}}
 
 
 def evaluate(cond: dict[str, Any], facts: dict[str, Any] | None) -> dict[str, Any]:
-    """Évalue une condition. facts : {aptitudes (lettres), stats, skills (ensemble), factors ([{group_id, stars}]
-    ou None)} ; None si le vétéran manque."""
+    """Évalue une condition. facts : {aptitudes (lettres), stats, skills (ensemble), covers (voir covering ;
+    facultatif), factors ([{group_id, stars}] ou None)} ; None si le vétéran manque. held_as : skills attendus que le
+    vétéran tient par un niveau supérieur."""
     kind = cond["type"]
     out: dict[str, Any] = {"type": kind, "label": cond.get("label", "")}
     if kind == "aptitude_min":
@@ -123,16 +161,20 @@ def evaluate(cond: dict[str, Any], facts: dict[str, Any] | None) -> dict[str, An
         observed = None
         met = None
         if facts:
-            present = [s for s in cond["skill_ids"] if s in facts["skills"]]
-            observed = {"present": present, "absent": [s for s in cond["skill_ids"] if s not in facts["skills"]]}
-            met = len(present) == len(cond["skill_ids"])
+            present, absent, held_as = _held(facts, cond["skill_ids"])
+            observed = {"present": present, "absent": absent}
+            if held_as:
+                observed["held_as"] = held_as
+            met = not absent
     elif kind == "skills_count":
         out["expected"] = {"min": cond["min"], "skill_ids": cond["skill_ids"]}
         observed = None
         met = None
         if facts:
-            present = [s for s in cond["skill_ids"] if s in facts["skills"]]
+            present, _absent, held_as = _held(facts, cond["skill_ids"])
             observed = {"count": len(present), "present": present}
+            if held_as:
+                observed["held_as"] = held_as
             met = len(present) >= cond["min"]
     else:
         out["expected"] = {"factor_group_id": cond["factor_group_id"], "min_stars": cond["min_stars"]}

@@ -29,6 +29,15 @@ def expected_skills(purchases: list[dict[str, Any]], keep_rule: list[dict[str, A
     return [{"skill_id": s, "name": names.skill(s), "from": origin} for s, origin in found.items()]
 
 
+def _present(skill: dict[str, Any], covers: dict[int, int], names: common.Names) -> dict[str, Any]:
+    """Skill attendu présent ; held_as quand le vétéran le tient par un niveau supérieur (double, doré)."""
+    out = {"skill_id": skill["skill_id"], "name": skill["name"]}
+    holder = covers[skill["skill_id"]]
+    if holder != skill["skill_id"]:
+        out["held_as"] = {"skill_id": holder, "name": names.skill(holder)}
+    return out
+
+
 def run_compare(conn: sqlite3.Connection, account_id: int, run_id: Any, offset: int, limit: int) -> dict[str, Any]:
     row = model.run_row(conn, account_id, run_id)
     reader = model.Reader(conn, account_id)
@@ -52,15 +61,16 @@ def run_compare(conn: sqlite3.Connection, account_id: int, run_id: Any, offset: 
             gap = value - target if value is not None and target is not None else None
             stats[stat] = {"value": value, "target": target, "gap": gap}
         results = [{"index": i, **rules.evaluate(cond, facts)} for i, cond in enumerate(keep_rule)]
-        present = [s for s in expected if facts and s["skill_id"] in facts["skills"]]
-        absent = [s for s in expected if facts and s["skill_id"] not in facts["skills"]]
+        covers = facts["covers"] if facts else {}
+        present = [s for s in expected if s["skill_id"] in covers]
+        absent = [s for s in expected if facts and s["skill_id"] not in covers]
         items.append({
             "veteran_id": link["trained_chara_id"], "label": link["label"], "label_text": model.LABELS[link["label"]],
             "note": link["note"], "revision": link["revision"], "attached_at": link["created_at"],
             "found": facts is not None,
             "veteran": common.veteran_summary(facts["row"], names) if facts else None,
             "stats": stats, "rule": results, "rule_satisfied": rules.satisfied(results),
-            "skills": {"present": [{"skill_id": s["skill_id"], "name": s["name"]} for s in present],
+            "skills": {"present": [_present(s, covers, names) for s in present],
                        "absent": [{"skill_id": s["skill_id"], "name": s["name"]} for s in absent]},
         })
     return {
