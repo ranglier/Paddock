@@ -4,9 +4,9 @@ import { bridge } from '../api.js';
 import {
   APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, Segments, TableWrap, freshnessAt, useLoad,
 } from '../ui.jsx';
+import { CardTypeBadge, EffectBadge, EntityBadges, RarityBadge, SkillRarityBadge } from '../badges.jsx';
 
 const KINDS = { skill: 'Skills', uma: 'Umas', support_card: 'Cartes support' };
-const SUPPORT_RARITY = { 1: 'R', 2: 'SR', 3: 'SSR' };
 const DURATION = { permanent: 'permanente', instant: 'instantanée', unknown: 'inconnue' };
 const FLAG_LABELS = {
   depends_on_position: 'dépend de la position', depends_on_other_runner: 'dépend d\'une autre coureuse',
@@ -64,7 +64,7 @@ function SearchPage({ kind }) {
                 {list.map((it) => (
                   <li key={`${k}-${it.id}`}>
                     <a href={`#/ref/${k}/${it.id}`}>
-                      <strong>{it.label}</strong>
+                      <span className="row-head"><strong>{it.label}</strong><EntityBadges kind={k} item={it} /></span>
                       {it.snippet && <span className="muted small clamp">{it.snippet}</span>}
                     </a>
                   </li>
@@ -154,7 +154,7 @@ function ConditionBlock({ block }) {
           <tbody>
             {block.effects.map((e, i) => (
               <tr key={i}>
-                <td>{e.label || `type ${e.ability_type}`}</td>
+                <td><EffectBadge effect={e} /></td>
                 <td className="num">{e.value ?? '-'}{e.unit ? ` ${e.unit}` : ''}</td>
                 <td>{e.target_label || e.target_type || '-'}</td>
                 <td className="muted">{e.status || '-'}</td>
@@ -188,7 +188,10 @@ function SkillSheet({ id }) {
           <section className="card">
             <dl className="kv">
               <dt>Coût</dt><dd>{s.need_skill_point ?? '-'} points</dd>
-              <dt>Rareté</dt><dd>{s.rarity ?? '-'}{s.rarity >= 3 && s.rarity <= 5 ? ' (unique)' : ''}</dd>
+              <dt>Rareté</dt>
+              <dd>
+                <SkillRarityBadge rarity={s.rarity} /> <span className="muted small">(valeur {s.rarity ?? '-'})</span>
+              </dd>
               <dt>Identifiant</dt><dd>{s.id}</dd>
             </dl>
             {s.description && <p>{s.description}</p>}
@@ -297,8 +300,8 @@ function SupportSheet({ id }) {
           <Fresh label="Référentiel" at={freshnessAt(c.freshness)} />
           <section className="card">
             <dl className="kv">
-              <dt>Rareté</dt><dd>{SUPPORT_RARITY[c.rarity] || c.rarity}</dd>
-              <dt>Type</dt><dd>{c.type_label || `type ${c.support_card_type}`}</dd>
+              <dt>Rareté</dt><dd><RarityBadge rarity={c.rarity} /></dd>
+              <dt>Type</dt><dd><CardTypeBadge typeLabel={c.type_label} supportCardType={c.support_card_type} /></dd>
               <dt>Identifiant</dt><dd>{c.id}</dd>
               <OwnedLine id={c.id} />
             </dl>

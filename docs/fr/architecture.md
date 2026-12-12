@@ -18,7 +18,7 @@ backend/paddock/
   watch/        veille des changements du jeu
   umamoe/       recherche de parents sur uma.moe, à la demande
 backend/tests/  tests unittest
-frontend/       interface React, construite par esbuild
+frontend/       interface React, construite par esbuild (docs/fr/interface.md)
 deploy/         fichiers de déploiement génériques, script de synchronisation (deploy/sync)
 docs/fr/        documentation
 ```

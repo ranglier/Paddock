@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { bridge, formatDate, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Pager, STAT_LABELS, Segments, Stars, TAG_LABELS,
+  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Pager, Segments, Stars, TAG_LABELS,
   TableWrap, freshnessAt, nameOf, useLoad,
 } from '../ui.jsx';
+import { AptitudeList, CardTypeBadge, LimitBreak, RarityBadge, StatLine, StatTh, UmaStars } from '../badges.jsx';
 
 const PAGE = 50;
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
@@ -112,13 +113,9 @@ function VeteranList() {
                         score {v.rank_score}{v.status === 'left' ? ' · sorti du jeu' : ''}
                       </span>
                     </span>
-                    <span className="small">
-                      {STATS.map((k) => `${STAT_LABELS[k].slice(0, 3)} ${v.stats?.[k] ?? '-'}`).join(' · ')}
-                    </span>
-                    <span className="muted small">
-                      {['middle', 'long', 'pace', 'late']
-                        .map((k) => `${APTITUDE_LABELS[k]} ${v.aptitudes?.[k] || '-'}`).join(' · ')}
-                    </span>
+                    <StatLine stats={v.stats} />
+                    <span className="small"><AptitudeList aptitudes={v.aptitudes}
+                      keys={['middle', 'long', 'pace', 'late']} /></span>
                     <Tags tags={v.annotation?.tags} />
                   </a>
                 </li>
@@ -252,7 +249,7 @@ function VeteranSheet({ id }) {
               </dl>
               <TableWrap label="Stats">
                 <thead>
-                  <tr>{STATS.map((k) => <th key={k} className="num" scope="col">{STAT_LABELS[k]}</th>)}</tr>
+                  <tr>{STATS.map((k) => <StatTh key={k} stat={k} />)}</tr>
                 </thead>
                 <tbody><tr>{STATS.map((k) => <td key={k} className="num">{v.stats?.[k] ?? '-'}</td>)}</tr></tbody>
               </TableWrap>
@@ -352,7 +349,7 @@ function OwnedUmas() {
               {data.items.map((u) => (
                 <tr key={u.id}>
                   <td><a href={`#/ref/uma/${u.card_id}`}>{nameOf(u, 'card_id', 'carte')}</a></td>
-                  <td><Stars count={u.rarity} max={5} /></td>
+                  <td><UmaStars count={u.rarity} /></td>
                   <td className="num">{u.talent_level}</td>
                   <td>{formatDay(u.obtained_at)}</td>
                 </tr>
@@ -400,9 +397,11 @@ function OwnedSupports() {
                   <tr key={c.id}>
                     <td>
                       <a href={`#/ref/support_card/${c.support_card_id}`}>{nameOf(c, 'support_card_id', 'carte')}</a>
-                      {c.favorite ? <span className="muted small"> · favori</span> : null}</td>
+                      {c.favorite ? <span className="muted small"> · favori</span> : null}
+                      <span className="badges"><RarityBadge rarity={c.card_rarity} />
+                        <CardTypeBadge typeLabel={c.type_label} /></span></td>
                     <td className="num">{c.level}/{c.max_level}</td>
-                    <td className="num">{c.limit_break_count}</td>
+                    <td className="num"><LimitBreak count={c.limit_break_count} /></td>
                   </tr>
                 ))}
               </tbody>

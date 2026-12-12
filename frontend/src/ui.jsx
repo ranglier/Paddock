@@ -92,18 +92,8 @@ export function Stars({ count, max }) {
   );
 }
 
-export function Grade({ value }) {
-  const letter = value || '-';
-  const tone = letter === 'S' || letter === 'A' ? 'hi' : letter === 'B' || letter === 'C' ? 'mid' : 'lo';
-  return <span className={`grade ${tone}`}>{letter}</span>;
-}
-
-export const APTITUDE_LABELS = {
-  turf: 'Gazon', dirt: 'Terre',
-  short: 'Sprint', sprint: 'Sprint', mile: 'Mile', middle: 'Medium', medium: 'Medium', long: 'Long',
-  front: 'Front', pace: 'Pace', late: 'Late', end: 'End',
-};
-export const STAT_LABELS = { speed: 'Speed', stamina: 'Stamina', power: 'Power', guts: 'Guts', wiz: 'Wit', wit: 'Wit' };
+// Lettres d'aptitude et libellés : définis avec les codes couleur du jeu (badges.jsx), repris ici pour les écrans.
+export { APTITUDE_LABELS, Grade, STAT_LABELS } from './badges.jsx';
 export const TAG_LABELS = { keep_parent: 'Parent à garder', candidate: 'Candidate', reserve: 'Réserve' };
 
 // Onglets segmentés (liens d'ancre) : base = préfixe de l'adresse, items = [[clé, libellé], …].
