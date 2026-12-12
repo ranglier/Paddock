@@ -1,0 +1,18 @@
+# Exemple générique : /opt/paddock (dossier du dépôt), User et Group (son propriétaire, membre du groupe docker) sont
+# remplacés à l'installation par deploy/install-updater.sh. Branche suivie (main par défaut) :
+# « sudo systemctl edit paddock-updater.service », puis [Service] Environment=PADDOCK_BRANCH=<branche>.
+[Unit]
+Description=Paddock - traitement des demandes de mise à jour
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=paddock
+Group=paddock
+WorkingDirectory=/opt/paddock
+ExecStart=/opt/paddock/deploy/paddock-updater.sh
+# Une reconstruction complète de l'image peut prendre plusieurs minutes ; deploy/update.sh lit cette valeur pour
+# garder le temps du retour arrière.
+TimeoutStartSec=30min
+Nice=10

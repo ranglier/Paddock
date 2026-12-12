@@ -15,3 +15,5 @@ secrets
 *.db-wal
 *.db-shm
 *.mdb
+control
+status

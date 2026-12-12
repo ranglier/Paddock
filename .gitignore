@@ -16,3 +16,7 @@ card_data.json
 support_card_data.json
 .env
 secrets/
+
+# Dossiers et fichiers propres au serveur (mise à jour depuis l'interface, configuration locale).
+/control/
+/docker-compose.yml

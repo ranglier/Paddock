@@ -82,6 +82,10 @@ class Settings:
     public_url: str | None = None
     backup_keep: int = 14
     test_mode: bool = False
+    # Mise à jour depuis l'administration (core/updater.py) : dossier où déposer la demande au service
+    # paddock-updater de l'hôte, et dossier où il publie son état (monté en lecture seule). None : pas installé.
+    control_dir: Path | None = None
+    status_dir: Path | None = None
 
     @property
     def db_path(self) -> Path:
@@ -120,7 +124,14 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         public_url=_public_url(env),
         backup_keep=_int(env, "PADDOCK_BACKUP_KEEP", 14),
         test_mode=_bool(env, "PADDOCK_TEST_MODE"),
+        control_dir=_optional_path(env, "PADDOCK_CONTROL_DIR"),
+        status_dir=_optional_path(env, "PADDOCK_STATUS_DIR"),
     )
+
+
+def _optional_path(env: Mapping[str, str], name: str) -> Path | None:
+    raw = (env.get(name) or "").strip()
+    return Path(raw) if raw else None
 
 
 def check_server(cfg: Settings) -> None:

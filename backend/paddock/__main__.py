@@ -70,7 +70,11 @@ def run_backup(args: argparse.Namespace) -> int:
     if not cfg.db_path.exists():
         print(f"Aucune base à sauvegarder dans {cfg.data_dir}.", file=sys.stderr)
         return 1
-    print(backup.backup(cfg, args.keep))
+    try:
+        print(backup.backup(cfg, args.keep, args.suffix))
+    except ValueError as exc:
+        print(exc, file=sys.stderr)
+        return 2
     return 0
 
 
@@ -128,6 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     save = commands.add_parser("backup", help="copie la base dans <données>/backups", allow_abbrev=False)
     save.add_argument("--keep", type=int, default=None,
                       help="sauvegardes gardées (0 : toutes ; défaut : PADDOCK_BACKUP_KEEP, sinon 14)")
+    save.add_argument("--suffix", default=None,
+                      help="suffixe du nom (maj : sauvegarde d'avant mise à jour, gardée à part, 3 par défaut)")
     save.set_defaults(func=run_backup)
     ref = commands.add_parser("import-ref", help="importe master.mdb dans le référentiel", allow_abbrev=False)
     ref.add_argument("master", help="fichier master.mdb (copié dans <données>/reference)")

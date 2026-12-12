@@ -37,10 +37,18 @@ services:
       # PADDOCK_NOTIFY_TOKEN_FILE: /run/secrets/paddock_notify_token
       # Recherche de parents sur uma.moe (outil parent_search) : clé API par un secret Docker.
       # PADDOCK_UMAMOE_API_KEY_FILE: /run/secrets/paddock_umamoe_api_key
+      # Mise à jour depuis l'administration (service paddock-updater de l'hôte, deploy/install-updater.sh) : le
+      # conteneur dépose sa demande dans /control et lit l'état publié par l'hôte dans /status, en lecture seule. Il
+      # n'a jamais accès à Docker (aucun socket monté).
+      PADDOCK_CONTROL_DIR: /control
+      PADDOCK_STATUS_DIR: /status
     # secrets:
     #   - paddock_secret_key
     volumes:
       - paddock-data:/data
+      # Dossiers à créer avant le premier démarrage (deploy/install-updater.sh), sinon Docker les crée en root.
+      - ./control:/control
+      - ./status:/status:ro
 
 # secrets:
 #   paddock_secret_key:
