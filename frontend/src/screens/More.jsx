@@ -40,6 +40,10 @@ export default function More({ user, onLogout }) {
         <a href="#/import">Import du roster<span className="muted small">fichiers d'export, jeton d'envoi</span></a>
         <a href="#/claude">Connecteur Claude<span className="muted small">identifiants, autorisations</span></a>
         {user.role === 'admin' && (
+          <a href="#/docs">Documents de référence<span className="muted small">adresses vérifiées, envoi d'un
+            fichier texte</span></a>
+        )}
+        {user.role === 'admin' && (
           <a href="#/admin">Administration<span className="muted small">comptes, connecteur de l'instance</span></a>
         )}
       </nav>

@@ -1,7 +1,7 @@
 // Base de connaissance : file de revue, recherche dans les notes et dans les textes de référence.
 // Chaque note montre sa source, son statut, son état et son âge.
 import { useState } from 'react';
-import { bridge, formatDay } from '../api.js';
+import { bridge, formatAge, formatDay } from '../api.js';
 import { Back, Empty, ErrorBox, Loaded, Loading, Pager, Segments, useLoad } from '../ui.jsx';
 
 const PAGE = 20;
@@ -164,8 +164,8 @@ function Search() {
           {docs.data && (
             <>
               {docs.data.documents?.length === 0 && (
-                <p className="warning small">Aucun texte de référence importé : un administrateur l'importe sur le
-                  serveur (voir docs/fr/connaissance.md).</p>
+                <p className="warning small">Aucun texte de référence importé : un administrateur déclare son
+                  adresse dans Plus &gt; Documents de référence.</p>
               )}
               {docs.data.results?.length === 0 && docs.data.documents?.length > 0 && <Empty>Aucune section.</Empty>}
               <ul className="rows links">
@@ -210,10 +210,12 @@ function SectionPage({ id }) {
         <article className="card">
           <p className="muted small">{s.doc_title}, version {s.doc_version}
             {s.source_date ? ` (${formatDay(s.source_date)})` : ''}
-            {s.stale ? ' · absente de la dernière version' : ''}</p>
+            {s.stale ? ' · absente de la dernière version' : ''}
+            {s.source_checked_at ? ` · document vérifié ${formatAge(s.source_checked_at)}` : ''}</p>
           <h1>{(s.section_path || []).join(' > ') || s.title}</h1>
           <p className="pre">{s.text}</p>
-          {s.source_url && <p className="small"><a href={s.source_url} target="_blank" rel="noreferrer noopener">
+          {/^https:\/\//.test(s.source_url || '') && <p className="small">
+            <a href={s.source_url} target="_blank" rel="noreferrer noopener">
             Source</a></p>}
         </article>
       )}</Loaded>

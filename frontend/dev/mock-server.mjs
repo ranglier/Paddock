@@ -145,9 +145,53 @@ const NOTES = [
 const SECTIONS = [
   { id: 501, doc_title: 'Document de référence (démo)', doc_version: '2025-11-14', source_date: '2025-11-14',
     source_url: null, section_path: ['Mécaniques', 'Skills', 'Durée'], title: 'Durée', stale: false,
-    updated_at: ago(30), excerpt: 'Texte inventé : la durée de base est multipliée par la distance divisée par '
-      + 'mille.' },
+    updated_at: ago(30), source_checked_at: ago(2), excerpt: 'Texte inventé : la durée de base est multipliée par '
+      + 'la distance divisée par mille.' },
+  // Texte qui ressemble à du HTML : l'interface doit l'afficher tel quel, jamais l'interpréter.
+  { id: 502, doc_title: 'Document de référence (démo)', doc_version: '2025-11-14', source_date: '2025-11-14',
+    source_url: null, section_path: ['Mécaniques', 'Balises'], title: 'Balises', stale: false, updated_at: ago(30),
+    source_checked_at: ago(2), excerpt: 'Texte inventé <b>pas gras</b> <img src=x onerror="alert(1)"> '
+      + '<script>alert(2)</script> fin. ' },
 ];
+
+// --- Sources des textes de référence (contrat docs/fr/connaissance.md, section « Sources ») ---
+let nextSourceId = 3;
+const DOC_SOURCES = EMPTY ? [] : [
+  { id: 1, title: 'Document de référence (démo)', url: 'https://docs.google.com/document/d/DEMO/edit',
+    interval_days: 7, enabled: true, last_checked_at: ago(2), last_changed_at: ago(30), content_size: 312000,
+    last_status: 'unchanged', last_status_label: 'inchangé', last_error: null, next_due_at: ago(-5),
+    retry_after_until: null, doc_version: ago(30).slice(0, 10), changelog_date: '2025-11-14', days_since_check: 2,
+    days_since_change: 30, created_at: ago(40), updated_at: ago(30) },
+  { id: 2, title: 'Guide privé (démo)', url: 'https://docs.google.com/document/d/PRIVE/edit', interval_days: 14,
+    enabled: false, last_checked_at: ago(1), last_changed_at: null, content_size: null, last_status: 'error',
+    last_status_label: 'erreur', last_error: "le document n'est pas accessible publiquement (redirection vers la "
+      + 'connexion Google)', next_due_at: ago(-13), retry_after_until: null, doc_version: null, changelog_date: null,
+    days_since_check: 1, days_since_change: null, created_at: ago(1), updated_at: ago(1) },
+];
+const UPLOADED_DOCS = [];
+const docDocuments = () => [
+  ...(EMPTY ? [] : [{ title: SECTIONS[0].doc_title, version: DOC_SOURCES[0]?.doc_version || '2025-11-14',
+    imported_at: ago(30), sections: 343, last_checked_at: DOC_SOURCES[0]?.last_checked_at || null,
+    last_status: DOC_SOURCES[0]?.last_status || null, changelog_date: '2025-11-14', source_id: DOC_SOURCES[0]?.id,
+    loaded_by: 'adresse déclarée' }]),
+  ...UPLOADED_DOCS,
+];
+const docsState = () => ({ sources: DOC_SOURCES, documents: docDocuments(), allowed_hosts: ['docs.google.com'],
+  max_bytes: 8 * 1024 * 1024, min_interval_days: 1, default_interval_days: 7 });
+const checkSource = (s) => {
+  s.last_checked_at = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+  s.days_since_check = 0;
+  if (s.url.includes('PRIVE')) {
+    Object.assign(s, { last_status: 'error', last_status_label: 'erreur' });
+    return { source_id: s.id, title: s.title, status: 'error', message: s.last_error, summary: null };
+  }
+  const first = !s.doc_version;
+  Object.assign(s, { last_status: first ? 'ok' : 'unchanged', last_status_label: first ? 'réussie (document '
+    + 'importé)' : 'inchangé', last_error: null, doc_version: s.doc_version || s.last_checked_at.slice(0, 10),
+  next_due_at: new Date(Date.now() + s.interval_days * 86400000).toISOString() });
+  return { source_id: s.id, title: s.title, status: first ? 'ok' : 'unchanged', message: null,
+    summary: first ? { sections: 12, added: 12, unchanged: 0, modified: 0, removed: 0, flagged_facts: 0 } : null };
+};
 
 // --- Préparations factices (contrat docs/fr/preparations.md) ---
 const vetSummary = (id) => {
@@ -343,8 +387,8 @@ function tool(name, args) {
       const items = NOTES.filter((n) => n.links.some((l) => keys.includes(`${l.type}:${l.key}`)));
       return { items, total: items.length };
     }
-    case 'doc_search': return { results: SECTIONS, documents: [{ title: SECTIONS[0].doc_title,
-      version: '2025-11-14', imported_at: ago(30), sections: 343 }], note: 'Extraits bornés.' };
+    case 'doc_search': return { results: SECTIONS, documents: docDocuments(), note: 'Extraits bornés.' };
+    case 'doc_sources': return { sources: DOC_SOURCES, documents: docDocuments(), note: '' };
     case 'watch_status': return {
       enabled: true, version: { region: 'global', app_version: '9.9.9', resource_version: 'demo-42',
         observed_at: ago(3), last_seen_at: ago(0) }, version_source: 'https://example.invalid/api/ver',
@@ -449,6 +493,47 @@ async function api(req, res, url) {
     client_id: null, tokens: [], log: [] });
   if (p === '/api/admin/users') return sendJson(res, 200, [{ ...user, active: true, last_login_at: ago(0) }]);
   if (p === '/api/admin/connector') return sendJson(res, 200, { enabled: true, tokens: [], log: [] });
+  if (p === '/api/admin/docs') return sendJson(res, 200, docsState());
+  if (p === '/api/admin/docs/sources' && req.method === 'POST') {
+    const data = JSON.parse((await readBody(req)).toString() || '{}');
+    if (!/^https:\/\/docs\.google\.com\/document\/(u\/\d+\/)?d\/[A-Za-z0-9_-]{4,}/.test(data.url || '')) {
+      return fail(res, 400, 'Hôte non autorisé ou lien Google Docs attendu');
+    }
+    if (DOC_SOURCES.some((s) => s.title === data.title)) return fail(res, 409, `Une source porte déjà ce titre`);
+    const source = { id: nextSourceId++, title: data.title, url: data.url, interval_days: Math.max(1,
+      data.interval_days || 7), enabled: true, last_checked_at: null, last_changed_at: null, content_size: null,
+    last_status: null, last_status_label: 'jamais vérifiée', last_error: null, next_due_at: ago(0),
+    retry_after_until: null, doc_version: null, changelog_date: null, days_since_check: null,
+    days_since_change: null, created_at: ago(0), updated_at: ago(0) };
+    DOC_SOURCES.push(source);
+    return sendJson(res, 201, { source, check: checkSource(source) });
+  }
+  if (p === '/api/admin/docs/upload' && req.method === 'POST') {
+    const body = (await readBody(req)).toString('utf8');
+    const field = (name) => (body.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r]*)`)) || [])[1] || '';
+    const title = field('title');
+    const version = field('version');
+    const summary = { sections: 5, added: 5, unchanged: 0, modified: 0, removed: 0, flagged_facts: 0 };
+    UPLOADED_DOCS.push({ title, version, imported_at: new Date().toISOString(), sections: 5, last_checked_at: null,
+      last_status: null, changelog_date: null, source_id: null, loaded_by: 'envoi manuel ou ligne de commande' });
+    return sendJson(res, 200, { title, version, summary, alert_id: null });
+  }
+  let d = p.match(/^\/api\/admin\/docs\/sources\/(\d+)(\/check)?$/);
+  if (d) {
+    const source = DOC_SOURCES.find((s) => s.id === Number(d[1]));
+    if (!source) return fail(res, 404, 'Source introuvable');
+    if (d[2] && req.method === 'POST') return sendJson(res, 200, { check: checkSource(source), source });
+    if (req.method === 'PATCH') {
+      const data = JSON.parse((await readBody(req)).toString() || '{}');
+      if ('enabled' in data) source.enabled = Boolean(data.enabled);
+      if (data.interval_days) source.interval_days = Math.max(1, data.interval_days);
+      return sendJson(res, 200, source);
+    }
+    if (req.method === 'DELETE') {
+      DOC_SOURCES.splice(DOC_SOURCES.indexOf(source), 1);
+      return sendJson(res, 200, { deleted: true });
+    }
+  }
   if (p === '/api/roster/token') {
     if (req.method === 'POST') {
       uploadToken = { exists: true, created_at: new Date().toISOString(), last_used_at: null };

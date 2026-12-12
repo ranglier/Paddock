@@ -1,4 +1,4 @@
-import { bridge, formatDate } from '../api.js';
+import { bridge, formatAge, formatDate, formatDay } from '../api.js';
 import { Empty, ErrorBox, Fresh, Loading, freshnessAt, useLoad } from '../ui.jsx';
 import { PREP_KIND, PREP_OPEN_STATES, prepStateLabel, prepTitle } from './prepModel.js';
 
@@ -107,6 +107,11 @@ function WatchAlerts() {
                   <strong className="warning">{a.label}</strong>
                   <span className="muted small"> · {formatDate(a.created_at)}{a.state === 'seen' ? ' · vue' : ''}</span>
                   {a.detail?.message && <p className="small">{a.detail.message}</p>}
+                  {a.kind === 'reference_doc_changed' && (
+                    <p className="muted small">{a.detail.title} (version {a.detail.version}) : {a.detail.added ?? 0}
+                      {' '}section(s) ajoutée(s), {a.detail.modified ?? 0} modifiée(s), {a.detail.removed ?? 0}
+                      {' '}disparue(s)</p>
+                  )}
                   {a.detail?.objects_count && (
                     <p className="muted small">Objets touchés : {Object.entries(a.detail.objects_count)
                       .map(([k, n]) => `${KIND_LABELS[k] || k} : ${n}`).join(', ')}</p>
@@ -128,6 +133,40 @@ function WatchAlerts() {
   );
 }
 
+function ReferenceDocs({ isAdmin }) {
+  const load = useLoad(() => bridge.tool('doc_sources'), []);
+  const documents = load.data?.documents || [];
+  const failed = (load.data?.sources || []).filter((s) => s.last_status === 'error');
+  return (
+    <section className="card">
+      <h2>Documents de référence</h2>
+      {load.error && <ErrorBox error={load.error} onRetry={load.reload} />}
+      {load.loading && !load.data && <Loading />}
+      {load.data && documents.length === 0 && (
+        <p className="muted small">Aucun document importé.{isAdmin
+          ? <> Déclarez son adresse dans <a href="#/docs">Documents de référence</a>.</>
+          : ' Un administrateur le déclare.'}</p>
+      )}
+      {documents.length > 0 && (
+        <ul className="rows">
+          {documents.map((d) => (
+            <li key={d.title}>
+              <strong>{d.title}</strong>
+              <p className="muted small">Version {d.source_id ? `du ${formatDay(d.version)}` : d.version || '-'}
+                {' · '}{d.last_checked_at
+                  ? `vérifié ${formatAge(d.last_checked_at)} (${formatDate(d.last_checked_at)})`
+                  : `importé le ${formatDate(d.imported_at)}, sans vérification automatique`}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {failed.map((s) => (
+        <p key={s.id} className="error small">{s.title} : dernière vérification en échec : {s.last_error}.</p>
+      ))}
+    </section>
+  );
+}
+
 export default function Home({ user }) {
   return (
     <>
@@ -135,6 +174,7 @@ export default function Home({ user }) {
       <RosterFreshness />
       <OpenPreps />
       <NotesCounter />
+      <ReferenceDocs isAdmin={user.role === 'admin'} />
       <WatchAlerts />
     </>
   );
