@@ -94,6 +94,9 @@ export const api = {
   adminConnector: () => request('GET', '/api/admin/connector'),
   setConnector: (enabled) => request('PUT', '/api/admin/connector', { enabled }),
   revokeAccount: (accountId) => request('POST', '/api/admin/connector/revoke', { account_id: accountId }),
+  system: () => request('GET', '/api/admin/system'),
+  checkUpdates: () => request('POST', '/api/admin/system/check', {}),
+  runUpdate: () => request('POST', '/api/admin/system/update', {}),
 };
 
 // Pont générique vers les registres du connecteur (kinds et outils), pour le compte de la session.

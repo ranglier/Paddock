@@ -29,7 +29,7 @@ from starlette.routing import BaseRoute, Mount, Route
 from starlette.staticfiles import StaticFiles
 
 import paddock
-from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
+from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle, updater
 from paddock.core.config import Settings, check_server, load_settings
 from paddock.core.web import RequestValidationError
 from paddock.knowledge import fetch as doc_fetch
@@ -133,6 +133,7 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
         Route("/api/health", health),
         *accounts.routes,
         *connector.routes,
+        *updater.routes,
         *bridge.routes,
         *domains.routes,
         *oauth.routes,

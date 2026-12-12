@@ -9,6 +9,7 @@ docs/fr/installation.md).
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -16,24 +17,33 @@ from pathlib import Path
 from .config import Settings
 
 PREFIX = "paddock-"
+# Sauvegardes à suffixe (« -maj » : faite par deploy/update.sh avant un redémarrage) : rotation à part, SUFFIX_KEEP
+# gardées. Les copies « -avant-restauration » du retour arrière automatique ne sont jamais supprimées ici.
+SUFFIX_KEEP = 3
+SUFFIX_PATTERN = re.compile(r"[a-z][a-z0-9]{0,15}")
+_STAMP = r"\d{8}-\d{6}(?:-\d+)?"
 
 
-def _new_path(target_dir: Path) -> Path:
+def _new_path(target_dir: Path, suffix: str = "") -> Path:
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    path = target_dir / f"{PREFIX}{stamp}.db"
+    tail = f"-{suffix}" if suffix else ""
+    path = target_dir / f"{PREFIX}{stamp}{tail}.db"
     n = 2
     while path.exists() or path.with_suffix(".part").exists():
-        path = target_dir / f"{PREFIX}{stamp}-{n}.db"
+        path = target_dir / f"{PREFIX}{stamp}-{n}{tail}.db"
         n += 1
     return path
 
 
-def backup(cfg: Settings, keep: int | None = None) -> Path:
-    """Nouvelle copie de la base dans <données>/backups, puis rotation (keep : défaut PADDOCK_BACKUP_KEEP)."""
+def backup(cfg: Settings, keep: int | None = None, suffix: str | None = None) -> Path:
+    """Nouvelle copie de la base dans <données>/backups, puis rotation (keep : défaut PADDOCK_BACKUP_KEEP, ou
+    SUFFIX_KEEP pour une sauvegarde à suffixe, comptée à part)."""
+    if suffix is not None and not SUFFIX_PATTERN.fullmatch(suffix):
+        raise ValueError("Suffixe invalide : lettres minuscules et chiffres, 16 caractères au plus")
     target_dir = cfg.backup_dir
     target_dir.mkdir(mode=0o700, exist_ok=True)
     target_dir.chmod(0o700)
-    archive = _new_path(target_dir)
+    archive = _new_path(target_dir, suffix or "")
     partial = archive.with_suffix(".part")
     try:
         # Archive lisible du seul compte du serveur, quel que soit l'umask (revue de sécurité, B6).
@@ -52,14 +62,18 @@ def backup(cfg: Settings, keep: int | None = None) -> Path:
     except BaseException:
         partial.unlink(missing_ok=True)
         raise
-    rotate(target_dir, cfg.backup_keep if keep is None else keep)
+    default_keep = SUFFIX_KEEP if suffix else cfg.backup_keep
+    rotate(target_dir, default_keep if keep is None else keep, suffix or "")
     return archive
 
 
-def rotate(target_dir: Path, keep: int) -> None:
-    """Garde les `keep` sauvegardes les plus récentes (0 : toutes)."""
+def rotate(target_dir: Path, keep: int, suffix: str = "") -> None:
+    """Garde les `keep` sauvegardes les plus récentes de même nature (sans suffixe, ou avec ce suffixe ; 0 : toutes)."""
     if keep <= 0:
         return
-    archives = sorted(target_dir.glob(f"{PREFIX}*.db"), key=lambda p: (p.stat().st_mtime, p.name))
+    tail = f"-{re.escape(suffix)}" if suffix else ""
+    pattern = re.compile(rf"{re.escape(PREFIX)}{_STAMP}{tail}\.db")
+    archives = sorted((p for p in target_dir.glob(f"{PREFIX}*.db") if pattern.fullmatch(p.name)),
+                      key=lambda p: (p.stat().st_mtime, p.name))
     for old in archives[:-keep]:
         old.unlink(missing_ok=True)

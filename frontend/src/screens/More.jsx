@@ -44,7 +44,7 @@ export default function More({ user, onLogout }) {
             fichier texte</span></a>
         )}
         {user.role === 'admin' && (
-          <a href="#/admin">Administration<span className="muted small">comptes, connecteur de l'instance</span></a>
+          <a href="#/admin">Administration<span className="muted small">comptes, connecteur, mise à jour</span></a>
         )}
       </nav>
       <section className="card">

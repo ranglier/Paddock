@@ -1,0 +1,10 @@
+# Exemple générique : /opt/paddock (dossier du dépôt) est remplacé à l'installation par deploy/install-updater.sh.
+[Unit]
+Description=Paddock - surveillance des demandes de mise à jour (interface d'administration)
+
+[Path]
+PathExists=/opt/paddock/control/request
+Unit=paddock-updater.service
+
+[Install]
+WantedBy=multi-user.target
