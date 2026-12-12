@@ -53,6 +53,10 @@ def alert_text(alert: dict[str, Any]) -> tuple[str, str]:
     elif alert.get("kind") == "reference_changed":
         counts = detail.get("objects_count") or {}
         lines.append("Objets touchés : " + (", ".join(f"{k} : {v}" for k, v in sorted(counts.items())) or "aucun"))
+    elif alert.get("kind") == "reference_doc_changed":
+        lines.append(f"{detail.get('title')} (version {detail.get('version')})")
+        lines.append(f"Sections : {detail.get('added', 0)} ajoutée(s), {detail.get('modified', 0)} modifiée(s), "
+                     f"{detail.get('removed', 0)} disparue(s) ; {detail.get('flagged_facts', 0)} fait(s) à revoir.")
     if detail.get("message"):
         lines.append(str(detail["message"]))
     if detail.get("announcements_url"):
