@@ -25,9 +25,10 @@ export default function Login({ offline, expired, onLoggedIn }) {
 
   return (
     <main className="center">
-      <form className="card narrow" onSubmit={submit}>
-        <h1>Paddock</h1>
-        <p className="muted">Roster et préparation des Champions Meetings.</p>
+      <form className="login" onSubmit={submit}>
+        <span className="brand"><span className="brand-mark" aria-hidden="true" />Paddock</span>
+        <h1>Connexion</h1>
+        <p className="ph-sub">Roster et préparation des Champions Meetings.</p>
         <label htmlFor="login-user">Identifiant</label>
         <input id="login-user" autoComplete="username" autoCapitalize="none" required
           value={username} onChange={(e) => setUsername(e.target.value)} />
@@ -36,7 +37,7 @@ export default function Login({ offline, expired, onLoggedIn }) {
           value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <p className="error" role="alert">{error}</p>}
         <button type="submit" className="primary" disabled={busy}>{busy ? 'Connexion…' : 'Se connecter'}</button>
-        <p className="muted small">Pas de compte ? Demandez-le à l'administrateur de cette instance.</p>
+        <p className="foot">Pas de compte ? Demandez-le à l'administrateur de cette instance.</p>
       </form>
     </main>
   );

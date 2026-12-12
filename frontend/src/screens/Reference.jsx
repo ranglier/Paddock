@@ -1,9 +1,10 @@
 // Référentiel du jeu (master.mdb) : recherche d'un skill, d'une uma ou d'une carte support, et leur fiche.
-import { useState } from 'react';
 import { bridge } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, Segments, TableWrap, freshnessAt, useLoad,
+  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, PageHead, Segments, TableWrap, freshnessAt,
+  useLoad,
 } from '../ui.jsx';
+import { FilterBar, useFilters } from '../filters.jsx';
 import { CardTypeBadge, EffectBadge, EntityBadges, RarityBadge, SkillRarityBadge } from '../badges.jsx';
 
 const KINDS = { skill: 'Skills', uma: 'Umas', support_card: 'Cartes support' };
@@ -13,42 +14,30 @@ const FLAG_LABELS = {
   random_point: 'point aléatoire', track_or_course: 'dépend de la piste', race_environment: 'dépend des conditions',
 };
 
-let lastSearch = { q: '', kind: '' };
-
 function RefEmptyHint() {
   return (
     <div className="notice warn">
-      <p>Le référentiel du jeu n'est pas encore importé. Un administrateur dépose master.mdb depuis
-        {' '}<a href="#/import">Import</a> (ou le script d'envoi le transmet avec les exports).</p>
+      <p>Référentiel du jeu pas encore importé : un administrateur dépose master.mdb depuis
+        {' '}<a href="#/import">Import</a>.</p>
     </div>
   );
 }
 
 function SearchPage({ kind }) {
-  const [text, setText] = useState(lastSearch.q);
-  const [q, setQ] = useState(lastSearch.q);
+  const state = useFilters('ref.search', { q: '' });
+  const q = state.filters.q;
   const kinds = kind ? [kind] : Object.keys(KINDS);
   const status = useLoad(() => bridge.list('skill', {}, 0, 1), []);
   const results = useLoad(() => (q ? bridge.search(q, kinds, 30) : Promise.resolve(null)), [q, kind]);
-  const submit = (event) => {
-    event.preventDefault();
-    lastSearch = { q: text.trim(), kind };
-    setQ(text.trim());
-  };
   const empty = status.data && !freshnessAt(status.data.freshness);
   const items = results.data?.items || [];
   return (
     <>
-      <h1>Référentiel</h1>
+      <PageHead title="Référentiel" subtitle="Skills, umas et cartes support du jeu (serveur Global)." />
       <Segments base="ref" current={kind} label="Type d'objet"
         items={[['', 'Tout'], ['skill', 'Skills'], ['uma', 'Umas'], ['support_card', 'Cartes']]} />
-      <form className="search" role="search" onSubmit={submit}>
-        <label htmlFor="ref-q" className="sr-only">Nom à chercher</label>
-        <input id="ref-q" type="search" value={text} placeholder="nom en anglais"
-          onChange={(e) => setText(e.target.value)} />
-        <button type="submit" className="primary auto">Chercher</button>
-      </form>
-      {status.data && <Fresh label="Référentiel" at={freshnessAt(status.data.freshness)} />}
+      <FilterBar id="ref" state={state} search={{ key: 'q', label: 'Nom à chercher', placeholder: 'Nom en anglais' }}
+        total={results.data && q ? items.length : undefined} unit="résultat(s)" />
       {status.error && <ErrorBox error={status.error} onRetry={status.reload} />}
       {empty && <RefEmptyHint />}
       {results.error && <ErrorBox error={results.error} onRetry={results.reload} />}
@@ -64,8 +53,9 @@ function SearchPage({ kind }) {
                 {list.map((it) => (
                   <li key={`${k}-${it.id}`}>
                     <a href={`#/ref/${k}/${it.id}`}>
-                      <span className="row-head"><strong>{it.label}</strong><EntityBadges kind={k} item={it} /></span>
-                      {it.snippet && <span className="muted small clamp">{it.snippet}</span>}
+                      <span className="row-head"><strong>{it.label}</strong></span>
+                      <span className="row-meta badges"><EntityBadges kind={k} item={it} />
+                        {it.snippet && <span className="clamp">{it.snippet}</span>}</span>
                     </a>
                   </li>
                 ))}
@@ -74,6 +64,8 @@ function SearchPage({ kind }) {
           );
         })
       ))}
+      {status.data && <div className="minor"><Fresh label="Référentiel" at={freshnessAt(status.data.freshness)} />
+      </div>}
     </>
   );
 }
@@ -90,7 +82,7 @@ function LinkedNotes({ type, id }) {
           <li key={n.id}>
             <a href={`#/notes/note/${n.id}`}>
               <strong>{n.title || n.text.slice(0, 80)}</strong>
-              <span className="muted small">{n.status_label} · {n.state_label}
+              <span className="row-meta">{n.status_label} · {n.state_label}
                 {n.age_days !== undefined ? ` · ${n.age_days} j` : ''}</span>
             </a>
           </li>
@@ -105,10 +97,10 @@ function RefLinks({ title, items, kind, extra }) {
   return (
     <>
       <h3>{title}</h3>
-      <ul className="chips">
+      <ul className="rows compact">
         {items.map((it) => (
-          <li key={it.id} className="chip"><a href={`#/ref/${kind}/${it.id}`}>{it.name || `${kind} ${it.id}`}</a>
-            {extra ? extra(it) : null}</li>
+          <li key={it.id}><a href={`#/ref/${kind}/${it.id}`}>{it.name || `${kind} ${it.id}`}</a>
+            {extra ? <span className="row-meta">{extra(it)}</span> : null}</li>
         ))}
       </ul>
     </>
@@ -122,8 +114,8 @@ function HintFrom({ skill }) {
   const mine = new Map((owned.data?.items || []).map((c) => [String(c.support_card_id), c]));
   return (
     <RefLinks title="Indice donné par" items={skill.hint_from} kind="support_card"
-      extra={(c) => (mine.has(String(c.id)) ? <strong className="small"> · possédée, LB {
-        mine.get(String(c.id)).limit_break_count}</strong> : null)} />
+      extra={(c) => (mine.has(String(c.id)) ? ` · possédée, LB ${mine.get(String(c.id)).limit_break_count}`
+        : null)} />
   );
 }
 
@@ -167,14 +159,14 @@ function ConditionBlock({ block }) {
   );
 }
 
-function SkillSheet({ id }) {
+function SkillSheet({ id, back }) {
   const load = useLoad(() => bridge.get('skill', id), [id]);
   return (
     <Loaded load={load}>{(s) => {
       if (s.matches) {
         return (
           <section className="card">
-            <h1>Plusieurs skills portent ce nom</h1>
+            <PageHead back={back} title="Plusieurs skills portent ce nom" />
             <RefLinks title="Choisir" items={s.matches} kind="skill" />
           </section>
         );
@@ -183,17 +175,10 @@ function SkillSheet({ id }) {
       const flags = Object.keys(FLAG_LABELS).filter((k) => profile[k]?.length);
       return (
         <>
-          <h1>{s.name || `Skill ${s.id}`}</h1>
-          <Fresh label="Référentiel" at={freshnessAt(s.freshness)} />
+          <PageHead back={back} title={s.name || `Skill ${s.id}`}
+            subtitle={<span className="badges"><SkillRarityBadge rarity={s.rarity} />
+              <span>{s.need_skill_point ?? '-'} points</span></span>} />
           <section className="card">
-            <dl className="kv">
-              <dt>Coût</dt><dd>{s.need_skill_point ?? '-'} points</dd>
-              <dt>Rareté</dt>
-              <dd>
-                <SkillRarityBadge rarity={s.rarity} /> <span className="muted small">(valeur {s.rarity ?? '-'})</span>
-              </dd>
-              <dt>Identifiant</dt><dd>{s.id}</dd>
-            </dl>
             {s.description && <p>{s.description}</p>}
           </section>
           <section className="card">
@@ -224,36 +209,39 @@ function SkillSheet({ id }) {
             )}
           </section>
           <LinkedNotes type="skill" id={s.id} />
+          <section className="card minor">
+            <dl className="kv">
+              <dt>Rareté (valeur)</dt><dd>{s.rarity ?? '-'}</dd><dt>Identifiant</dt><dd>{s.id}</dd>
+            </dl>
+            <Fresh label="Référentiel" at={freshnessAt(s.freshness)} />
+          </section>
         </>
       );
     }}</Loaded>
   );
 }
 
-function UmaSheet({ id }) {
+function UmaSheet({ id, back }) {
   const load = useLoad(() => bridge.get('uma', id), [id]);
   return (
     <Loaded load={load}>{(u) => (
       <>
-        <h1>{u.name || `Uma ${u.id}`}</h1>
-        <Fresh label="Référentiel" at={freshnessAt(u.freshness)} />
+        <PageHead back={back} title={u.name || `Uma ${u.id}`} subtitle="Uma : aptitudes de base et skills." />
         <section className="card">
           <h2>Aptitudes de base</h2>
-          <TableWrap label="Aptitudes">
-            <tbody>
-              {[['surface', 'Surface'], ['distance', 'Distance'], ['style', 'Style']].map(([g, label]) => {
-                const group = u.aptitudes?.[g] || {};
-                const keys = Object.keys(group);
-                return (
-                  <tr key={g}>
-                    <th scope="row">{label}</th>
-                    {keys.map((k) => <td key={k}>{APTITUDE_LABELS[k] || k} <Grade value={group[k]?.grade} /></td>)}
-                    {keys.length < 4 && <td colSpan={4 - keys.length} />}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </TableWrap>
+          <dl className="apt-table">
+            {[['surface', 'Surface'], ['distance', 'Distance'], ['style', 'Style']].map(([g, label]) => {
+              const group = u.aptitudes?.[g] || {};
+              return (
+                <div key={g}>
+                  <dt>{label}</dt>
+                  <dd className="apts">{Object.keys(group).map((k) => (
+                    <span key={k} className="apt">{APTITUDE_LABELS[k] || k} <Grade value={group[k]?.grade} /></span>
+                  ))}</dd>
+                </div>
+              );
+            })}
+          </dl>
           {u.aptitude_grade_status && <p className="muted small">{u.aptitude_grade_status}</p>}
         </section>
         <section className="card">
@@ -283,12 +271,13 @@ function UmaSheet({ id }) {
           ) : <p className="muted">Aucun.</p>}
         </section>
         <LinkedNotes type="uma" id={u.id} />
+        <div className="minor"><Fresh label="Référentiel" at={freshnessAt(u.freshness)} /></div>
       </>
     )}</Loaded>
   );
 }
 
-function SupportSheet({ id }) {
+function SupportSheet({ id, back }) {
   const load = useLoad(() => bridge.get('support_card', id), [id]);
   return (
     <Loaded load={load}>{(c) => {
@@ -296,13 +285,11 @@ function SupportSheet({ id }) {
         .sort((a, b) => (a === 'init' ? -1 : b === 'init' ? 1 : Number(a.slice(2)) - Number(b.slice(2))));
       return (
         <>
-          <h1>{c.name || `Carte ${c.id}`}</h1>
-          <Fresh label="Référentiel" at={freshnessAt(c.freshness)} />
+          <PageHead back={back} title={c.name || `Carte ${c.id}`}
+            subtitle={<span className="badges"><RarityBadge rarity={c.rarity} />
+              <CardTypeBadge typeLabel={c.type_label} supportCardType={c.support_card_type} /></span>} />
           <section className="card">
             <dl className="kv">
-              <dt>Rareté</dt><dd><RarityBadge rarity={c.rarity} /></dd>
-              <dt>Type</dt><dd><CardTypeBadge typeLabel={c.type_label} supportCardType={c.support_card_type} /></dd>
-              <dt>Identifiant</dt><dd>{c.id}</dd>
               <OwnedLine id={c.id} />
             </dl>
           </section>
@@ -349,6 +336,10 @@ function SupportSheet({ id }) {
             )}
           </section>
           <LinkedNotes type="support_card" id={c.id} />
+          <section className="card minor">
+            <dl className="kv"><dt>Identifiant</dt><dd>{c.id}</dd></dl>
+            <Fresh label="Référentiel" at={freshnessAt(c.freshness)} />
+          </section>
         </>
       );
     }}</Loaded>
@@ -358,8 +349,8 @@ function SupportSheet({ id }) {
 export default function Reference({ path }) {
   const [kind = '', id] = path;
   const back = <Back href={`#/ref/${kind}`} history>Retour</Back>;
-  if (id && kind === 'skill') return <>{back}<SkillSheet id={id} /></>;
-  if (id && kind === 'uma') return <>{back}<UmaSheet id={id} /></>;
-  if (id && kind === 'support_card') return <>{back}<SupportSheet id={id} /></>;
+  if (id && kind === 'skill') return <SkillSheet id={id} back={back} />;
+  if (id && kind === 'uma') return <UmaSheet id={id} back={back} />;
+  if (id && kind === 'support_card') return <SupportSheet id={id} back={back} />;
   return <SearchPage kind={KINDS[kind] ? kind : ''} />;
 }

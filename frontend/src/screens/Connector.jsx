@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatDate } from '../api.js';
-import { Copy } from '../ui.jsx';
+import { Back, Copy, PageHead } from '../ui.jsx';
 
 export default function Connector() {
   const [state, setState] = useState(null);
@@ -34,21 +34,27 @@ export default function Connector() {
     await run(api.revokeOwn);
   };
 
+  const head = (action) => (
+    <PageHead back={<Back href="#/plus" history>Plus</Back>} title="Connecteur Claude"
+      subtitle="Claude lit vos données Paddock, et seulement les vôtres." action={action} />
+  );
   if (!state) {
-    return <section className="card">{error ? <p className="error">{error}</p> : <p>Chargement…</p>}</section>;
+    return <>{head()}{error ? <p className="error">{error}</p> : <p className="muted">Chargement…</p>}</>;
   }
 
   return (
     <>
+      {head(
+        <button type="button" className="primary" onClick={generate}>
+          {state.client_id ? 'Nouveaux identifiants' : 'Générer mes identifiants'}
+        </button>,
+      )}
+      {!state.enabled && (
+        <div className="notice warn"><p>Connecteur coupé sur cette instance : un administrateur doit l'activer.</p>
+        </div>
+      )}
       <section className="card">
-        <h2>Connecteur Claude</h2>
-        {!state.enabled && (
-          <p className="warning">Le connecteur est coupé sur cette instance : un administrateur doit l'activer.</p>
-        )}
-        <p className="muted">
-          Claude lit vos données Paddock, et seulement les vôtres, par ce connecteur. Chaque compte l'autorise
-          pour lui-même.
-        </p>
+        <h2>Mise en place</h2>
         <ol className="steps">
           <li>Générez vos identifiants ci-dessous.</li>
           <li>Dans claude.ai : Paramètres, Connecteurs, Ajouter un connecteur personnalisé. Adresse du serveur :
@@ -73,9 +79,6 @@ export default function Connector() {
             <Copy value={secret} />
           </div>
         )}
-        <button type="button" className="primary" onClick={generate}>
-          {state.client_id ? 'Générer de nouveaux identifiants' : 'Générer mes identifiants'}
-        </button>
       </section>
 
       <section className="card">
@@ -88,7 +91,9 @@ export default function Connector() {
             ))}
           </ul>
         )}
-        {state.tokens.length > 0 && <button type="button" className="danger" onClick={revoke}>Tout révoquer</button>}
+        {state.tokens.length > 0 && (
+          <button type="button" className="danger small" onClick={revoke}>Tout révoquer</button>
+        )}
       </section>
 
       <section className="card">

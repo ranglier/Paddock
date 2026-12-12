@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { Icon } from '../icons.jsx';
+import { PageHead } from '../ui.jsx';
 
 function PasswordForm() {
   const [current, setCurrent] = useState('');
@@ -34,31 +35,33 @@ function PasswordForm() {
 }
 
 export default function More({ user, onLogout }) {
+  const role = user.role === 'admin' ? 'administrateur' : 'joueur';
   return (
     <>
-      <h1>Plus</h1>
-      <nav className="card menu" aria-label="Autres écrans">
-        <a href="#/import"><Icon name="upload" /><span className="menu-text">Import du roster
-          <span className="muted small">fichiers d'export, jeton d'envoi</span></span></a>
-        <a href="#/claude"><Icon name="plug" /><span className="menu-text">Connecteur Claude
-          <span className="muted small">identifiants, autorisations</span></span></a>
-        {user.role === 'admin' && (
-          <a href="#/docs"><Icon name="docs" /><span className="menu-text">Documents de référence
-            <span className="muted small">adresses vérifiées, envoi d'un fichier texte</span></span></a>
-        )}
-        {user.role === 'admin' && (
-          <a href="#/admin"><Icon name="shield" /><span className="menu-text">Administration
-            <span className="muted small">comptes, connecteur, mise à jour</span></span></a>
-        )}
-        <a href="#/palette"><Icon name="palette" /><span className="menu-text">Codes couleur
-          <span className="muted small">stats, aptitudes, raretés, types : légende</span></span></a>
+      <PageHead title="Plus" subtitle={`Compte ${user.username} (${role}).`} />
+      <nav className="card" aria-label="Autres écrans">
+        <div className="menu">
+          <a href="#/import"><Icon name="upload" /><span className="menu-text">Import du roster
+            <span className="muted small">fichiers d'export, jeton d'envoi</span></span></a>
+          <a href="#/claude"><Icon name="plug" /><span className="menu-text">Connecteur Claude
+            <span className="muted small">identifiants, autorisations</span></span></a>
+          {user.role === 'admin' && (
+            <a href="#/docs"><Icon name="docs" /><span className="menu-text">Documents de référence
+              <span className="muted small">sources vérifiées, envoi d'un fichier</span></span></a>
+          )}
+          {user.role === 'admin' && (
+            <a href="#/admin"><Icon name="shield" /><span className="menu-text">Administration
+              <span className="muted small">comptes, connecteur, mise à jour</span></span></a>
+          )}
+          <a href="#/palette"><Icon name="palette" /><span className="menu-text">Codes couleur
+            <span className="muted small">légende des stats, aptitudes, raretés, types</span></span></a>
+        </div>
       </nav>
-      <section className="card tone-brand">
-        <h2>Mon compte</h2>
-        <p className="muted small">Compte {user.username} ({user.role === 'admin' ? 'administrateur' : 'joueur'}).</p>
+      <section className="card">
+        <h2>Mot de passe</h2>
         <PasswordForm />
       </section>
-      <button type="button" className="danger wide" onClick={onLogout}>Déconnexion</button>
+      <button type="button" className="danger" onClick={onLogout}>Déconnexion</button>
     </>
   );
 }

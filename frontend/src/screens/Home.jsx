@@ -1,10 +1,10 @@
-// Accueil : ce qui sert pendant le jeu d'abord (préparation en cours et ses runs), puis raccourcis, alertes,
-// fraîcheur des données et objets épinglés. Des faits datés, aucun classement.
+// Accueil : la préparation en cours d'abord (et ses runs, pour le jeu), puis les alertes s'il y en a, puis le reste,
+// plus bas et plus petit (épinglés, fraîcheur des données). Des faits datés, aucun classement.
 import { bridge, formatAge, formatDate, formatDay } from '../api.js';
 import { KindBadge } from '../badges.jsx';
 import { Icon } from '../icons.jsx';
 import { EntityLink, usePins } from '../links.jsx';
-import { ErrorBox, Loading, freshnessAt, useLoad } from '../ui.jsx';
+import { ErrorBox, Loading, PageHead, freshnessAt, useLoad } from '../ui.jsx';
 import { PREP_KIND, PREP_OPEN_STATES, cardName, prepStateLabel, prepTitle } from './prepModel.js';
 
 const KIND_LABELS = { skill: 'skills', support_card: 'cartes support', uma: 'umas', factor: 'facteurs' };
@@ -24,14 +24,14 @@ function CurrentPrep() {
     return { open, tree };
   }, []);
   if (load.error) return <ErrorBox error={load.error} onRetry={load.reload} />;
-  if (load.loading && !load.data) return <section className="hero"><Loading /></section>;
+  if (load.loading && !load.data) return <section className="panel"><Loading /></section>;
   const { open, tree } = load.data;
   if (!tree) {
     return (
-      <section className="hero" aria-labelledby="prep-title">
+      <section className="panel prep-now" aria-labelledby="prep-title">
         <span className="eyebrow">Préparation</span>
         <h2 id="prep-title">Aucune préparation en cours</h2>
-        <p className="small">Les préparations se rédigent avec Claude, par le connecteur. Les terminées restent dans
+        <p className="target">Elles se rédigent avec Claude ; les terminées restent dans
           {' '}<a href="#/preps/done">Préparations</a>.</p>
       </section>
     );
@@ -39,13 +39,12 @@ function CurrentPrep() {
   const runs = (tree.candidates || []).flatMap((c) => (c.runs || []).map((r) => ({ ...r, candidate: c })));
   const others = open.length - 1;
   return (
-    <section className="hero" aria-labelledby="prep-title">
-      <span className="eyebrow">Préparation en cours</span>
+    <section className="panel prep-now" aria-labelledby="prep-title">
+      <span className="eyebrow">Préparation {prepStateLabel(tree)}</span>
       <h2 id="prep-title"><a href={`#/preps/${tree.id}`}>{prepTitle(tree)}</a></h2>
-      <p className="target small">
-        <span className="chip accent">{prepStateLabel(tree)}</span>{' '}
+      <p className="target">
         {targetLine(tree.target)}
-        {tree.target?.cm?.end_at && <span className="muted"> · jusqu'au {formatDay(tree.target.cm.end_at)}</span>}
+        {tree.target?.cm?.end_at && <> · jusqu'au {formatDay(tree.target.cm.end_at)}</>}
       </p>
       {runs.length ? (
         <ul className="run-links" aria-label="Runs planifiées">
@@ -66,22 +65,11 @@ function CurrentPrep() {
           ))}
         </ul>
       ) : <p className="small muted">Aucune run planifiée dans cette préparation.</p>}
-      <p className="small hero-foot">
+      <p className="prep-foot">
         <a href="#/preps">{others > 0 ? `${others} autre(s) préparation(s) en cours` : 'Toutes les préparations'}</a>
-        <span className="muted"> · modifiée le {formatDate(tree.updated_at)}</span>
+        {' · '}modifiée le {formatDate(tree.updated_at)}
       </p>
     </section>
-  );
-}
-
-function Shortcuts({ onSearch }) {
-  return (
-    <ul className="shortcuts" aria-label="Raccourcis">
-      <li><button type="button" onClick={onSearch}><Icon name="search" />Rechercher</button></li>
-      <li><a href="#/roster/veterans"><Icon name="list" />Vétérans</a></li>
-      <li><a href="#/import"><Icon name="upload" />Importer</a></li>
-      <li><a href="#/ref"><Icon name="book" />Référentiel</a></li>
-    </ul>
   );
 }
 
@@ -130,47 +118,42 @@ function Alerts({ roster, reference }) {
       text: `${s.title} : dernière vérification en échec : ${s.last_error}.` });
   }
   const loading = (notes.loading && !notes.data) || (watch.loading && !watch.data);
+  const errors = [notes, watch].filter((l) => l.error);
+  // Rien à signaler : pas de bloc du tout.
+  if (loading || (!items.length && !errors.length)) return null;
   return (
-    <section className={`card ${items.length ? 'tone-amber' : 'tone-accent'}`} aria-labelledby="alerts-title">
-      <div className="card-head"><h2 id="alerts-title">Alertes</h2>
-        {items.length > 0 && <span className="fb-count">{items.length}</span>}</div>
-      {[notes, watch].map((l, i) => l.error && <ErrorBox key={i} error={l.error} onRetry={l.reload} />)}
-      {loading && <Loading />}
-      {!loading && (items.length ? (
+    <section className="card" aria-labelledby="alerts-title">
+      <div className="card-head"><h2 id="alerts-title">Alertes <span className="muted">{items.length || ''}</span></h2>
+      </div>
+      {errors.map((l, i) => <ErrorBox key={i} error={l.error} onRetry={l.reload} />)}
+      {items.length > 0 && (
         <ul className="alert-list">
           {items.map((it) => (
             <li key={it.key}>
-              <span className={`mark ${it.tone === 'x' ? 'error' : ''}`} aria-hidden="true">{it.tone}</span>
+              <span className={`mark ${it.tone === 'x' ? 'error' : ''}`} aria-hidden="true" />
               <div className="body">{it.text}</div>
             </li>
           ))}
         </ul>
-      ) : (
-        <ul className="alert-list"><li><span className="mark ok" aria-hidden="true">✓</span>
-          <div className="body"><p>Aucune alerte.</p></div></li></ul>
-      ))}
-      {watch.data?.announcements_url && (
-        <p className="small spaced"><a href={watch.data.announcements_url} target="_blank"
-          rel="noreferrer noopener">Annonces officielles du jeu</a> (à lire soi-même : Paddock ne les lit pas)</p>
       )}
     </section>
   );
 }
 
-function FreshCell({ n, what, at, href }) {
-  const Tag = href ? 'a' : 'div';
+function FreshLine({ n, what, at, href }) {
   return (
     <li>
-      <Tag className={`cell${at ? '' : ' never'}`} href={href} title={at ? `import du ${formatDate(at)}` : undefined}>
+      <a href={href} title={at ? `import du ${formatDate(at)}` : undefined}>
         {n !== undefined && <span className="n">{n}</span>}
         <span className="what">{what}</span>
         <span className="when">{at ? formatAge(at) : <span className="warning">jamais importé</span>}</span>
-      </Tag>
+      </a>
     </li>
   );
 }
 
-// Fraîcheur : roster (umas, cartes, vétérans), référentiel, documents de référence, version du jeu relevée.
+// Fraîcheur : roster (umas, cartes, vétérans), référentiel, documents de référence, version du jeu relevée,
+// lien vers les annonces officielles (à lire soi-même).
 function Freshness({ roster, reference, isAdmin }) {
   const docs = useLoad(() => bridge.tool('doc_sources'), []);
   const watch = useLoad(() => bridge.tool('watch_status', { limit: 1 }), []);
@@ -178,94 +161,87 @@ function Freshness({ roster, reference, isAdmin }) {
   const refAt = freshnessAt(reference.data?.freshness);
   const w = watch.data;
   return (
-    <section className="card tone-link" aria-labelledby="fresh-title">
-      <div className="card-head"><h2 id="fresh-title">Fraîcheur des données</h2><a href="#/import">Importer</a></div>
+    <section className="card minor" aria-labelledby="fresh-title">
+      <div className="card-head"><h2 id="fresh-title">Données</h2><a href="#/import">Importer</a></div>
       {roster.error && <ErrorBox error={roster.error} onRetry={roster.reload} />}
       {reference.error && <ErrorBox error={reference.error} onRetry={reference.reload} />}
       {(roster.loading && !s) && <Loading />}
       {s && (
-        <ul className="fresh-grid">
-          <FreshCell n={s.umas?.count ?? 0} what="umas" at={freshnessAt(s.umas)} href="#/roster/umas" />
-          <FreshCell n={s.supports?.count ?? 0} what="cartes support" at={freshnessAt(s.supports)}
-            href="#/roster/supports" />
-          <FreshCell n={s.veterans?.in_game ?? 0} what={`vétérans en jeu (${s.veterans?.left ?? 0} sortis)`}
+        <ul className="fresh-list">
+          <FreshLine n={s.veterans?.in_game ?? 0} what={`vétérans en jeu (${s.veterans?.left ?? 0} sortis)`}
             at={freshnessAt(s.veterans)} href="#/roster/veterans" />
-          {reference.data && <FreshCell what="référentiel (master.mdb)" at={refAt} href="#/ref" />}
+          <FreshLine n={s.umas?.count ?? 0} what="umas" at={freshnessAt(s.umas)} href="#/roster/umas" />
+          <FreshLine n={s.supports?.count ?? 0} what="cartes support" at={freshnessAt(s.supports)}
+            href="#/roster/supports" />
+          {reference.data && <FreshLine what="référentiel du jeu" at={refAt} href="#/ref" />}
         </ul>
       )}
       {s?.last_import && (
-        <p className="muted small">Dernier import : {formatDate(s.last_import.imported_at)}
+        <p className="muted">Dernier import le {formatDate(s.last_import.imported_at)}
           {' '}({s.last_import.origin === 'sync' ? 'script' : 'dépôt manuel'},
           {' '}{s.last_import.changes ?? 0} ligne(s) touchée(s)).</p>
       )}
       {reference.data?.freshness?.resource_version && (
-        <p className="muted small">Référentiel : version {reference.data.freshness.resource_version}.</p>
+        <p className="muted">Référentiel : version {reference.data.freshness.resource_version}.</p>
       )}
       {w && (w.version ? (
-        <p className="muted small">Version du jeu relevée : {w.version.app_version || '-'}
+        <p className="muted">Version du jeu relevée : {w.version.app_version || '-'}
           {w.version.resource_version ? ` (ressources ${w.version.resource_version})` : ''}, vue le
           {' '}{formatDate(w.version.last_seen_at || w.version.observed_at)}.</p>
-      ) : <p className="muted small">{w.enabled ? 'Aucune version du jeu relevée pour l\'instant.'
+      ) : <p className="muted">{w.enabled ? 'Aucune version du jeu relevée pour l\'instant.'
         : 'Relevé de la version du jeu désactivé sur cette instance.'}</p>)}
-      <h3>Documents de référence</h3>
       {docs.error && <ErrorBox error={docs.error} onRetry={docs.reload} />}
       {docs.data && !(docs.data.documents || []).length && (
-        <p className="muted small">Aucun document importé.{isAdmin
-          ? <> Déclarez son adresse dans <a href="#/docs">Documents de référence</a>.</>
-          : ' Un administrateur le déclare.'}</p>
+        <p className="muted">Aucun document de référence importé.{isAdmin
+          ? <> <a href="#/docs">Le déclarer</a>.</> : ' Un administrateur le déclare.'}</p>
       )}
-      {(docs.data?.documents || []).length > 0 && (
-        <ul className="rows">
-          {docs.data.documents.map((d) => (
-            <li key={d.title}>
-              <strong>{d.title}</strong>
-              <p className="muted small">Version {d.source_id ? `du ${formatDay(d.version)}` : d.version || '-'}
-                {' · '}{d.last_checked_at
-                  ? `vérifié ${formatAge(d.last_checked_at)} (${formatDate(d.last_checked_at)})`
-                  : `importé le ${formatDate(d.imported_at)}, sans vérification automatique`}</p>
-            </li>
-          ))}
-        </ul>
+      {(docs.data?.documents || []).map((d) => (
+        <p key={d.title} className="muted">{d.title} : version {d.source_id ? `du ${formatDay(d.version)}`
+          : d.version || '-'}{', '}{d.last_checked_at
+          ? `vérifié ${formatAge(d.last_checked_at)}`
+          : `importé le ${formatDate(d.imported_at)}, sans vérification automatique`}.</p>
+      ))}
+      {w?.announcements_url && (
+        <p><a href={w.announcements_url} target="_blank" rel="noreferrer noopener">Annonces officielles du jeu</a>
+          <span className="muted"> (à lire soi-même)</span></p>
       )}
     </section>
   );
 }
 
+// Épinglés : rien si aucun ; l'aide d'une ligne seulement quand la liste est vide est superflue.
 function Pins() {
   const { pins, toggle } = usePins();
+  if (!pins.length) return null;
   return (
-    <section className="card tone-brand" aria-labelledby="pins-title">
-      <div className="card-head"><h2 id="pins-title">Épinglés</h2></div>
-      {pins.length === 0 ? (
-        <p className="muted small">Touchez l'étoile d'un résultat de recherche ou d'une ligne de liste pour le
-          retrouver ici. Les épingles restent sur cet appareil.</p>
-      ) : (
-        <ul className="rows">
-          {pins.map((p) => (
-            <li key={`${p.kind}-${p.id}`} className="item-row">
-              <EntityLink kind={p.kind} id={p.id} className="item-main">
-                <span className="row-head"><KindBadge kind={p.kind} /><strong>{p.label || p.id}</strong></span>
-              </EntityLink>
-              <button type="button" className="quick" aria-pressed="true" onClick={() => toggle(p.kind, p.id)}
-                aria-label={`Retirer ${p.label || p.id} des épingles`} title="Retirer"><Icon name="star" /></button>
-            </li>
-          ))}
-        </ul>
-      )}
+    <section className="card minor" aria-labelledby="pins-title">
+      <h2 id="pins-title">Épinglés</h2>
+      <ul className="rows">
+        {pins.map((p) => (
+          <li key={`${p.kind}-${p.id}`} className="item-row">
+            <EntityLink kind={p.kind} id={p.id} className="item-main">
+              <span className="row-head"><strong>{p.label || p.id}</strong><KindBadge kind={p.kind} /></span>
+            </EntityLink>
+            <button type="button" className="quick" aria-pressed="true" onClick={() => toggle(p.kind, p.id)}
+              aria-label={`Retirer ${p.label || p.id} des épingles`} title="Retirer"><Icon name="star" /></button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
 
-export default function Home({ user, onSearch }) {
+const DAY = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
+export default function Home({ user }) {
   const roster = useLoad(() => bridge.tool('roster_status'), []);
   const reference = useLoad(() => bridge.list('skill', {}, 0, 1), []);
+  const today = DAY.format(new Date());
   return (
     <>
-      <div className="page-head">
-        <div><span className="eyebrow">Accueil</span><h1>Bonjour {user.display_name || user.username}</h1></div>
-      </div>
+      <PageHead title={`Bonjour ${user.display_name || user.username}`}
+        subtitle={`${today.charAt(0).toUpperCase()}${today.slice(1)}`} />
       <CurrentPrep />
-      <Shortcuts onSearch={onSearch} />
       <Alerts roster={roster.data} reference={reference.data} />
       <Pins />
       <Freshness roster={roster} reference={reference} isAdmin={user.role === 'admin'} />

@@ -3,7 +3,7 @@
 // Tout texte venu d'un document est rendu comme du texte (jamais comme du HTML).
 import { useState } from 'react';
 import { docsAdmin, formatAge, formatDate, formatDay } from '../api.js';
-import { Back, Empty, ErrorBox, Loading, useLoad } from '../ui.jsx';
+import { Back, Empty, ErrorBox, Loading, PageHead, useLoad } from '../ui.jsx';
 
 const STATUS_CLASS = { ok: 'success', unchanged: 'muted', error: 'error' };
 
@@ -47,7 +47,7 @@ function SourceCard({ source, onAction, busy }) {
         {' · '}{hostOf(s.url)}
       </p>
       <div className="actions">
-        <button type="button" className="small primary" disabled={busy}
+        <button type="button" className="small" disabled={busy}
           onClick={() => onAction('check', s)}>{busy ? 'Vérification…' : 'Vérifier maintenant'}</button>
         <button type="button" className="small" disabled={busy}
           onClick={() => onAction('toggle', s)}>{s.enabled ? 'Désactiver' : 'Activer'}</button>
@@ -87,8 +87,7 @@ function NewSource({ state, onDone }) {
       <label htmlFor="ds-url">Adresse (lien de partage)</label>
       <input id="ds-url" type="url" inputMode="url" autoCapitalize="none" autoCorrect="off" required
         placeholder="https://docs.google.com/document/d/…" value={form.url} onChange={set('url')} />
-      <p className="muted small">Document partagé en lecture pour « tous les utilisateurs disposant du lien ».
-        Hôtes acceptés : {(state?.allowed_hosts || []).join(', ')}.</p>
+      <p className="muted small">Partagé en lecture par lien ; hôtes : {(state?.allowed_hosts || []).join(', ')}.</p>
       <label htmlFor="ds-interval">Vérifier tous les … jours</label>
       <input id="ds-interval" type="number" inputMode="numeric" min={state?.min_interval_days || 1} max={365}
         placeholder={String(state?.default_interval_days || 7)} value={form.interval_days}
@@ -136,7 +135,7 @@ function UploadForm({ onDone }) {
       <input id="du-file" type="file" accept=".txt,text/plain" required
         onChange={(e) => setFile(e.target.files?.[0] || null)} />
       {error && <p className="error small" role="alert">{error}</p>}
-      <button type="submit" className="primary" disabled={busy || !file}>
+      <button type="submit" disabled={busy || !file}>
         {busy ? 'Import…' : 'Importer le fichier'}</button>
     </form>
   );
@@ -182,10 +181,8 @@ export default function Docs() {
 
   return (
     <>
-      <Back href="#/plus">Plus</Back>
-      <h1>Documents de référence</h1>
-      <p className="muted small">Paddock relit chaque document à son adresse, à l'intervalle choisi, et ne réimporte
-        que ce qui a changé. Claude cite la version et la date de vérification.</p>
+      <PageHead back={<Back href="#/plus" history>Plus</Back>} title="Documents de référence"
+        subtitle="Relus à leur adresse à l'intervalle choisi ; seul ce qui change est réimporté." />
       {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
       {error && <p className="error" role="alert">{error}</p>}
 
@@ -231,8 +228,7 @@ export default function Docs() {
 
       <section className="card">
         <h2>Envoyer un fichier texte</h2>
-        <p className="muted small">Pour un document sans adresse publique. Un document qui a une adresse se met à jour
-          tout seul : préférez « Ajouter une source ».</p>
+        <p className="muted small">Pour un document sans adresse publique (il ne se mettra pas à jour seul).</p>
         <UploadForm onDone={done} />
       </section>
     </>

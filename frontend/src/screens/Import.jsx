@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatDate, roster } from '../api.js';
-import { Copy, ErrorBox, Loading, useLoad } from '../ui.jsx';
+import { Back, Copy, ErrorBox, Loading, PageHead, useLoad } from '../ui.jsx';
 
 const EXPORT_FILES = ['card_data.json', 'support_card_data.json', 'trained_chara_data.json'];
 const MASTER = 'master.mdb';
@@ -130,9 +130,8 @@ function Upload({ isAdmin }) {
 
   return (
     <section className="card">
-      <h2>Déposer les fichiers d'export</h2>
-      <p className="muted small">Un à trois fichiers d'umadump : {EXPORT_FILES.join(', ')}
-        {isAdmin ? ', et master.mdb pour mettre à jour le référentiel du jeu.' : '.'}</p>
+      <h2>Fichiers d'export</h2>
+      <p className="muted small">{EXPORT_FILES.join(', ')}{isAdmin ? ' ; master.mdb pour le référentiel.' : '.'}</p>
       <label className="dropzone" htmlFor="imp-files">
         Choisir les fichiers
         <input id="imp-files" type="file" multiple accept={isAdmin ? '.json,.mdb' : '.json'} onChange={choose} />
@@ -155,8 +154,8 @@ function Upload({ isAdmin }) {
       {!hasExport && files.length > 0 && <p className="muted small">Il faut au moins un fichier d'export.</p>}
 
       {(step.name === 'preview' || step.name === 'upload-busy') && (
-        <div className="notice warn">
-          <h3>Aperçu : rien n'est encore écrit</h3>
+        <div className="panel">
+          <h2>Aperçu : rien n'est encore écrit</h2>
           <Summary summary={step.result || {}} />
           <div className="actions">
             <button type="button" className="primary" disabled={step.name === 'upload-busy'}
@@ -167,7 +166,7 @@ function Upload({ isAdmin }) {
         </div>
       )}
       {step.name === 'upload' && (
-        <div className="notice">
+        <div className="panel">
           <p className="success" role="status">Import enregistré le {formatDate(step.result.imported_at
             || step.result.reference?.import?.imported_at)}.</p>
           <Summary summary={step.result} />
@@ -206,8 +205,7 @@ function UploadToken() {
   return (
     <section className="card">
       <h2>Jeton d'envoi du script</h2>
-      <p className="muted small">Le script d'envoi du PC (deploy/sync) s'authentifie par ce jeton, propre à votre
-        compte et réservé à l'envoi des fichiers.</p>
+      <p className="muted small">Pour le script d'envoi du PC (deploy/sync) ; réservé à l'envoi des fichiers.</p>
       {load.error && <ErrorBox error={load.error} onRetry={load.reload} />}
       {load.loading && !state && <Loading />}
       {state && (state.exists ? (
@@ -225,7 +223,7 @@ function UploadToken() {
       {error && <ErrorBox error={error} />}
       {state && (
         <div className="actions">
-          <button type="button" className="primary" onClick={create}>
+          <button type="button" onClick={create}>
             {state.exists ? 'Remplacer le jeton' : 'Créer un jeton'}</button>
           {state.exists && <button type="button" className="danger" onClick={revoke}>Révoquer</button>}
         </div>
@@ -237,8 +235,8 @@ function UploadToken() {
 export default function Import({ user }) {
   return (
     <>
-      <a className="back" href="#/plus">{'< '}Plus</a>
-      <h1>Import du roster</h1>
+      <PageHead back={<Back href="#/plus" history>Plus</Back>} title="Import du roster"
+        subtitle="Aperçu des différences, puis confirmation." />
       <Upload isAdmin={user.role === 'admin'} />
       <UploadToken />
     </>

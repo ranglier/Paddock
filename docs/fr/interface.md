@@ -1,136 +1,202 @@
-# Interface : socle visuel et composants
+# Interface : système visuel et composants
 
 Mode d'emploi de l'interface (`frontend/src`) pour qui ajoute ou refond un écran. React 19, esbuild, aucune autre
 dépendance. Construction : `cd frontend && node build.mjs` (voir `installation.md`).
 
 ## Principes
 
-- Téléphone d'abord : conçu à 390 px de large, vérifié aussi à 1280 px. Cibles tactiles de 44 px au moins, texte de
+- Neutre, calme, aéré : fond presque noir, surfaces à peine plus claires, bordures fines, beaucoup d'air. Le
+  contenu porte l'attention, pas le cadre.
+- Téléphone d'abord : conçu à 390 x 844, vérifié aussi à 1280 x 800. Cibles tactiles de 44 px au moins, texte de
   saisie de 16 px (pas de zoom automatique sur iOS). Rien ne déborde horizontalement, sauf un tableau dans
   `TableWrap` (défilement propre).
 - Thème sombre unique. Toute couleur passe par une variable CSS de `styles.css` ; aucune teinte en dur dans les
   règles ni dans le JSX (pas d'attribut `style` de couleur).
 - Une information n'est jamais portée par la seule couleur : chaque code a un libellé, une lettre, un nombre ou une
-  forme (point, losange, coin coupé). Contraste AA (4,5:1) au moins pour tout texte ; teintes vérifiées sur
-  `--surface` et `--surface-2`, et l'encre `--ink` sur chaque teinte pleine (6:1 au moins).
+  forme de repère. Contraste AA (4,5:1) au moins pour tout texte, vérifié sur `--surface-3` et plus sombre ; bord
+  des champs et boutons (`--field-line`) à 3:1 sur le fond.
 - Des faits : l'interface n'ajoute ni note, ni classement, ni recommandation. Un tri proposé est un tri sur une
   valeur servie (score du jeu, date, nom), présenté comme tel.
 - Aucune image, icône ou texte tiré du jeu. Les pictogrammes de `icons.jsx` sont des traits dessinés pour Paddock.
+  Polices du système uniquement (aucune police téléchargée).
 - Les catégories affichées (rareté, type, famille d'effet) viennent des champs servis par l'API ; une valeur
   inconnue s'affiche telle quelle, en neutre, jamais devinée.
 
+## Règles « anti-fouillis » (à respecter par tout nouvel écran)
+
+1. **Un seul accent** (`--accent`, vert) : action principale, élément actif (onglet, filtre choisi, épingle), focus.
+   Rien d'autre n'est coloré dans le chrome de l'appli. `--warn` et `--danger` servent aux seuls messages d'état.
+2. **Une action principale par écran au plus** (`button.primary`), de préférence dans `PageHead` (`action`) ou en
+   bas du seul formulaire de l'écran. Les autres actions sont des boutons neutres ; une action destructrice est
+   `danger` (texte rouge, sans fond).
+3. **Gabarit commun** : `PageHead` (retour éventuel, titre, sous-titre d'une ligne, action), puis le contenu.
+4. **Pas de cadre décoratif** : une section est un titre `h2` et son contenu (`section.card`, sans bord ni fond).
+   Le cadre `panel` est réservé à un bloc qui doit se détacher (préparation en cours de l'Accueil, aperçu d'import,
+   formulaire de correction). Jamais de cadre dans un cadre, jamais de liseré coloré, jamais d'ombre ni de dégradé.
+5. **Textes d'aide d'une ligne au plus** ; le détail va derrière `MoreInfo` (« En savoir plus ») ou disparaît.
+   Un bloc vide ne s'affiche pas (pas de « Aucune alerte » encadré, pas d'épinglés vides).
+6. **Listes simples** : une ligne de titre (`strong`, valeur à droite en `row-side`), une ligne de métadonnées
+   grise (`row-meta`), au plus une ligne de codes du jeu. Pas de pastille bordée pour une étiquette d'état : du
+   texte gris.
+7. **Barre d'outils de liste sur une ligne** (`FilterBar`) : jamais de formulaire de filtres étalé au-dessus d'une
+   liste.
+8. **Codes du jeu discrets** : la couleur colore un petit repère (point, trait, losange, lettre), jamais un pavé
+   plein ni une pastille bordée.
+9. **Ordre de lecture** : ce qui sert pendant le jeu d'abord ; fraîcheur, identifiants et métadonnées techniques à
+   la fin, en petit (`.minor`).
+
 ## Variables (`styles.css`, bloc `:root`)
 
-| Groupe | Variables | Usage |
-|---|---|---|
-| Fonds | `--bg`, `--surface`, `--surface-2`, `--surface-3`, `--line`, `--line-strong` | page, cartes, champs et lignes |
-| Texte | `--text`, `--muted`, `--ink` | texte, texte secondaire, texte sur fond vif |
-| Interface | `--accent` (action, en cours), `--brand` (marque, onglet actif, filtres actifs), `--link`, `--amber` (à revoir), `--coral` (erreur), `--focus` | états |
-| En-tête | `--header-from`, `--header-to` | dégradé de l'en-tête et de la recherche |
-| Formes | `--radius`, `--radius-sm`, `--tap`, `--shadow` | arrondis, cible tactile, ombre |
+- Fonds : variables : `--bg`, `--surface`, `--surface-2`, `--surface-3`, `--line`, `--line-strong`, `--field-line` ;
+  usage : page, panneaux, champs, séparateurs, bord des champs
+- Texte : variables : `--text`, `--muted`, `--ink` ; usage : texte, texte secondaire, texte posé sur l'accent
+- Accent : variables : `--accent`, `--accent-strong`, `--accent-soft`, `--focus` ; usage : action principale, élément
+  actif, survol, fond d'un choix actif, focus
+- États : variables : `--warn`, `--danger` ; usage : messages d'attention et d'erreur seulement
+- Polices : variables : `--font-title` (pile à empattement du système), `--font-text`, `--font-mono` ; usage : titres
+  d'écran ; reste ; code
+- Formes : variables : `--radius`, `--radius-sm`, `--tap`, `--gap-section`, `--sidebar`, `--content-max` ; usage :
+  arrondis, cible tactile, espace entre sections, barre latérale (248 px), largeur du contenu (800 px)
+
+Typographie : `h1` de 30 px (36 px dès 720 px) en `--font-title` ; `h2` de 16 px demi-gras ; sous-titre et
+métadonnées en `--muted`. Espacements : 36 px entre sections, 12 px entre lignes de liste.
 
 ### Codes couleur du jeu (à valider par le propriétaire)
 
 Les teintes exactes du jeu ne sont pas établies : celles-ci sont un choix de lisibilité sur fond sombre, regroupé
-dans le bloc « Codes couleur du jeu » de `:root`. Les changer là suffit.
+dans le bloc « Codes couleur du jeu » de `:root`. Les changer là suffit. Elles ne colorent que de petits repères.
 
-| Code | Variables | Source de la valeur |
-|---|---|---|
-| Stats | `--stat-speed`, `--stat-stamina`, `--stat-power`, `--stat-guts`, `--stat-wit` | clés `speed`, `stamina`, `power`, `guts`, `wiz` des stats servies |
-| Type de carte support | les cinq teintes de stat, `--card-type-2`, `--card-type-3` | `type_label` ; à défaut `support_card_type` (2 et 3 non libellés par le référentiel, sens non vérifié) |
-| Lettre d'aptitude | `--grade-s` à `--grade-g` | lettres S à G servies (`aptitudes`) |
-| Rareté de carte | `--rarity-r`, `--rarity-sr`, `--rarity-ssr` (dégradé) | `rarity` 1, 2, 3 |
-| Rareté de skill | `--skill-normal`, `--skill-gold`, `--skill-unique` (dégradé), `--skill-other` | `rarity` du skill : 1 normal, 2 doré, 3 à 5 unique, autre (6) : sens non établi |
-| Famille d'effet | `--effect-stat`, `--effect-recovery`, `--effect-speed`, `--effect-accel`, `--effect-slow`, `--effect-other` | `ability_type` de l'effet (1 à 5, 9, 22 et 27, 31, 21, autres) ; libellé : celui du serveur |
-| Étincelles | `--spark-blue`, `--spark-pink` | `color` du facteur |
+- Stats : variables : `--stat-speed`, `--stat-stamina`, `--stat-power`, `--stat-guts`, `--stat-wit` ; rendu : trait ou
+  point devant l'abréviation ; source de la valeur : clés `speed`, `stamina`, `power`, `guts`, `wiz`
+- Type de carte support : variables : les cinq teintes de stat, `--card-type-2`, `--card-type-3` ; rendu : petit carré +
+  libellé ; source de la valeur : `type_label` ; à défaut `support_card_type` (2 et 3 non libellés, sens non vérifié)
+- Lettre d'aptitude : variables : `--grade-s` à `--grade-g` ; rendu : lettre colorée en gras, sans fond ; source de la
+  valeur : lettres S à G (`aptitudes`)
+- Rareté de carte : variables : `--rarity-r`, `--rarity-sr`, `--rarity-ssr` ; rendu : losange + R, SR, SSR ; source de
+  la valeur : `rarity` 1, 2, 3
+- Rareté de skill : variables : `--skill-normal`, `--skill-gold`, `--skill-unique`, `--skill-other` ; rendu : rond +
+  Normal, Doré, Unique ; source de la valeur : `rarity` du skill : 1, 2, 3 à 5 ; autre (6) : sens non établi
+- Famille d'effet : variables : `--effect-stat`, `--effect-recovery`, `--effect-speed`, `--effect-accel`,
+  `--effect-slow`, `--effect-other` ; rendu : trait + libellé du serveur ; source de la valeur : `ability_type` de
+  l'effet
+- Étincelles : variables : `--spark-blue`, `--spark-pink` ; rendu : losange dans l'étiquette du facteur ; source de la
+  valeur : `color` du facteur
+- Étoiles : variables : `--star` ; rendu : étoiles pleines et vides ; source de la valeur : étoiles d'un facteur, rareté
+  d'une uma
 
-L'écran « Codes couleur » (`#/palette`, depuis Plus) montre toute la légende et les composants : c'est la page à
-ouvrir pour valider ou ajuster les teintes.
+L'écran « Codes couleur » (`#/palette`, depuis Plus ou la barre latérale) montre toute la légende et les
+composants : c'est la page à ouvrir pour valider ou ajuster les teintes.
 
-## Classes de mise en page
+## Mise en page
 
-- `card`, avec un liseré de tête facultatif : `tone-accent`, `tone-brand`, `tone-amber`, `tone-coral`, `tone-link`.
-- `card-head` (titre à gauche, lien ou compteur à droite), `page-head` et `eyebrow` (surtitre en capitales).
-- `rows` (liste à séparateurs), `rows links` (lignes entièrement cliquables avec chevron), `item-row` et
-  `item-main` (ligne avec actions rapides), `chips` et `chip` (étiquettes ; tons `accent`, `amber`, `coral`,
-  `brand`, `blue`, `pink`), `kv` (paires clé-valeur), `notice` (`error`, `warn`), `segments` (onglets d'écran).
-- Boutons : `primary` (pleine largeur, `auto` pour la largeur du texte), `danger`, `ghost`, `small`,
-  `icon-button` (rond, en-tête), `quick` (action d'une ligne, 44 px).
+- Téléphone (moins de 960 px) : en-tête fin (marque, loupe), contenu, barre d'onglets en bas (pictogramme et
+  libellé, onglet actif en blanc avec pictogramme de l'accent). Le contenu garde une marge basse de 92 px : la
+  barre ne masque rien.
+- PC (960 px et plus) : barre latérale gauche (`Sidebar` dans `App.jsx`) avec la recherche en tête et son raccourci
+  affiché, la navigation principale, les outils (Import, Connecteur, Documents, Administration, Codes couleur ; les
+  deux écrans d'administration selon le rôle), et le compte en bas (lien vers Plus). Contenu centré, 800 px au
+  plus. L'en-tête et la barre du bas sont masqués.
+- `.banner` : bandeau d'information fin, à poser en tête de `main-col` quand il y a lieu (aucun aujourd'hui).
+
+## Classes
+
+- Sections : `card` (section sans cadre), `panel` (cadre, réservé), `card-head` (titre à gauche, lien gris à
+  droite), `minor` (bloc secondaire en petit), `eyebrow` (surtitre gris), `section-title`.
+- Listes : `rows` (séparateurs fins), `rows links` (lignes entièrement cliquables), `rows compact` (lignes d'un lien),
+  `row-head`, `row-side` (valeur à droite), `row-meta` (métadonnées grises), `item-row` et `item-main` (ligne avec
+  actions rapides), `menu` (liste de navigation), `fresh-list` (compteurs de l'Accueil).
+- Données : `kv` et `apt-table` (paires clé-valeur), `chips` et `chip` (étiquettes neutres ; tons `accent`, `amber`,
+  `coral`, `blue`, `pink` = point ou losange de couleur devant le texte), `notice` (`error`, `warn` : point de
+  couleur), `segments` (onglets d'écran soulignés), `toggle` (bascule de vue à deux choix), `pair` (deux champs côte
+  à côte).
+- Boutons : neutre par défaut, `primary` (accent, une par écran), `danger`, `ghost`, `small`, `wide` (pleine
+  largeur), `icon-button`, `quick` (action d'une ligne, 44 px) ; `a.button` pour un lien présenté en bouton.
 - `hide-phone` : masqué sous 720 px.
 
 ## Composants
 
+### Gabarit (`ui.jsx`)
+
+- `<PageHead title subtitle action back>` : en-tête de tout écran : `back` (`<Back …>`), titre, sous-titre d'une ligne,
+  UNE action
+- `<MoreInfo label>` : détail replié derrière « En savoir plus »
+
+Autres briques : `useLoad`, `Loaded`, `Loading`, `ErrorBox`, `Empty`, `Fresh`, `freshnessAt`, `nameOf`, `Stars`,
+`Segments`, `Back`, `TableWrap`, `Pager`, `Copy`.
+
 ### Codes du jeu (`badges.jsx`)
 
-| Composant | Usage |
-|---|---|
-| `<StatPill stat value short>` | pastille d'une stat (point, abréviation « Spd », valeur) ; `short={false}` : « Speed » |
-| `<StatLine stats>` | les cinq stats d'un objet `{ speed, stamina, power, guts, wiz }` |
-| `<StatTh stat>` | en-tête de colonne de tableau pour une stat (liseré de sa couleur) |
-| `<Grade value label>` | lettre d'aptitude S à G dans un carré de sa couleur ; autre valeur : « - » en pointillé |
-| `<AptitudeList aptitudes keys>` | « Medium A · Long G… » à partir de `{ clé: lettre }` |
-| `<CardTypeBadge typeLabel supportCardType>` | type de carte support (coin coupé) |
-| `<RarityBadge rarity>` | R, SR, SSR (losange devant) |
-| `<SkillRarityBadge rarity>` | Normal, Doré, Unique, « Rareté n » (pilule) |
-| `<EffectBadge effect>` | famille d'un effet de skill (`{ ability_type, label }`) |
-| `<UmaStars count max>`, `<LimitBreak count>` | étoiles d'une uma ; limit breaks en quatre losanges et « LB n » |
-| `<KindBadge kind>`, `<EntityBadges kind item>` | famille d'un objet ; badges d'un objet d'après les champs servis |
+- `<StatLine stats large>` : les cinq stats en cinq colonnes : abréviation (trait de couleur) au-dessus, valeur alignée
+  dessous ; tient sur une ligne à 390 px ; `large` pour une fiche
+- `<StatPill stat value short>` : une stat en ligne (point, abréviation, valeur) ; `short={false}` : « Speed »
+- `<StatTh stat>` : en-tête de colonne de tableau pour une stat (trait de couleur devant)
+- `<Grade value label>` : lettre d'aptitude S à G colorée ; autre valeur : « - » gris
+- `<AptitudeList aptitudes keys>` : « Medium A  Long G… » à partir de `{ clé: lettre }`
+- `<CardTypeBadge typeLabel supportCardType>` : type de carte support (carré)
+- `<RarityBadge rarity>` : R, SR, SSR (losange)
+- `<SkillRarityBadge rarity>` : Normal, Doré, Unique, « Rareté n » (rond)
+- `<EffectBadge effect>` : famille d'un effet de skill (trait)
+- `<UmaStars count max>`, `<LimitBreak count>` : étoiles d'une uma ; limit breaks en quatre losanges et « LB n »
+- `<KindBadge kind>`, `<EntityBadges kind item>` : famille d'un objet (texte gris) ; badges d'un objet d'après les
+  champs servis
 
-Constantes reprises : `STAT_KEYS`, `STAT_LABELS`, `APTITUDE_LABELS`, `SUPPORT_RARITY`, `KIND_LABELS` (aussi
-exportées par `ui.jsx` pour les trois premières).
+Constantes reprises : `STAT_KEYS`, `STAT_LABELS`, `APTITUDE_LABELS`, `SUPPORT_RARITY`, `KIND_LABELS`.
 
 ### Liens croisés et actions rapides (`links.jsx`)
 
-| Composant | Usage |
-|---|---|
-| `entityHref(kind, id, ctx)` | adresse de la fiche : `skill`, `uma`, `owned_uma`, `support_card`, `owned_support`, `veteran`, `preparation`, `run` (`ctx.prepId`), `note`, `doc_section` ; `null` sinon |
-| `<EntityLink kind id ctx className>` | lien vers la fiche, ou texte seul si le kind n'a pas de fiche |
-| `<ItemRow kind id pin actions>` | ligne de liste : lien principal + actions ; `pin` = libellé à épingler |
-| `<RowActions actions label>` | boutons de 44 px ; `{ label, icon, onClick, pressed, menu, danger }`, `menu: true` range l'action dans le menu « … » |
-| `usePins()`, `<PinButton kind id label>` | épingles (étoile) gardées sur l'appareil, par compte, montrées à l'Accueil (30 au plus) |
+- `entityHref(kind, id, ctx)` : adresse de la fiche : `skill`, `uma`, `owned_uma`, `support_card`, `owned_support`,
+  `veteran`, `preparation`, `run` (`ctx.prepId`), `note`, `doc_section` ; `null` sinon
+- `<EntityLink kind id ctx className>` : lien vers la fiche, ou texte seul si le kind n'a pas de fiche
+- `<ItemRow kind id pin actions>` : ligne de liste : lien principal + actions ; `pin` = libellé à épingler
+- `<RowActions actions label>` : boutons de 44 px ; `{ label, icon, onClick, pressed, menu, danger }`, `menu: true`
+  range l'action dans le menu « … »
+- `usePins()`, `<PinButton kind id label>` : épingles (étoile) gardées sur l'appareil, par compte, montrées à l'Accueil
+  (30 au plus)
 
 Règle : tout nom de skill, d'uma, de carte ou de vétéran affiché devient un `EntityLink`. Une fiche se quitte par
 le retour arrière du navigateur ou par `<Back history>` : la liste retrouve ses filtres et sa position.
 
-### Filtres et tris (`filters.jsx`)
+### Barre d'outils de liste (`filters.jsx`)
 
 ```jsx
-const DEFAULTS = { name: '', status: 'in_game', tag: [], sort: 'recent' };
+const DEFAULTS = { name: '', status: 'in_game', tag: '', distance: '', distance_min: 'A' };
 const state = useFilters('roster.veterans', DEFAULTS);
 const load = useLoad(() => bridge.list('veteran', toBridge(state.filters), offset, PAGE),
   [JSON.stringify(state.filters), offset]);
 <FilterBar id="vf" state={state} total={load.data?.total} unit="vétéran(s)"
-  search={{ key: 'name', label: 'Nom', placeholder: 'carte ou personnage' }}
+  search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }}
   fields={[{ key: 'status', label: 'Présence', options: [['in_game', 'En jeu'], ['left', 'Sortis'], ['all', 'Tous']],
              clearTo: 'in_game' },
-           { key: 'tag', label: 'Étiquette', options: [['keep_parent', 'Parent à garder'], …] }]}
-  sort={{ key: 'sort', options: [['recent', 'Plus récents'], ['score', 'Score du jeu']] }} />
+           { key: 'distance', label: 'Distance', options: DISTANCES, chip: (v, f) => `${v} ${f.distance_min}+` },
+           { key: 'distance_min', label: 'Aptitude', options: GRADES, clearTo: 'A', noChip: true,
+             when: (f) => Boolean(f.distance) }]} />
 ```
 
+- Une ligne : champ de recherche (loupe), bouton Filtres (pictogramme, libellé dès 720 px, compteur des filtres
+  actifs en accent), tri facultatif (`sort`), élément libre à droite (`extra`, par exemple une bascule de vue).
+  Dessous : nombre de résultats, puces des filtres actifs (toucher pour retirer), « Tout effacer ».
+- Le panneau de filtres s'ouvre à la demande sous la barre ; choix en boutons à bascule (jusqu'à 8 options), liste
+  déroulante au-delà (ou `select: true`) ; « Voir n résultats » le referme.
 - `useFilters(screen, defaults)` → `{ filters, defaults, set, setAll, reset, active }`. Valeur `''` ou `[]` : pas de
-  filtre ; une liste (`[]`) donne un choix multiple.
-- État reflété dans l'ancre (`#/roster/veterans?status=left&tag=candidate`) par `replaceState` : pas d'entrée
-  d'historique par filtre, adresse partageable et rechargeable ; seules les valeurs différentes du défaut y
-  figurent.
-- Mémorisé par écran et par compte dans `localStorage` (`storage.js`, clé `filters.<screen>`) : au retour sur
-  l'écran par un lien sans paramètres, les derniers filtres reviennent. Priorité au montage : ancre, mémoire,
-  défauts.
-- Champs : boutons à bascule jusqu'à 8 options, liste déroulante au-delà (ou `select: true`) ; `when(filters)`
-  affiche un champ selon un autre (aptitude minimale après le choix d'une distance) ; `chip(valeur)` personnalise
-  le texte de la puce ; `clearTo` : valeur rendue quand on retire la puce d'un choix unique.
-- Puces des filtres actifs (toucher pour retirer), « Tout effacer », compteur de résultats (`total`), tri.
-- Un filtre n'est proposé que s'il existe côté serveur (`GET /api/registry` donne les filtres de chaque kind) ou
-  s'il s'applique à des données entièrement chargées. Les kinds ne trient pas aujourd'hui : un tri sur une liste
-  paginée demande une évolution du kind (test d'abord), sinon il ne trie que la page affichée et doit le dire.
+  filtre ; une liste donne un choix multiple. Champ : `when(filters)` (affiché selon un autre), `chip(valeur,
+  filtres)` (texte de la puce), `noChip` (pas de puce propre, par exemple une aptitude minimale reprise par la puce
+  de la distance), `clearTo` (valeur rendue quand on retire la puce).
+- État reflété dans l'ancre (`#/roster/veterans?status=left&tag=candidate`) par `replaceState`, et mémorisé par
+  écran et par compte (`storage.js`, clé `filters.<screen>`). Priorité au montage : ancre, mémoire, défauts.
+- Branchée sur : Roster (vétérans, umas, cartes), Référentiel (recherche), Notes (recherche). Les filtres offerts
+  sont ceux du serveur (`GET /api/registry`), inchangés. Préparations : l'état reste en onglets (`Segments`).
+- Les kinds ne trient pas aujourd'hui : aucun tri n'est proposé sur une liste paginée. Un tri demande une évolution
+  du kind (test d'abord), sinon il ne trierait que la page affichée.
 
 ### Recherche globale (`GlobalSearch.jsx`)
 
-Bouton loupe de l'en-tête sur tous les écrans, touche « / » (hors champ de saisie) et Ctrl+K ou Cmd+K. Fenêtre
+Loupe de l'en-tête (téléphone) ou champ « Rechercher » en tête de la barre latérale (PC, raccourci affiché),
+touche « / » (hors champ de saisie) et Ctrl+K ou Cmd+K. Fenêtre
 plein écran sur téléphone, centrée sur PC ; Échap ferme, flèches haut et bas parcourent les résultats. Appelle
 `GET /api/search` sur `skill`, `uma`, `support_card`, `veteran`, `preparation`, `note` (`SEARCH_GROUPS`), 50
 résultats au plus, groupés par famille avec leurs badges et l'étoile d'épingle ; une puce restreint à une famille.
 Recherches récentes gardées par compte. Un écran qui veut ouvrir la recherche reçoit `onSearch` d'`App`
-(exemple : raccourci de l'Accueil).
+(App la passe à la barre latérale).
 
 ### Navigation (`nav.js`, `App.jsx`)
 
@@ -138,8 +204,8 @@ Recherches récentes gardées par compte. Un écran qui veut ouvrir la recherche
 - Position de défilement retenue par adresse complète (`sessionStorage`) ; restaurée au retour arrière dès que la
   page est assez haute (données rechargées, 3 s au plus, annulée si l'utilisateur fait défiler) ; une navigation
   nouvelle repart en haut.
-- Barre d'onglets en bas sur téléphone (pictogramme + libellé, onglet actif marqué d'un trait et en gras), sous
-  l'en-tête sur PC. Le contenu garde une marge basse pour ne jamais passer sous la barre.
+- Une fiche se quitte par le retour arrière du navigateur ou par `<Back history>` (dans `PageHead`) : la liste
+  retrouve ses filtres et sa position.
 
 ### Mémoire locale (`storage.js`)
 
@@ -147,15 +213,14 @@ Recherches récentes gardées par compte. Un écran qui veut ouvrir la recherche
 des préférences d'affichage et des identifiants d'objets du jeu y vont : jamais de jeton, de mot de passe ni
 d'identifiant de joueur.
 
-### Briques existantes (`ui.jsx`)
-
-`useLoad`, `Loaded`, `Loading`, `ErrorBox`, `Empty`, `Fresh`, `freshnessAt`, `nameOf`, `Stars`, `Segments`, `Back`,
-`TableWrap`, `Pager`, `Copy` : inchangées.
-
 ## Conventions
 
 - Identifiants en anglais, textes de l'interface et commentaires en français, lignes de 120 caractères au plus.
-- Un écran de liste : `FilterBar` en tête, compteur, lignes `ItemRow` ou `rows links`, `Pager` en pied.
+- Un écran de liste : `PageHead`, onglets éventuels, `FilterBar`, lignes `rows links` ou `ItemRow`, `Pager`, puis la
+  fraîcheur (`Fresh`) en petit.
+- Une fiche : `PageHead` avec `back`, le contenu utile en jeu, puis identifiants et fraîcheur en `.minor`.
 - Chaque bloc de données affiche sa fraîcheur (`Fresh`).
 - Vérifier chaque écran en capture à 390 x 844 puis 1280 x 800 (Playwright), avec de vraies données en local
-  seulement : ni capture ni donnée réelle dans le dépôt.
+  seulement : ni capture ni donnée réelle dans le dépôt. Se demander : est-ce calme, lisible d'un coup d'œil ? Un
+  seul accent ? Une seule action principale ? Aucun débordement, aucune erreur de console, rien sous la barre du
+  bas ?

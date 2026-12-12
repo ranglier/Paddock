@@ -146,8 +146,7 @@ export default function GlobalSearch({ open, onClose }) {
         <div className="gs-body" aria-live="polite" aria-busy={state.loading}>
           {q.length < 2 && (
             <>
-              <p className="muted small">Deux lettres au moins. Noms en anglais (serveur Global) ; recherche dans
-                le référentiel, le roster, les préparations et les notes.</p>
+              <p className="muted small">Deux lettres au moins ; noms en anglais (serveur Global).</p>
               {recent.length > 0 && (
                 <>
                   <h2 className="small muted">Recherches récentes</h2>

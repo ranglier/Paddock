@@ -3,13 +3,13 @@
 import { useEffect, useState } from 'react';
 import { bridge, formatDate, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, Pager, STAT_LABELS, Segments, TableWrap,
-  freshnessAt, useLoad,
+  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, PageHead, Pager, STAT_LABELS, Segments,
+  TableWrap, freshnessAt, useLoad,
 } from '../ui.jsx';
 import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
 } from './prepModel.js';
-import { CardTypeBadge, StatPill, StatTh } from '../badges.jsx';
+import { CardTypeBadge, StatLine, StatPill } from '../badges.jsx';
 
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
 const PAGE = 25;
@@ -47,14 +47,13 @@ function PrepList({ filter }) {
   const load = useLoad(() => bridge.list(PREP_KIND, { state }, offset, PAGE), [state, offset]);
   return (
     <>
-      <h1>Préparations</h1>
+      <PageHead title="Préparations" subtitle="Plans de Champions Meeting rédigés avec Claude." />
       <Segments base="preps" current={filter === 'in_progress' ? '' : filter} label="État des préparations"
         items={[['', 'En cours'], ['draft', 'Brouillons'], ['done', 'Terminées'], ['all', 'Toutes']]} />
       <Loaded load={load}>{(data) => (
         <>
           {data.items.length === 0 ? (
-            <Empty>Aucune préparation{state ? ` ${PREP_STATES[state]}` : ''}. Les préparations se rédigent avec
-              Claude, par le connecteur.</Empty>
+            <Empty>Aucune préparation{state ? ` ${PREP_STATES[state]}` : ''}.</Empty>
           ) : (
             <ul className="rows links">
               {data.items.map((p) => (
@@ -62,10 +61,10 @@ function PrepList({ filter }) {
                   <a href={`#/preps/${p.id}`}>
                     <span className="row-head">
                       <strong>{prepTitle(p)}</strong>
-                      <span className="chip">{prepStateLabel(p)}</span>
+                      <span className="row-side">{prepStateLabel(p)}</span>
                     </span>
-                    {targetLine(p.target) && <span className="small">{targetLine(p.target)}</span>}
-                    <span className="muted small">
+                    <span className="row-meta">
+                      {targetLine(p.target) && <>{targetLine(p.target)} · </>}
                       {p.candidates ?? 0} candidate(s) · {p.runs ?? 0} run(s) · modifiée le {formatDate(p.updated_at)}
                     </span>
                   </a>
@@ -162,10 +161,10 @@ function TargetCard({ prep }) {
 function PrepFreshness({ freshness }) {
   if (!freshness) return null;
   return (
-    <>
+    <div className="minor">
       <Fresh label="Référentiel" at={freshnessAt(freshness.reference)} />
       <Fresh label="Vétérans" at={freshnessAt(freshness.veterans)} />
-    </>
+    </div>
   );
 }
 
@@ -173,14 +172,19 @@ function PrepTree({ id }) {
   const load = useLoad(() => bridge.get(PREP_KIND, id), [id]);
   const [editing, setEditing] = useState(false);
   return (
-    <>
-      <Back href="#/preps">Préparations</Back>
-      <Loaded load={load}>{(p) => (
+    <Loaded load={load}>{(p) => (
         <>
-          <h1>{prepTitle(p)}</h1>
-          <p className="small"><span className="chip accent">{prepStateLabel(p)}</span>
-            <span className="muted"> · modifiée le {formatDate(p.updated_at)}</span></p>
-          <PrepFreshness freshness={p.freshness} />
+          <PageHead back={<Back href="#/preps">Préparations</Back>} title={prepTitle(p)}
+            subtitle={`${prepStateLabel(p)} · modifiée le ${formatDate(p.updated_at)}`}
+            action={!editing && (
+              <button type="button" onClick={() => setEditing(true)}>Corriger</button>
+            )} />
+          {editing && (
+            <section className="panel">
+              <PrepEdit prep={p} onSaved={() => { setEditing(false); load.reload(); }} />
+              <button type="button" className="ghost" onClick={() => setEditing(false)}>Annuler</button>
+            </section>
+          )}
           <TargetCard prep={p} />
 
           <section className="card">
@@ -199,7 +203,7 @@ function PrepTree({ id }) {
                       <li key={r.id}>
                         <a href={`#/preps/${p.id}/run/${r.id}`}>
                           <strong>{r.label || `Run ${r.id}`}</strong>
-                          <span className="muted small">
+                          <span className="row-meta">
                             {r.kind === 'parent' ? `parent : ${cardName(r.uma, r.card_id, 'uma')}` : 'build'}
                             {' · '}{r.veterans_total ?? r.veterans?.length ?? 0} vétéran(s) rattaché(s)
                           </span>
@@ -215,12 +219,10 @@ function PrepTree({ id }) {
           <section className="card">
             <h2>Notes</h2>
             {p.notes ? <p className="pre">{p.notes}</p> : <p className="muted">Aucune note.</p>}
-            {!editing && <button type="button" onClick={() => setEditing(true)}>Corriger titre, état, notes</button>}
-            {editing && <PrepEdit prep={p} onSaved={() => { setEditing(false); load.reload(); }} />}
           </section>
+          <PrepFreshness freshness={p.freshness} />
         </>
       )}</Loaded>
-    </>
   );
 }
 
@@ -251,7 +253,7 @@ export function describeCondition(c) {
 
 function KeepRule({ rule }) {
   return (
-    <section className="card keep" aria-labelledby="keep-title">
+    <section className="card" aria-labelledby="keep-title">
       <h2 id="keep-title">Garder la run si elle a…</h2>
       {rule?.length ? (
         <ul className="plain">
@@ -278,7 +280,7 @@ function Purchases({ run }) {
   const clear = () => { checked.set(key, {}); setMarks({}); };
   const list = run.purchases || [];
   return (
-    <section className="card action" aria-labelledby="buy-title">
+    <section className="card" aria-labelledby="buy-title">
       <h2 id="buy-title">Achats de skills, dans l'ordre</h2>
       {list.length === 0 ? <p className="muted">Aucun achat planifié.</p> : (
         <ol className="order">
@@ -307,7 +309,9 @@ function Purchases({ run }) {
       {Object.values(marks).some(Boolean) && (
         <button type="button" className="small" onClick={clear}>Effacer les coches</button>
       )}
-      <p className="muted small">Les coches restent sur ce téléphone le temps de la page ; rien n'est envoyé.</p>
+      {list.length > 0 && (
+        <p className="muted small">Coches gardées sur cet appareil le temps de la page, jamais envoyées.</p>
+      )}
     </section>
   );
 }
@@ -316,32 +320,32 @@ function DeckAndStats({ run }) {
   const targets = run.stat_targets || {};
   const shown = STATS.filter((k) => targets[k] !== undefined && targets[k] !== null);
   return (
-    <section className="card">
-      <h2>Deck</h2>
-      {run.deck?.length ? (
-        <TableWrap label="Deck de la run">
-          <thead><tr><th scope="col">Carte</th><th scope="col">Type</th><th scope="col">Source</th></tr></thead>
-          <tbody>
+    <>
+      <section className="card">
+        <h2>Cibles de stats</h2>
+        {shown.length ? <StatLine stats={targets} label="Cibles de stats" large />
+          : <p className="muted">Aucune cible de stats.</p>}
+      </section>
+      <section className="card">
+        <h2>Deck</h2>
+        {run.deck?.length ? (
+          <ul className="rows">
             {run.deck.map((d) => (
-              <tr key={d.support_card_id}>
-                <td><a href={`#/ref/support_card/${d.support_card_id}`}>{cardName(d, d.support_card_id)}</a></td>
-                <td>{d.type_label ? <CardTypeBadge typeLabel={d.type_label} /> : '-'}</td>
-                <td>{d.source === 'borrowed' ? <span className="warning">empruntée</span>
-                  : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</td>
-              </tr>
+              <li key={d.support_card_id}>
+                <a href={`#/ref/support_card/${d.support_card_id}`}>{cardName(d, d.support_card_id)}</a>
+                <div className="badges">
+                  {d.type_label && <CardTypeBadge typeLabel={d.type_label} />}
+                  <span className="row-meta">{d.source === 'borrowed' ? 'empruntée'
+                    : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</span>
+                </div>
+              </li>
             ))}
-          </tbody>
-        </TableWrap>
-      ) : <p className="muted">Deck non renseigné.</p>}
-      {run.scenario_id && <p className="small">Scénario : {run.scenario?.name || `scénario ${run.scenario_id}`}</p>}
-      <h2>Cibles de stats</h2>
-      {shown.length ? (
-        <TableWrap label="Cibles de stats">
-          <thead><tr>{shown.map((k) => <StatTh key={k} stat={k} />)}</tr></thead>
-          <tbody><tr>{shown.map((k) => <td key={k} className="num">{targets[k]}</td>)}</tr></tbody>
-        </TableWrap>
-      ) : <p className="muted">Aucune cible de stats.</p>}
-    </section>
+          </ul>
+        ) : <p className="muted">Deck non renseigné.</p>}
+        {run.scenario_id && <p className="row-meta">Scénario : {run.scenario?.name || `scénario ${run.scenario_id}`}
+        </p>}
+      </section>
+    </>
   );
 }
 
@@ -383,19 +387,21 @@ function Attachment({ a, onChanged }) {
   return (
     <li>
       <p><a href={`#/roster/veterans/${a.veteran_id}`}>Vétéran {a.veteran_id}</a>{' '}
-        <span className={`chip ${a.label === 'discarded' ? 'coral' : a.label === 'reserve' ? 'amber' : 'accent'}`}>
+        <span className="chip">
           {a.label_text || ATTACH_LABELS[a.label] || a.label}</span><br />
         <VeteranSummary v={a.veteran} /></p>
-      <div className="filters">
+      <div className="pair">
         <div>
           <label htmlFor={`${idBase}-label`}>Étiquette</label>
           <select id={`${idBase}-label`} value={label} onChange={(e) => setLabel(e.target.value)}>
             {Object.entries(ATTACH_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </div>
+        <div>
+          <label htmlFor={`${idBase}-note`}>Note</label>
+          <input id={`${idBase}-note`} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+        </div>
       </div>
-      <label htmlFor={`${idBase}-note`}>Note</label>
-      <input id={`${idBase}-note`} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
       {error && <ErrorBox error={error} onRetry={error.status === 409 ? onChanged : undefined} />}
       <div className="actions">
         <button type="button" className="small" disabled={!dirty || busy} onClick={save}>Enregistrer</button>
@@ -432,12 +438,15 @@ function AttachForm({ run, onChanged }) {
     <form onSubmit={submit}>
       <h3>Rattacher un vétéran</h3>
       <label className="switch">
-        <input type="checkbox" checked={sameUma} onChange={(e) => { setSameUma(e.target.checked); setVeteranId(''); }} />
+        <input type="checkbox" checked={sameUma}
+          onChange={(e) => { setSameUma(e.target.checked); setVeteranId(''); }} />
         {' '}Seulement {cardName(run.uma, run.card_id, 'uma')}
       </label>
       {veterans.error && <ErrorBox error={veterans.error} onRetry={veterans.reload} />}
       {veterans.loading && !veterans.data && <Loading />}
-      {veterans.data && (items.length === 0 ? <p className="muted small">Aucun autre vétéran en jeu{sameUma ? ' pour cette uma' : ''}.</p> : (
+      {veterans.data && (items.length === 0 ? (
+        <p className="muted small">Aucun autre vétéran en jeu{sameUma ? ' pour cette uma' : ''}.</p>
+      ) : (
         <>
           <label htmlFor={`attach-${run.id}`}>Vétéran ({items.length}, les plus récents en tête)</label>
           <select id={`attach-${run.id}`} value={veteranId} onChange={(e) => setVeteranId(e.target.value)}>
@@ -465,7 +474,6 @@ function Parents({ run }) {
   return (
     <section className="card">
       <h2>Parents</h2>
-      <p className="muted small">Pour la construction du build.</p>
       <h3>Parent possédé</h3>
       {p.owned ? (
         <p>
@@ -491,9 +499,7 @@ function RunSheet({ prepId, runId }) {
   const load = useLoad(() => Promise.all([bridge.get(PREP_KIND, prepId), bridge.get(PREP_KIND, `run:${runId}`)])
     .then(([prep, node]) => ({ prep, run: node.item })), [prepId, runId]);
   return (
-    <>
-      <Back href={`#/preps/${prepId}`}>Préparation</Back>
-      <Loaded load={load}>{({ prep, run }) => {
+    <Loaded load={load}>{({ prep, run }) => {
         const found = findRun(prep, runId);
         if (!found || String(run.preparation_id) !== String(prep.id)) {
           return <ErrorBox error={{ message: 'Run introuvable dans cette préparation.' }} />;
@@ -501,13 +507,10 @@ function RunSheet({ prepId, runId }) {
         const { candidate } = found;
         return (
           <>
-            <h1>{run.label || `Run ${run.id}`}</h1>
-            <p className="small">
-              {cardName(run.uma, run.card_id, 'uma')}
-              {run.kind === 'parent' ? ' · run parent' : ''}
-              {candidate.style ? ` · ${APTITUDE_LABELS[candidate.style]}` : ''}
-              <span className="muted"> · {prepTitle(prep)}</span>
-            </p>
+            <PageHead back={<Back href={`#/preps/${prepId}`}>{prepTitle(prep)}</Back>}
+              title={run.label || `Run ${run.id}`}
+              subtitle={[cardName(run.uma, run.card_id, 'uma'), run.kind === 'parent' ? 'run parent' : null,
+                candidate.style ? APTITUDE_LABELS[candidate.style] : null].filter(Boolean).join(' · ')} />
             <KeepRule rule={run.keep_rule} />
             <Purchases run={run} />
             <DeckAndStats run={run} />
@@ -518,10 +521,12 @@ function RunSheet({ prepId, runId }) {
               </section>
             )}
             <section className="card">
-              <h2>Vétérans obtenus</h2>
+              <div className="card-head">
+                <h2>Vétérans obtenus</h2>
+                {run.veterans?.length > 0 && <a href={`#/preps/${prepId}/run/${run.id}/compare`}>Comparer</a>}
+              </div>
               {run.veterans?.length ? (
                 <>
-                  <a className="back" href={`#/preps/${prepId}/run/${run.id}/compare`}>Comparer ces vétérans {'>'}</a>
                   <ul className="rows">
                     {run.veterans.map((a) => (
                       <Attachment key={a.veteran_id} a={{ ...a, run_id: a.run_id ?? run.id }} onChanged={load.reload} />
@@ -537,7 +542,6 @@ function RunSheet({ prepId, runId }) {
           </>
         );
       }}</Loaded>
-    </>
   );
 }
 
@@ -559,17 +563,14 @@ function Compare({ prepId, runId }) {
   const load = useLoad(() => bridge.tool('run_compare', { run_id: Number(runId), offset, limit: PAGE }),
     [runId, offset]);
   return (
-    <>
-      <Back href={`#/preps/${prepId}/run/${runId}`}>Fiche de la run</Back>
-      <Loaded load={load}>{(data) => {
+    <Loaded load={load}>{(data) => {
         const items = data.veterans?.items || [];
         const rule = data.keep_rule || [];
         return (
           <>
-            <h1>Comparaison : {data.run?.label || `run ${runId}`}</h1>
-            <p className="muted small">Valeurs et conditions de la règle saisie, vétéran par vétéran, dans l'ordre de
-              rattachement. Écart = valeur - cible.</p>
-            <PrepFreshness freshness={data.freshness} />
+            <PageHead back={<Back href={`#/preps/${prepId}/run/${runId}`}>{data.run?.label || `Run ${runId}`}</Back>}
+              title="Comparaison"
+              subtitle="Vétérans dans l'ordre de rattachement ; écart = valeur - cible." />
             {items.length === 0 ? <Empty>Aucun vétéran rattaché à cette run.</Empty> : (
               <TableWrap label="Comparaison des vétérans">
                 <thead>
@@ -641,10 +642,10 @@ function Compare({ prepId, runId }) {
             )}
             <Pager offset={offset} limit={PAGE} total={data.veterans?.total} onChange={setOffset} />
             {rule.length === 0 && <p className="muted small">Aucune règle de conservation saisie pour cette run.</p>}
+            <PrepFreshness freshness={data.freshness} />
           </>
         );
       }}</Loaded>
-    </>
   );
 }
 

@@ -1,73 +1,43 @@
+// Roster du compte : vétérans (liste filtrée et fiche), umas et cartes support possédées.
 import { useEffect, useState } from 'react';
 import { bridge, formatDate, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Pager, Segments, Stars, TAG_LABELS,
-  TableWrap, freshnessAt, nameOf, useLoad,
+  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, PageHead, Pager, Segments, Stars, TAG_LABELS,
+  freshnessAt, nameOf, useLoad,
 } from '../ui.jsx';
-import { AptitudeList, CardTypeBadge, LimitBreak, RarityBadge, StatLine, StatTh, UmaStars } from '../badges.jsx';
+import { AptitudeList, CardTypeBadge, LimitBreak, RarityBadge, StatLine, UmaStars } from '../badges.jsx';
+import { FilterBar, useFilters } from '../filters.jsx';
 
 const PAGE = 50;
-const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
 const GROUPS = [['Surface', ['turf', 'dirt']], ['Distance', ['short', 'mile', 'middle', 'long']],
   ['Style', ['front', 'pace', 'late', 'end']]];
-const GRADES = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
+const GRADE_MIN = ['S', 'A', 'B', 'C', 'D', 'E'].map((g) => [g, `${g} ou mieux`]);
+const DISTANCES = ['short', 'mile', 'middle', 'long'].map((k) => [k, APTITUDE_LABELS[k]]);
+const STYLES = ['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_LABELS[k]]);
 
-// Filtres gardés le temps de la page : on retrouve sa liste en revenant d'une fiche.
-let savedFilters = { name: '', status: 'in_game', tag: '', distance: '', distance_min: 'A', style: '', style_min: 'A' };
-
-function Select({ id, label, value, onChange, options }) {
-  return (
-    <div>
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-      </select>
-    </div>
-  );
+// Revient en tête de liste quand un filtre change.
+function useResetOffset(filters, setOffset) {
+  const key = JSON.stringify(filters);
+  const [last, setLast] = useState(key);
+  if (key !== last) { setLast(key); setOffset(0); }
 }
 
-function VeteranFilters({ filters, setFilters }) {
-  const set = (key) => (value) => setFilters({ ...filters, [key]: value });
-  const grades = GRADES.slice(0, 6).map((g) => [g, `${g} ou mieux`]);
-  return (
-    <form className="filters" onSubmit={(e) => e.preventDefault()} aria-label="Filtres des vétérans">
-      <NameFilter id="vf-name" value={filters.name} onChange={set('name')} />
-      <Select id="vf-status" label="Présence" value={filters.status} onChange={set('status')}
-        options={[['in_game', 'En jeu'], ['left', 'Sortis du jeu'], ['all', 'Tous']]} />
-      <Select id="vf-tag" label="Étiquette" value={filters.tag} onChange={set('tag')}
-        options={[['', 'Toutes'], ...Object.entries(TAG_LABELS)]} />
-      <details className="span2 more" open={Boolean(filters.distance || filters.style)}>
-        <summary>Aptitudes de distance et de style</summary>
-        <div className="filters">
-          <Select id="vf-dist" label="Distance" value={filters.distance} onChange={set('distance')}
-            options={[['', 'Toutes'], ...['short', 'mile', 'middle', 'long'].map((k) => [k, APTITUDE_LABELS[k]])]} />
-          <Select id="vf-dist-min" label="Aptitude distance" value={filters.distance_min}
-            onChange={set('distance_min')} options={grades} />
-          <Select id="vf-style" label="Style" value={filters.style} onChange={set('style')}
-            options={[['', 'Tous'], ...['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_LABELS[k]])]} />
-          <Select id="vf-style-min" label="Aptitude style" value={filters.style_min} onChange={set('style_min')}
-            options={grades} />
-        </div>
-      </details>
-    </form>
-  );
-}
+// --- Vétérans --------------------------------------------------------------------------------------------------
 
-// Filtre par nom (carte, tenue ou personnage) : appliqué à la validation ou après une courte pause de frappe.
-function NameFilter({ id, value, onChange }) {
-  const [text, setText] = useState(value || '');
-  useEffect(() => {
-    const timer = setTimeout(() => { if (text !== (value || '')) onChange(text.trim()); }, 400);
-    return () => clearTimeout(timer);
-  }, [text]);
-  return (
-    <div className="span2">
-      <label htmlFor={id}>Nom</label>
-      <input id={id} type="search" value={text} placeholder="carte ou personnage" autoCapitalize="none"
-        onChange={(e) => setText(e.target.value)} />
-    </div>
-  );
-}
+const VETERAN_DEFAULTS = { name: '', status: 'in_game', tag: '', distance: '', distance_min: 'A', style: '',
+  style_min: 'A' };
+const VETERAN_FIELDS = [
+  { key: 'status', label: 'Présence', options: [['in_game', 'En jeu'], ['left', 'Sortis du jeu'], ['all', 'Tous']],
+    clearTo: 'in_game' },
+  { key: 'tag', label: 'Étiquette', options: Object.entries(TAG_LABELS) },
+  { key: 'distance', label: 'Distance', options: DISTANCES,
+    chip: (v, f) => `${APTITUDE_LABELS[v]} ${f.distance_min} ou mieux` },
+  { key: 'distance_min', label: 'Aptitude de distance', options: GRADE_MIN, clearTo: 'A', noChip: true,
+    when: (f) => Boolean(f.distance) },
+  { key: 'style', label: 'Style', options: STYLES, chip: (v, f) => `${APTITUDE_LABELS[v]} ${f.style_min} ou mieux` },
+  { key: 'style_min', label: 'Aptitude de style', options: GRADE_MIN, clearTo: 'A', noChip: true,
+    when: (f) => Boolean(f.style) },
+];
 
 function bridgeFilters(f) {
   const out = { name: f.name, status: f.status, tag: f.tag };
@@ -76,32 +46,25 @@ function bridgeFilters(f) {
   return out;
 }
 
-function Tags({ tags }) {
-  if (!tags?.length) return null;
-  return (
-    <ul className="chips" aria-label="Étiquettes">
-      {tags.map((t) => (
-        <li key={t} className={`chip ${t === 'keep_parent' ? 'amber' : 'accent'}`}>{TAG_LABELS[t] || t}</li>
-      ))}
-    </ul>
-  );
+function tagText(tags) {
+  return (tags || []).map((t) => TAG_LABELS[t] || t).join(', ');
 }
 
 function VeteranList() {
-  const [filters, setFiltersState] = useState(savedFilters);
+  const state = useFilters('roster.veterans', VETERAN_DEFAULTS);
   const [offset, setOffset] = useState(0);
-  const setFilters = (f) => { savedFilters = f; setFiltersState(f); setOffset(0); };
-  const load = useLoad(() => bridge.list('veteran', bridgeFilters(filters), offset, PAGE),
-    [JSON.stringify(filters), offset]);
+  useResetOffset(state.filters, setOffset);
+  const load = useLoad(() => bridge.list('veteran', bridgeFilters(state.filters), offset, PAGE),
+    [JSON.stringify(state.filters), offset]);
   return (
     <>
-      <VeteranFilters filters={filters} setFilters={setFilters} />
+      <FilterBar id="vf" state={state} total={load.data?.total} unit="vétéran(s)" fields={VETERAN_FIELDS}
+        search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }} />
       <Loaded load={load}>{(data) => (
         <>
-          <Fresh label="Vétérans" at={freshnessAt(data.freshness)} extra={`${data.total} résultat(s)`} />
           {data.items.length === 0 ? (
             <Empty>{freshnessAt(data.freshness) ? 'Aucun vétéran ne répond à ces filtres.'
-              : <>Aucun vétéran : importez vos fichiers d'export depuis <a href="#/import">Import</a>.</>}</Empty>
+              : <>Aucun vétéran : importez vos fichiers depuis <a href="#/import">Import</a>.</>}</Empty>
           ) : (
             <ul className="rows links">
               {data.items.map((v) => (
@@ -109,20 +72,21 @@ function VeteranList() {
                   <a href={`#/roster/veterans/${v.id}`}>
                     <span className="row-head">
                       <strong>{nameOf(v, 'card_id', 'Carte')}</strong>
-                      <span className="muted small">
-                        score {v.rank_score}{v.status === 'left' ? ' · sorti du jeu' : ''}
-                      </span>
+                      <span className="row-side">score {v.rank_score}</span>
                     </span>
                     <StatLine stats={v.stats} />
-                    <span className="small"><AptitudeList aptitudes={v.aptitudes}
-                      keys={['middle', 'long', 'pace', 'late']} /></span>
-                    <Tags tags={v.annotation?.tags} />
+                    <span className="apts">
+                      <AptitudeList aptitudes={v.aptitudes} keys={['middle', 'long', 'pace', 'late']} />
+                      {v.status === 'left' && <span className="tags">sorti du jeu</span>}
+                      {v.annotation?.tags?.length > 0 && <span className="tags">{tagText(v.annotation.tags)}</span>}
+                    </span>
                   </a>
                 </li>
               ))}
             </ul>
           )}
           <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Fresh label="Vétérans" at={freshnessAt(data.freshness)} />
         </>
       )}</Loaded>
     </>
@@ -209,7 +173,7 @@ function Annotation({ veteran, onSaved }) {
     <form onSubmit={save}>
       <fieldset className="plain">
         <legend className="muted small">Étiquettes</legend>
-        <ul className="checks">
+        <ul className="checks inline">
           {Object.entries(TAG_LABELS).map(([key, text]) => (
             <li key={key}><label><input type="checkbox" checked={tags.includes(key)} onChange={() => toggle(key)} />
               <span>{text}</span></label></li>
@@ -218,7 +182,6 @@ function Annotation({ veteran, onSaved }) {
       </fieldset>
       <label htmlFor="ann-note">Note</label>
       <textarea id="ann-note" maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-      <p className="muted small">Le rattachement à une préparation se fait depuis l'écran Préparations (run).</p>
       {message && <p className={message.ok ? 'success' : 'error'} role="status">{message.text}</p>}
       <button type="submit" className="primary" disabled={busy}>{busy ? 'Enregistrement…' : 'Enregistrer'}</button>
       {a.updated_at && <p className="muted small">Annotation modifiée le {formatDate(a.updated_at)}.</p>}
@@ -229,185 +192,168 @@ function Annotation({ veteran, onSaved }) {
 function VeteranSheet({ id }) {
   const load = useLoad(() => bridge.get('veteran', id), [id]);
   return (
-    <>
-      <Back href="#/roster/veterans">Vétérans</Back>
-      <Loaded load={load}>{(v) => {
-        const byPos = Object.fromEntries((v.ancestors || []).map((a) => [a.position_id, a]));
-        return (
-          <>
-            <h1>{nameOf(v, 'card_id', 'Carte')}</h1>
-            <Fresh label="Données" at={freshnessAt(v.freshness)} />
-            <section className="card">
-              <dl className="kv">
-                <dt>Score</dt><dd>{v.rank_score}{v.rank ? ` (rang ${v.rank_name || v.rank})` : ''}</dd>
-                <dt>Scénario</dt><dd>{v.scenario_name || `scénario ${v.scenario_id ?? '-'}`}</dd>
-                <dt>Run du</dt><dd>{formatDay(v.created_at)}</dd>
-                <dt>Présence</dt><dd>{v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu'}
-                  {v.locked ? ' · verrouillé' : ''}</dd>
-                {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans?.toLocaleString('fr-FR')}</dd></>}
-                <dt>Identifiant</dt><dd>{v.id}</dd>
-              </dl>
-              <TableWrap label="Stats">
-                <thead>
-                  <tr>{STATS.map((k) => <StatTh key={k} stat={k} />)}</tr>
-                </thead>
-                <tbody><tr>{STATS.map((k) => <td key={k} className="num">{v.stats?.[k] ?? '-'}</td>)}</tr></tbody>
-              </TableWrap>
-              <TableWrap label="Aptitudes">
-                <tbody>
-                  {GROUPS.map(([group, keys]) => (
-                    <tr key={group}>
-                      <th scope="row">{group}</th>
-                      {keys.map((k) => <td key={k}>{APTITUDE_LABELS[k]} <Grade value={v.aptitudes?.[k]} /></td>)}
-                      {keys.length < 4 && <td colSpan={4 - keys.length} />}
-                    </tr>
-                  ))}
-                </tbody>
-              </TableWrap>
-            </section>
-
-            <section className="card">
-              <h2>Annotation</h2>
-              <Annotation veteran={v} onSaved={(annotation) => load.setData({ ...v, annotation })} />
-            </section>
-
-            <section className="card">
-              <h2>Skills ({v.skills?.length || 0})</h2>
-              {v.skills?.length ? (
-                <ul className="chips">
-                  {v.skills.map((s, i) => (
-                    <li key={`${s.skill_id}-${i}`} className="chip">
-                      <a href={`#/ref/skill/${s.skill_id}`}>{nameOf(s, 'skill_id', 'skill')}</a>
-                      {s.level > 1 ? ` niv. ${s.level}` : ''}
-                    </li>
-                  ))}
-                </ul>
-              ) : <Empty>Aucun skill.</Empty>}
-              <h3>Facteurs propres</h3>
-              <Factors factors={v.factors} />
-              <Wins item={v} />
-            </section>
-
-            <section className="card">
-              <h2>Deck de la run</h2>
-              {v.deck?.length ? (
-                <TableWrap label="Deck">
-                  <thead>
-                    <tr><th scope="col">#</th><th scope="col">Carte</th><th scope="col" className="num">LB</th></tr>
-                  </thead>
-                  <tbody>
-                    {v.deck.map((d) => (
-                      <tr key={d.slot}><td>{d.slot}</td>
-                        <td>
-                          <a href={`#/ref/support_card/${d.support_card_id}`}>
-                            {nameOf(d, 'support_card_id', 'carte')}
-                          </a>
-                        </td>
-                        <td className="num">{d.limit_break_count}</td></tr>
-                    ))}
-                  </tbody>
-                </TableWrap>
-              ) : <Empty>Deck non enregistré.</Empty>}
-            </section>
-
-            <section className="card">
-              <h2>Lignée</h2>
-              {v.ancestors?.length ? [10, 20].map((p) => (
-                <div key={p} className="lineage">
-                  <Ancestor a={byPos[p]} />
-                  <div className="grand">
-                    <Ancestor a={byPos[p + 1]} />
-                    <Ancestor a={byPos[p + 2]} />
-                  </div>
+    <Loaded load={load}>{(v) => {
+      const byPos = Object.fromEntries((v.ancestors || []).map((a) => [a.position_id, a]));
+      const presence = v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu';
+      return (
+        <>
+          <PageHead back={<Back href="#/roster/veterans" history>Vétérans</Back>}
+            title={nameOf(v, 'card_id', 'Carte')}
+            subtitle={`Score ${v.rank_score}${v.rank ? ` · rang ${v.rank_name || v.rank}` : ''} · ${presence}`
+              + `${v.locked ? ' · verrouillé' : ''}`} />
+          <section className="card" aria-label="Stats et aptitudes">
+            <StatLine stats={v.stats} large />
+            <dl className="apt-table">
+              {GROUPS.map(([group, keys]) => (
+                <div key={group}>
+                  <dt>{group}</dt>
+                  <dd className="apts">{keys.map((k) => (
+                    <span key={k} className="apt">{APTITUDE_LABELS[k]} <Grade value={v.aptitudes?.[k]} /></span>
+                  ))}</dd>
                 </div>
-              )) : <Empty>Lignée non enregistrée.</Empty>}
-            </section>
-          </>
-        );
-      }}</Loaded>
-    </>
+              ))}
+            </dl>
+          </section>
+
+          <section className="card">
+            <h2>Annotation</h2>
+            <Annotation veteran={v} onSaved={(annotation) => load.setData({ ...v, annotation })} />
+          </section>
+
+          <section className="card">
+            <h2>Skills <span className="muted">{v.skills?.length || 0}</span></h2>
+            {v.skills?.length ? (
+              <ul className="chips">
+                {v.skills.map((s, i) => (
+                  <li key={`${s.skill_id}-${i}`} className="chip">
+                    <a href={`#/ref/skill/${s.skill_id}`}>{nameOf(s, 'skill_id', 'skill')}</a>
+                    {s.level > 1 ? ` niv. ${s.level}` : ''}
+                  </li>
+                ))}
+              </ul>
+            ) : <Empty>Aucun skill.</Empty>}
+            <h3>Facteurs propres</h3>
+            <Factors factors={v.factors} />
+            <Wins item={v} />
+          </section>
+
+          <section className="card">
+            <h2>Deck de la run</h2>
+            {v.deck?.length ? (
+              <ol className="rows">
+                {v.deck.map((d) => (
+                  <li key={d.slot} className="row-head">
+                    <a href={`#/ref/support_card/${d.support_card_id}`}>{nameOf(d, 'support_card_id', 'carte')}</a>
+                    <span className="row-side">LB {d.limit_break_count}</span>
+                  </li>
+                ))}
+              </ol>
+            ) : <Empty>Deck non enregistré.</Empty>}
+          </section>
+
+          <section className="card">
+            <h2>Lignée</h2>
+            {v.ancestors?.length ? [10, 20].map((p) => (
+              <div key={p} className="lineage">
+                <Ancestor a={byPos[p]} />
+                <div className="grand">
+                  <Ancestor a={byPos[p + 1]} />
+                  <Ancestor a={byPos[p + 2]} />
+                </div>
+              </div>
+            )) : <Empty>Lignée non enregistrée.</Empty>}
+          </section>
+
+          <section className="card minor">
+            <dl className="kv">
+              <dt>Scénario</dt><dd>{v.scenario_name || `scénario ${v.scenario_id ?? '-'}`}</dd>
+              <dt>Run du</dt><dd>{formatDay(v.created_at)}</dd>
+              {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans?.toLocaleString('fr-FR')}</dd></>}
+              <dt>Identifiant</dt><dd>{v.id}</dd>
+            </dl>
+            <Fresh label="Données" at={freshnessAt(v.freshness)} />
+          </section>
+        </>
+      );
+    }}</Loaded>
   );
 }
 
+// --- Umas et cartes possédées ----------------------------------------------------------------------------------
+
 function OwnedUmas() {
+  const state = useFilters('roster.umas', { name: '' });
   const [offset, setOffset] = useState(0);
-  const [name, setName] = useState('');
-  const load = useLoad(() => bridge.list('owned_uma', { name }, offset, PAGE), [offset, name]);
+  useResetOffset(state.filters, setOffset);
+  const load = useLoad(() => bridge.list('owned_uma', { name: state.filters.name }, offset, PAGE),
+    [offset, state.filters.name]);
   return (
     <>
-      <div className="filters">
-        <NameFilter id="uf-name" value={name} onChange={(v) => { setName(v); setOffset(0); }} />
-      </div>
+      <FilterBar id="uf" state={state} total={load.data?.total} unit="uma(s)"
+        search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }} />
       <Loaded load={load}>{(data) => (
-      <>
-        <Fresh label="Umas possédées" at={freshnessAt(data.freshness)} extra={`${data.total} carte(s)`} />
-        {data.items.length === 0 ? <Empty>Aucune uma importée.</Empty> : (
-          <TableWrap label="Umas possédées">
-            <thead><tr><th scope="col">Uma</th><th scope="col">Étoiles</th><th scope="col" className="num">Éveil</th>
-              <th scope="col">Obtenue</th></tr></thead>
-            <tbody>
+        <>
+          {data.items.length === 0 ? <Empty>Aucune uma importée.</Empty> : (
+            <ul className="rows links">
               {data.items.map((u) => (
-                <tr key={u.id}>
-                  <td><a href={`#/ref/uma/${u.card_id}`}>{nameOf(u, 'card_id', 'carte')}</a></td>
-                  <td><UmaStars count={u.rarity} /></td>
-                  <td className="num">{u.talent_level}</td>
-                  <td>{formatDay(u.obtained_at)}</td>
-                </tr>
+                <li key={u.id}>
+                  <a href={`#/ref/uma/${u.card_id}`}>
+                    <span className="row-head"><strong>{nameOf(u, 'card_id', 'carte')}</strong>
+                      <span className="row-side"><UmaStars count={u.rarity} /></span></span>
+                    <span className="row-meta">éveil {u.talent_level} · obtenue le {formatDay(u.obtained_at)}</span>
+                  </a>
+                </li>
               ))}
-            </tbody>
-          </TableWrap>
-        )}
-        <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
-      </>
+            </ul>
+          )}
+          <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Fresh label="Umas possédées" at={freshnessAt(data.freshness)} />
+        </>
       )}</Loaded>
     </>
   );
 }
 
+const SUPPORT_DEFAULTS = { name: '', min_limit_break: '', rarity: '', type: '' };
+const SUPPORT_FIELDS = [
+  { key: 'rarity', label: 'Rareté', options: [['3', 'SSR'], ['2', 'SR'], ['1', 'R']] },
+  { key: 'type', label: 'Type', options: [['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'],
+    ['guts', 'Guts'], ['wit', 'Wit']] },
+  { key: 'min_limit_break', label: 'Limit breaks', options: [1, 2, 3, 4].map((n) => [String(n), `${n} ou plus`]),
+    chip: (v) => `LB ${v} ou plus` },
+];
+
 function OwnedSupports() {
+  const state = useFilters('roster.supports', SUPPORT_DEFAULTS);
   const [offset, setOffset] = useState(0);
-  const [minLb, setMinLb] = useState('');
-  const [name, setName] = useState('');
-  const [rarity, setRarity] = useState('');
-  const [type, setType] = useState('');
-  const load = useLoad(() => bridge.list('owned_support', { name, min_limit_break: minLb, rarity, type }, offset,
-    PAGE), [offset, minLb, name, rarity, type]);
-  const reset = (set) => (v) => { set(v); setOffset(0); };
+  useResetOffset(state.filters, setOffset);
+  const load = useLoad(() => bridge.list('owned_support', state.filters, offset, PAGE),
+    [offset, JSON.stringify(state.filters)]);
   return (
     <>
-      <div className="filters">
-        <NameFilter id="sf-name" value={name} onChange={reset(setName)} />
-        <Select id="sf-lb" label="Limit breaks" value={minLb} onChange={reset(setMinLb)}
-          options={[['', 'Tous'], ...[1, 2, 3, 4].map((n) => [String(n), `${n} ou plus`])]} />
-        <Select id="sf-rarity" label="Rareté" value={rarity} onChange={reset(setRarity)}
-          options={[['', 'Toutes'], ['3', 'SSR'], ['2', 'SR'], ['1', 'R']]} />
-        <Select id="sf-type" label="Type" value={type} onChange={reset(setType)}
-          options={[['', 'Tous'], ['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'], ['guts', 'Guts'],
-            ['wit', 'Wit']]} />
-      </div>
+      <FilterBar id="sf" state={state} total={load.data?.total} unit="carte(s)" fields={SUPPORT_FIELDS}
+        search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }} />
       <Loaded load={load}>{(data) => (
         <>
-          <Fresh label="Cartes support" at={freshnessAt(data.freshness)} extra={`${data.total} carte(s)`} />
           {data.items.length === 0 ? <Empty>Aucune carte support.</Empty> : (
-            <TableWrap label="Cartes support possédées">
-              <thead><tr><th scope="col">Carte</th><th scope="col" className="num">Niveau</th>
-                <th scope="col" className="num">LB</th></tr></thead>
-              <tbody>
-                {data.items.map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      <a href={`#/ref/support_card/${c.support_card_id}`}>{nameOf(c, 'support_card_id', 'carte')}</a>
-                      {c.favorite ? <span className="muted small"> · favori</span> : null}
-                      <span className="badges"><RarityBadge rarity={c.card_rarity} />
-                        <CardTypeBadge typeLabel={c.type_label} /></span></td>
-                    <td className="num">{c.level}/{c.max_level}</td>
-                    <td className="num"><LimitBreak count={c.limit_break_count} /></td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableWrap>
+            <ul className="rows links">
+              {data.items.map((c) => (
+                <li key={c.id}>
+                  <a href={`#/ref/support_card/${c.support_card_id}`}>
+                    <span className="row-head"><strong>{nameOf(c, 'support_card_id', 'carte')}</strong></span>
+                    <span className="badges">
+                      <RarityBadge rarity={c.card_rarity} /><CardTypeBadge typeLabel={c.type_label} />
+                      <span className="row-meta">niv. {c.level}/{c.max_level}</span>
+                      <LimitBreak count={c.limit_break_count} />
+                      {c.favorite ? <span className="row-meta">favori</span> : null}
+                    </span>
+                  </a>
+                </li>
+              ))}
+            </ul>
           )}
           <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Fresh label="Cartes support" at={freshnessAt(data.freshness)} />
         </>
       )}</Loaded>
     </>
@@ -419,7 +365,7 @@ export default function Roster({ path }) {
   if (tab === 'veterans' && id) return <VeteranSheet id={id} />;
   return (
     <>
-      <h1>Roster</h1>
+      <PageHead title="Roster" subtitle="Vétérans, umas et cartes du dernier import." />
       <Segments base="roster" current={tab} label="Familles du roster"
         items={[['veterans', 'Vétérans'], ['umas', 'Umas'], ['supports', 'Cartes']]} />
       {tab === 'veterans' && <VeteranList />}
