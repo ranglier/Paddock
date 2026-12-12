@@ -52,6 +52,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 010 | `010_upload_tickets` | liens de dépôt demandés par Claude (`request_upload`) |
 | 011 | `011_users_web_epoch` | déconnexion de toutes les sessions de l'interface |
 | 012 | `012_core_refresh_replay` | détection du rejeu d'un jeton de rafraîchissement du connecteur |
+| 013 | `013_knowledge_doc_sources` | sources des textes de référence (adresses vérifiées périodiquement) |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -75,7 +76,10 @@ Un domaine n'écrit pas de code MCP ni de route générique. Dans `tools.py`, il
 
 - des `Kind` : familles d'objets servies par `search`, `list` et `get` (`name`, `scope` « ref » ou « account »,
   `description`, `list`, `get`, `search` facultatif, `filters`, `freshness` facultatif) ;
-- des `Tool` : outils propres (`name`, `description`, `input_schema`, `handler`, `write`, `admin_only`) ;
+- des `Tool` : outils propres (`name`, `description`, `input_schema`, `handler`, `write`, `admin_only`,
+  `outbound`) ; `outbound` : l'outil fait un appel réseau long, le socle ne lui ouvre qu'une transaction en lecture
+  et l'outil écrit par ses propres transactions courtes sur `ctx.db_path` (le verrou d'écriture n'est pas tenu
+  pendant l'appel ; `write` garde son sens pour les droits et l'annotation `readOnlyHint`) ;
 - leurs erreurs : `ToolError`, ou ses sous-classes `NotFound` (introuvable dans ce compte) et `Conflict` (révision
   périmée) ;
 - des blocs d'état de l'outil overview : `register_overview(nom, fn(ctx))` ;
@@ -120,7 +124,8 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 | `roster_status` | roster | lecture | |
 | `request_upload` | roster | écriture | |
 | `calc` | calc | lecture | |
-| `doc_search`, `notes_for`, `notes_to_review` | knowledge | lecture | |
+| `doc_search`, `doc_sources`, `notes_for`, `notes_to_review` | knowledge | lecture | |
+| `doc_refresh` | knowledge | écriture par transactions courtes (`outbound`) | administrateurs |
 | `note_create`, `note_update`, `note_review` | knowledge | écriture | |
 | `watch_status` | watch | lecture | |
 | `watch_ack` | watch | écriture | administrateurs |
@@ -130,8 +135,9 @@ Kinds : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `sc
 « ref ») ; `owned_uma`, `owned_support`, `veteran`, `note` (portée « account »).
 
 `overview` renvoie le compte, chaque kind (portée, description, filtres, total, fraîcheur), les outils visibles du
-compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `watch` : veille activée, dernière
-version relevée, alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
+compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `reference_documents` : titre, version et
+date de dernière vérification de chaque texte de référence ; `watch` : veille activée, dernière version relevée,
+alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
 suspend le connecteur ; chaque appel est journalisé.
 
 ## Pont HTTP (`core/bridge.py`)
@@ -195,6 +201,22 @@ compte supprimé : liens en attente expirés). Pages et réponses du dépôt en 
 `Referrer-Policy: no-referrer` ; le jeton est masqué (`/depot/<jeton>`) dans le journal d'accès d'uvicorn. Un dépôt
 refusé (fichier mal formé) rend le ticket ; Claude rappelle `request_upload` avec `ticket` pour connaître le résultat.
 
+## Textes de référence, de bout en bout
+
+Aucun fichier n'est copié sur le serveur. Un administrateur déclare l'adresse du document (interface, `POST
+/api/admin/docs/sources`, ou `python -m paddock doc-source add`) ; `knowledge.fetch.check_source` la vérifie
+aussitôt, puis la boucle de fond `knowledge.fetch.run_forever` à chaque échéance :
+
+1. réservation de l'échéance suivante (transaction courte) ;
+2. récupération hors de toute transaction : contrôle de l'adresse (liste blanche), export texte de Google Docs et sa
+   seule redirection permise vers `*.googleusercontent.com`, contrôles du contenu (`docs/fr/connaissance.md`) ;
+3. journal des appels, puis, si l'empreinte a changé, `knowledge.docs.import_document`, alerte
+   `reference_doc_changed` et mise à jour de la source, dans une même transaction ;
+4. `watch.notify.notify_pending` s'il y a une alerte (un échec ne fait rien échouer).
+
+Un document sans adresse publique s'envoie en fichier texte (`POST /api/admin/docs/upload`) et passe par les mêmes
+étapes 3 et 4. `python -m paddock import-doc` reste comme voie de secours.
+
 ## Sessions et jetons
 
 | Accès | Lié à | Fermé par |
@@ -210,7 +232,9 @@ rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée 
 ## Tâches de fond
 
 Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu, sans effet tant
-que `PADDOCK_WATCH_ENABLED` n'est pas activé) et l'annule à l'arrêt.
+que `PADDOCK_WATCH_ENABLED` n'est pas activé) et `knowledge.fetch.run_forever` (vérification des sources de textes
+de référence activées ; sans source, une lecture de la base par quart d'heure), les garde dans
+`app.state.background_tasks` et les annule à l'arrêt.
 
 ## Données qui n'entrent jamais dans le dépôt
 

@@ -16,6 +16,10 @@ le texte des annonces : cette lecture reste humaine.
   colonnes changées avec anciennes et nouvelles valeurs, en exemples bornés), et la liste des objets touchés par type
   (`skill`, `support_card`, `uma`, `factor`). Lancée par l'import du référentiel, elle crée une alerte « référentiel
   modifié » (`record_reference_change`).
+- **Document de référence modifié** (`paddock.knowledge.fetch`) : quand un texte de référence déjà importé change
+  (vérification d'une adresse déclarée ou envoi d'un fichier), une alerte « document de référence modifié »
+  (`reference_doc_changed`) donne le titre, la version et le nombre de sections ajoutées, modifiées et disparues
+  (`docs/fr/connaissance.md`). Le premier chargement d'un document ne crée pas d'alerte.
 - **Notification** (`paddock.watch.notify`), facultative : chaque nouvelle alerte peut être envoyée une fois à une
   adresse configurée.
 - **Outils du connecteur** : `watch_status` (dernière version, état du relevé, alertes non traitées) et `watch_ack`

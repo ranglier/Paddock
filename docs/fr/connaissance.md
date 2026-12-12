@@ -1,7 +1,8 @@
 # Base de connaissance
 
 But : donner à Claude les mécaniques, la méta et les règles apprises, avec leur source et leur âge. Des faits
-datés, jamais de recommandation. Code : `backend/paddock/knowledge/`, migration `006_knowledge.sql`.
+datés, jamais de recommandation. Code : `backend/paddock/knowledge/`, migrations `006_knowledge.sql`
+et `013_knowledge_doc_sources.sql`.
 
 ## Les notes
 
@@ -35,9 +36,10 @@ par déclencheurs, sans accents (`remove_diacritics`), chaque mot cherché en d�
 
 ## Import d'un texte de référence
 
-Le document n'entre jamais dans le dépôt. Il est importé à l'exécution, sur le serveur, par
-`python -m paddock import-doc` (voir `docs/fr/installation.md`, section 5). Variante de développement, sur une
-base désignée directement :
+Le document n'entre jamais dans le dépôt. Il est chargé à l'exécution, sans accès au serveur : depuis son adresse
+déclarée par un administrateur (voie normale, section « Sources » ci-dessous), ou par l'envoi d'un fichier texte
+dans l'interface. La commande `python -m paddock import-doc` reste comme voie de secours (voir
+`docs/fr/installation.md`, section 5). Variante de développement, sur une base désignée directement :
 
 ```
 python -m paddock.knowledge.docs --db <base> --title "Umamusume Global Reference Document" \
@@ -57,6 +59,69 @@ Réimport d'une nouvelle version : une section se reconnaît à son chemin de ti
 identité ; modifiée, son texte est remplacé sous le même identifiant et les faits tirés d'elle sont signalés à
 revoir ; disparue, elle devient « périmée » (jamais supprimée) et ses faits sont signalés. Un titre renommé
 compte comme une section retirée et une section ajoutée.
+
+## Sources (chargement et mise à jour automatiques)
+
+Table `doc_sources` (migration 013), commune à l'instance : titre (celui des sections importées, unique), adresse
+déclarée et adresse appelée, intervalle de vérification en jours (7 par défaut, plancher codé en dur à 1, plafond
+365), activée ou non, dates de dernière vérification et de dernier changement, empreinte SHA-256 et taille du
+dernier texte importé, dernier état (`ok` : texte changé et importé ; `unchanged` : identique, rien réimporté ;
+`error` avec un message court), prochaine échéance, délai demandé par le service (`Retry-After`), version donnée au
+dernier import et date du journal des modifications du document. Retirer une source ne retire pas ses sections.
+
+Récupération (`knowledge/fetch.py`) :
+
+- adresse : HTTPS seulement, port 443, sans identifiants, hôte d'une liste blanche codée (`docs.google.com`,
+  étendue par `PADDOCK_DOC_HOSTS`, d'où sont écartés adresses IP et noms locaux) ; adresse IP littérale,
+  `localhost`, `*.local`, `*.internal`… refusés. Contrôle à la déclaration et de nouveau à chaque récupération ;
+- un lien Google Docs, sous toute forme (`/edit…`, `/view`, `/export…`, `/u/0/…`), devient
+  `https://docs.google.com/document/d/<id>/export?format=txt`. Cette adresse répond 302 vers un hôte
+  `*.googleusercontent.com` qui renvoie le texte brut de tous les onglets (forme observée sur le vrai document).
+  Cette redirection est suivie par un chemin propre au module : au plus 3 redirections, en HTTPS port 443, vers
+  `*.googleusercontent.com` depuis Google, ou vers le même hôte ; une redirection vers la page de connexion Google
+  donne « le document n'est pas accessible publiquement » ; toute autre est une erreur, sans appel. Le transport
+  commun de la veille (`watch/http.py`) continue de refuser toute redirection ;
+- requêtes : `User-Agent` de Paddock et `Accept` seulement, jamais d'en-tête d'authentification ni de cookie ;
+  transport réel : nom résolu vers des adresses publiques seulement (sauf derrière un mandataire `HTTPS_PROXY`, qui
+  résout lui-même), délai de 30 s, lecture interrompue au-delà de 8 Mio ;
+- réponse : 200 en `text/*`, UTF-8 (marque d'ordre d'octets retirée), sans octet nul, non vide ; une page HTML
+  (connexion Google), 401 ou 403 : « le document n'est pas accessible publiquement » ; 404 : document introuvable ;
+- empreinte identique à la dernière : état « inchangé », rien n'est réimporté. Sinon import par
+  `import_document` avec pour version la date du jour de la récupération et pour date de source la date la plus
+  récente du journal des modifications du document (ligne « Changelog » suivie de lignes « MM/JJ/AAAA », lue
+  seulement sous cette forme ; sinon la date du jour). Les faits tirés des sections modifiées ou disparues sont
+  signalés à revoir ; si le document avait déjà des sections, une alerte « document de référence modifié »
+  (`reference_doc_changed` : sections ajoutées, modifiées, disparues) est créée puis notifiée
+  (`watch.notify.notify_pending` ; un échec de notification ne fait rien échouer) ;
+- aucune relance ; sur 429 ou 503, `Retry-After` repousse l'échéance (7 jours au plus) ; toute autre erreur attend
+  l'échéance normale. L'échéance suivante est réservée avant l'appel ;
+- chaque appel est noté dans `outbound_calls` (service `doc_source`, route réduite à l'hôte et au premier segment,
+  sans identifiant de document ni paramètre).
+
+Planification : `fetch.run_forever`, lancée par le cycle de vie de l'application comme la veille. Premier passage
+1 à 5 minutes après le démarrage, puis réveil à l'échéance la plus proche, au plus tard tous les quarts d'heure,
+plus un décalage aléatoire de 0 à 5 minutes. Sans source activée, elle ne fait qu'une lecture de la base : déclarer
+une source suffit à la mettre en route. Une vérification à la fois dans le processus.
+
+Vérification manuelle (interface, `doc_refresh`, `doc-source check`) : ignore l'échéance et l'état désactivé, mais
+respecte `Retry-After` et un espacement d'une minute par source (état `deferred`).
+
+Chargement, toujours réservé aux administrateurs :
+
+| Voie | Effet |
+|---|---|
+| interface : Plus > Documents de référence | liste des sources et de leur état, ajout (vérifié aussitôt), « Vérifier maintenant », activer ou désactiver, supprimer ; envoi d'un fichier texte (titre, version, date) |
+| `GET /api/admin/docs` | sources, documents importés, hôtes autorisés, limites |
+| `POST /api/admin/docs/sources` | `{title, url, interval_days?, enabled?, check?}` : 201 `{source, check}` ; 400 adresse refusée, 409 titre pris |
+| `PATCH /api/admin/docs/sources/{id}` | `{enabled?, interval_days?}` |
+| `DELETE /api/admin/docs/sources/{id}` | retire la source, les sections restent |
+| `POST /api/admin/docs/sources/{id}/check`, `POST /api/admin/docs/check` | vérification immédiate d'une source, ou de toutes les sources activées |
+| `POST /api/admin/docs/upload` | multipart `title`, `version`, `date?`, `file` (UTF-8, 8 Mio au plus) : `{title, version, summary, alert_id}` |
+| connecteur `doc_refresh` | `{source_id?}` : vérifie une source ou toutes les activées, renvoie les résultats et l'état des sources |
+| `python -m paddock doc-source add\|list\|check` | mêmes opérations en ligne de commande |
+
+Le texte importé est affiché par l'interface comme du texte, jamais interprété comme du HTML ; le lien vers la
+source n'est affiché que s'il est en `https://`.
 
 ## Hygiène
 
@@ -96,7 +161,9 @@ Kinds : `note` (portée compte : faits et règles) et `doc_section` (portée ré
 
 | Outil | Écriture | Rôle |
 |---|---|---|
-| `doc_search` | non | recherche dans les sources : document, version, chemin de section, extrait de 400 caractères au plus |
+| `doc_search` | non | recherche dans les sources : document, version, chemin de section, extrait de 400 caractères au plus, date de dernière vérification de la source (`source_checked_at`) ; bloc `documents` |
+| `doc_sources` | non | sources des textes de référence : version importée, dernière vérification (`days_since_check`), dernier changement, état, échéance ; visible de tous les comptes |
+| `doc_refresh` | oui (administrateurs) | vérification immédiate d'une source ou de toutes ; ses écritures se font par transactions courtes, hors de la transaction du socle (`Tool.outbound`) |
 | `note_create` | oui | propose un fait ou une règle ; état « à valider », auteur `claude` ; source et statut obligatoires |
 | `note_update` | oui | modifie une note du compte (contrôle facultatif par `base_updated_at`) ; elle repasse « à valider » |
 | `note_review` | oui | revue en un geste, sur instruction explicite du joueur |
@@ -105,7 +172,18 @@ Kinds : `note` (portée compte : faits et règles) et `doc_section` (portée ré
 
 Réponses bornées : textes coupés à 800 caractères dans les listes, pagination par `offset` et `limit`.
 
+Fraîcheur : le bloc `documents` (doc_search, freshness des kinds `doc_section` et `note`, bloc
+`reference_documents` d'overview, accueil de l'interface) donne pour chaque document importé son titre, sa version,
+la date du dernier import, le nombre de sections et, s'il vient d'une adresse déclarée, la date de la dernière
+vérification (`last_checked_at`), son état et la date du journal du document. Une section (`get`, kind
+`doc_section`) porte `doc_version` et `source_checked_at`.
+
 ## Limites
+
+- Le vrai appel à Google n'est pas couvert par les tests (transports factices) : la forme de la redirection est
+  celle observée en décembre 2026 ; si Google la change, la vérification passe en erreur avec un message clair.
+- Le contrôle des adresses résolues laisse une fenêtre entre la résolution et la connexion ; la liste blanche des
+  noms reste la protection principale.
 
 - Le découpage repose sur la structure de l'export texte ; quelques lignes courtes de tableaux ou de listes
   passent pour des intertitres (sections très courtes). Sur la version du 14 novembre 2025 : 343 sections.

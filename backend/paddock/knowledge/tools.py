@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import Conflict, Kind, NotFound, Tool, ToolContext, ToolError, clamp_limit, register_kind, \
-    register_overview, register_tool, require_account
+    register_guide_section, register_overview, register_tool, require_account
 from paddock.core import db
 from paddock.knowledge import fetch, hygiene, model, sources
 from paddock.ref import queries as ref_queries
@@ -503,5 +503,12 @@ register_tool(Tool(
     handler=doc_refresh, write=True, admin_only=True, outbound=True,
 ))
 register_overview("reference_documents", lambda ctx: documents(ctx.conn))
+register_guide_section("Textes de référence : version et fraîcheur", """\
+Avant de citer un texte de référence, lire sa version et sa date de dernière vérification : bloc \
+reference_documents d'overview, bloc documents de doc_search, ou doc_sources. Le dire au joueur, par exemple : \
+« Reference Document, version du 2026-12-12 (journal du document : 2025-11-14), vérifié il y a 3 jours ». \
+Si la dernière vérification est en erreur (last_status error) ou ancienne, le signaler. doc_refresh (administrateurs) \
+relance une vérification ; un compte ordinaire demande à l'administrateur. Les sources se déclarent dans \
+l'interface : Plus > Documents de référence.""")
 
 hygiene.set_cm_end_loader(ref_queries.cm_end_dates)

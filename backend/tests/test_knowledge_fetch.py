@@ -142,6 +142,19 @@ class NormalizeUrlTest(unittest.TestCase):
             fetch.check_public_host("docs.google.com", broken)
 
 
+class RealTransportTest(unittest.TestCase):
+    def test_internal_name_refused_before_connecting(self) -> None:
+        """Le transport réel résout le nom et refuse une adresse interne sans ouvrir de connexion."""
+        env = {k: v for k, v in __import__("os").environ.items() if k.lower() != "https_proxy"}
+        with mock.patch.dict("os.environ", env, clear=True), \
+                mock.patch.object(fetch._OPENER, "open", side_effect=AssertionError("connexion ouverte")):
+            with self.assertRaises(http.TransportError):
+                fetch.doc_transport("GET", "https://localhost/x", {}, None, 1.0)
+
+    def test_general_transport_still_refuses_redirects(self) -> None:
+        self.assertIsNone(http._RefuseRedirects().redirect_request(None, None, 302, "", {}, CONTENT))
+
+
 class RedirectTest(unittest.TestCase):
     def test_allowed(self) -> None:
         self.assertEqual(fetch.check_redirect(CONTENT, EXPORT, HOSTS), CONTENT)

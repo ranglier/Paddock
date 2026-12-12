@@ -66,6 +66,7 @@ l'en-tête `Host` de chaque requête. `PADDOCK_TEST_MODE=1` lève cette exigence
 | `PADDOCK_WATCH_INTERVAL_HOURS` | intervalle entre deux relevés de version, plancher 1 | 24 |
 | `PADDOCK_NOTIFY_URL` | adresse de notification des alertes (POST de texte, type ntfy) | aucune |
 | `PADDOCK_NOTIFY_TOKEN_FILE` | fichier du jeton de notification (`Authorization: Bearer`) | aucun |
+| `PADDOCK_DOC_HOSTS` | hôtes autorisés pour les documents de référence, en plus de `docs.google.com` (virgules) | aucun |
 | `PADDOCK_UMAMOE_API_KEY_FILE` ou `PADDOCK_UMAMOE_API_KEY` | clé API uma.moe (outil `parent_search`) | aucune |
 
 Toute variable `PADDOCK_X` secrète peut être lue dans un fichier avec `PADDOCK_X_FILE` (secret Docker). Les
@@ -140,20 +141,44 @@ de la base de connaissance qui citent un objet modifié. Contrat de l'envoi : `d
 Claude peut aussi demander un lien de dépôt (outil `request_upload`, 10 minutes, une seule fois) : le joueur y
 dépose ses fichiers depuis son navigateur.
 
-## 5. Import du document de référence
+## 5. Document de référence
 
-Le Umamusume Global Reference Document (licence CC BY-NC) n'est pas fourni avec Paddock. Son texte exporté en UTF-8
-s'importe par sections, une fois par version :
+Le Umamusume Global Reference Document (licence CC BY-NC) n'est pas fourni avec Paddock. Il se charge depuis son
+adresse publique, sans rien copier sur le serveur, et se met à jour tout seul.
+
+Voie normale, dans l'interface, avec un compte administrateur :
+
+1. Plus > Documents de référence ;
+2. « Ajouter une source » : titre (proposé : « Umamusume Global Reference Document »), adresse du document telle
+   qu'affichée par Google Docs (`https://docs.google.com/document/d/…/edit…`, toute forme du lien convient),
+   intervalle de vérification (7 jours par défaut, 1 au minimum) ;
+3. « Ajouter et vérifier » : Paddock récupère l'export texte du document et l'importe par sections. Le résultat
+   s'affiche en haut de l'écran (nombre de sections, ou message d'erreur).
+
+Ensuite, Paddock revérifie le document à chaque échéance (décalage aléatoire de quelques minutes) et ne réimporte
+que s'il a changé ; un changement crée une alerte « document de référence modifié » et signale à revoir les faits
+tirés des sections modifiées ou disparues. « Vérifier maintenant » force une vérification ; Claude peut la demander
+aussi (outil `doc_refresh`, administrateurs). Le document doit être partagé en lecture pour « tous les utilisateurs
+disposant du lien » : sinon la vérification échoue avec « le document n'est pas accessible publiquement ».
+
+Le serveur doit pouvoir joindre `docs.google.com` et `*.googleusercontent.com` en HTTPS (port 443). Aucun réglage
+n'est nécessaire : c'est la déclaration d'une source qui met la vérification en route. Seul `docs.google.com` est
+accepté ; un autre hôte public s'ajoute par `PADDOCK_DOC_HOSTS`.
+
+Document sans adresse publique : « Envoyer un fichier texte » sur le même écran (titre, version, date facultative,
+fichier texte UTF-8 de 8 Mio au plus). Il ne se met pas à jour seul.
+
+Voies de secours, en ligne de commande sur le serveur :
 
 ```sh
-docker compose cp <chemin local>/reference.txt paddock:/tmp/reference.txt
-docker compose exec paddock python -m paddock import-doc /tmp/reference.txt \
-  --title "Umamusume Global Reference Document" --version <version> --date <AAAA-MM-JJ> --url <adresse>
-docker compose exec -u root paddock rm /tmp/reference.txt
+docker compose exec paddock python -m paddock doc-source add --title "Umamusume Global Reference Document" \
+  --url "https://docs.google.com/document/d/<identifiant>/edit"
+docker compose exec paddock python -m paddock doc-source list
+docker compose exec paddock python -m paddock doc-source check [--id <n°>]
 ```
 
-Réimporter une nouvelle version signale à revoir les faits tirés d'une section modifiée ou disparue
-(`docs/fr/connaissance.md`).
+et, pour un fichier déjà présent dans le conteneur, `python -m paddock import-doc <fichier> --title … --version …
+[--date AAAA-MM-JJ] [--url …]`.
 
 ## 6. Activation de la veille
 

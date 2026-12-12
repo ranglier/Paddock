@@ -94,7 +94,8 @@ function NewSource({ state, onDone }) {
         placeholder={String(state?.default_interval_days || 7)} value={form.interval_days}
         onChange={set('interval_days')} />
       {error && <p className="error small" role="alert">{error}</p>}
-      <button type="submit" className="primary" disabled={busy}>{busy ? 'Vérification…' : 'Ajouter et vérifier'}</button>
+      <button type="submit" className="primary" disabled={busy}>
+        {busy ? 'Vérification…' : 'Ajouter et vérifier'}</button>
     </form>
   );
 }
@@ -135,7 +136,8 @@ function UploadForm({ onDone }) {
       <input id="du-file" type="file" accept=".txt,text/plain" required
         onChange={(e) => setFile(e.target.files?.[0] || null)} />
       {error && <p className="error small" role="alert">{error}</p>}
-      <button type="submit" className="primary" disabled={busy || !file}>{busy ? 'Import…' : 'Importer le fichier'}</button>
+      <button type="submit" className="primary" disabled={busy || !file}>
+        {busy ? 'Import…' : 'Importer le fichier'}</button>
     </form>
   );
 }
@@ -191,7 +193,9 @@ export default function Docs() {
         <h2>Sources</h2>
         {load.error && <ErrorBox error={load.error} onRetry={load.reload} />}
         {load.loading && !state && <Loading />}
-        {state && state.sources.length === 0 && <Empty>Aucune source : ajoutez l'adresse du document ci-dessous.</Empty>}
+        {state && state.sources.length === 0 && (
+          <Empty>Aucune source : ajoutez l'adresse du document ci-dessous.</Empty>
+        )}
         {state && state.sources.length > 0 && (
           <ul className="rows">
             {state.sources.map((s) => (
