@@ -421,7 +421,9 @@ def import_text(conn: sqlite3.Connection, text: str, *, title: str, version: str
     return {"summary": summary, "alert_id": alert_id}
 
 
-def _notify(conn: sqlite3.Connection, transport: Transport | None, settings: WatchSettings | None) -> None:
+def notify_changes(conn: sqlite3.Connection, transport: Transport | None = None,
+                   settings: WatchSettings | None = None) -> None:
+    """Notifie les alertes en attente (watch.notify) ; un échec ne remonte jamais."""
     try:
         notify.notify_pending(conn, settings or WatchSettings.from_env(), transport or NOTIFY_TRANSPORT)
     except Exception:  # noqa: BLE001 : un échec de notification ne fait jamais échouer la vérification
@@ -522,7 +524,7 @@ def _check(conn: sqlite3.Connection, source_id: int, transport: Transport, now: 
         log.warning("Document de référence « %s » : vérification en échec (%s), prochain essai à %s",
                     source["title"], message, iso(next_due))
     if out["alert_id"] is not None:
-        _notify(conn, notify_transport, watch_settings)
+        notify_changes(conn, notify_transport, watch_settings)
     return {**out, "status": status, "message": message, "next_due_at": iso(next_due)}
 
 

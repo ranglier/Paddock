@@ -32,6 +32,7 @@ import paddock
 from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle
 from paddock.core.config import Settings, check_server, load_settings
 from paddock.core.web import RequestValidationError
+from paddock.knowledge import fetch as doc_fetch
 from paddock.ref import pipeline
 from paddock.watch import versions
 
@@ -172,13 +173,20 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
         # Veille des versions du jeu (watch/versions.py) : ne fait rien sans PADDOCK_WATCH_ENABLED.
-        watch = asyncio.create_task(versions.run_forever(cfg.db_path), name="paddock-veille")
+        # Documents de référence (knowledge/fetch.py) : ne vérifie que les sources déclarées et activées.
+        tasks = {
+            "paddock-veille": asyncio.create_task(versions.run_forever(cfg.db_path), name="paddock-veille"),
+            "paddock-documents": asyncio.create_task(doc_fetch.run_forever(cfg.db_path), name="paddock-documents"),
+        }
+        app.state.background_tasks = tasks
         try:
             yield
         finally:
-            watch.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await watch
+            for task in tasks.values():
+                task.cancel()
+            for task in tasks.values():
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
             lock.close()
 
     app = Starlette(

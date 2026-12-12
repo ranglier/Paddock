@@ -231,6 +231,12 @@ def context(conn: sqlite3.Connection, user: dict[str, Any], path, base_url: str 
     return ToolContext(conn=conn, account_id=user["id"], db_path=path, is_admin=is_admin(user), base_url=base_url)
 
 
+def holds_write_lock(tool: Generic | toolkit.Tool) -> bool:
+    """Transaction du socle en écriture : outil write=True, sauf outil outbound (il écrit par ses propres
+    transactions, voir toolkit.Tool)."""
+    return tool.write and not getattr(tool, "outbound", False)
+
+
 def check_admin(user: dict[str, Any], tool: Generic | toolkit.Tool) -> None:
     if getattr(tool, "admin_only", False) and not is_admin(user):
         raise ToolError(ADMIN_ONLY)
@@ -242,7 +248,7 @@ def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[st
     ToolError, ce qui annule l'écriture d'un outil write=True au lieu de la valider puis d'annoncer un échec (revue
     de sécurité, A7)."""
     check_admin(user, tool)
-    with db.transaction(path, write=tool.write) as conn:
+    with db.transaction(path, write=holds_write_lock(tool)) as conn:
         if not connector.is_enabled(conn):
             raise ToolError(SUSPENDED)
         ctx = context(conn, user, path, base_url)
@@ -250,7 +256,7 @@ def _run(path, user: dict[str, Any], tool: Generic | toolkit.Tool, args: dict[st
         out = _text_result(result)
         size = len(out["content"][0]["text"])
         if size > RESULT_MAX:
-            written = " ; rien n'a été écrit" if tool.write else ""
+            written = " ; rien n'a été écrit" if holds_write_lock(tool) else ""
             raise ToolError(f"Résultat trop volumineux ({size} caractères){written} : préciser la demande "
                             "(filtres, pagination).")
         return out
@@ -260,7 +266,8 @@ async def _call_tool(request: Request, user: dict[str, Any], name: str, args: di
     tool = GENERICS.get(name) or toolkit.TOOLS.get(name)
     path = settings(request).db_path
     try:
-        out = await db.run_db(_run, path, user, tool, args, connector.public_base(request), write=tool.write)
+        out = await db.run_db(_run, path, user, tool, args, connector.public_base(request),
+                              write=holds_write_lock(tool))
         ok, detail = True, ""
     except ToolError as exc:
         out, ok, detail = _text_result(str(exc), True), False, str(exc)

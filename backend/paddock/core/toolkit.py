@@ -79,7 +79,10 @@ class Kind:
 class Tool:
     """Outil propre à un domaine. input_schema : schéma JSON des arguments. write : ouvre une transaction
     en écriture et exige un compte autorisé à écrire. admin_only : réservé aux administrateurs (le socle le masque
-    aux autres comptes et refuse l'appel)."""
+    aux autres comptes et refuse l'appel). outbound : l'outil fait un appel réseau long ; le socle ne lui ouvre
+    qu'une transaction en lecture (contrôles, lectures) et l'outil écrit par ses propres transactions courtes sur
+    ctx.db_path, pour ne pas tenir le verrou d'écriture de la base pendant l'appel (write garde son sens pour les
+    droits et l'annotation readOnlyHint)."""
 
     name: str
     description: str
@@ -87,6 +90,7 @@ class Tool:
     handler: Callable[[ToolContext, dict[str, Any]], dict[str, Any]]
     write: bool = False
     admin_only: bool = False
+    outbound: bool = False
 
 
 KINDS: dict[str, Kind] = {}
