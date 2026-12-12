@@ -10,6 +10,7 @@ import Import from './screens/Import.jsx';
 import Preps from './screens/Preps.jsx';
 import Knowledge from './screens/Knowledge.jsx';
 import Reference from './screens/Reference.jsx';
+import Docs from './screens/Docs.jsx';
 
 // Navigation par l'ancre de l'adresse (#/roster/veterans/12) : le serveur renvoie l'interface pour toute adresse.
 function readPath() {
@@ -33,7 +34,7 @@ function useRoute() {
 // Onglets de la barre du bas (à portée du pouce) ; les écrans moins fréquents passent par « Plus ».
 const TABS = [['', 'Accueil'], ['preps', 'Prépas'], ['roster', 'Roster'], ['ref', 'Réf.'], ['notes', 'Notes'],
   ['plus', 'Plus']];
-const UNDER_MORE = ['plus', 'import', 'claude', 'admin'];
+const UNDER_MORE = ['plus', 'import', 'claude', 'admin', 'docs'];
 
 export default function App() {
   const [state, setState] = useState({ loading: true, user: null });
@@ -62,7 +63,7 @@ export default function App() {
   const user = state.user;
   const [route = '', ...rest] = path;
   const known = ['', 'preps', 'roster', 'ref', 'notes', 'plus', 'import', 'claude'];
-  if (user.role === 'admin') known.push('admin');
+  if (user.role === 'admin') known.push('admin', 'docs');
   const current = known.includes(route) ? route : '';
   const tab = UNDER_MORE.includes(current) ? 'plus' : current;
 
@@ -87,6 +88,7 @@ export default function App() {
         {current === 'plus' && <More user={user} onLogout={logout} />}
         {current === 'claude' && <Connector />}
         {current === 'admin' && <Admin me={user} />}
+        {current === 'docs' && <Docs />}
       </main>
       <nav className="tabbar" aria-label="Navigation principale">
         {TABS.map(([key, label]) => (

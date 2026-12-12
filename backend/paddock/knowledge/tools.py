@@ -12,8 +12,9 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import Conflict, Kind, NotFound, Tool, ToolContext, ToolError, clamp_limit, register_kind, \
-    register_overview, register_tool, require_account
-from paddock.knowledge import hygiene, model
+    register_guide_section, register_overview, register_tool, require_account
+from paddock.core import db
+from paddock.knowledge import fetch, hygiene, model, sources
 from paddock.ref import queries as ref_queries
 
 EXCERPT_CHARS = 400
@@ -76,11 +77,13 @@ def _note_out(note: dict[str, Any], full: bool = False, conn: sqlite3.Connection
     return out
 
 
-def _section_out(row: sqlite3.Row | dict[str, Any], text: bool = False) -> dict[str, Any]:
+def _section_out(row: sqlite3.Row | dict[str, Any], text: bool = False,
+                 checked: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     data = dict(row)
     out = {
         "id": data["id"], "doc_title": data["doc_title"], "doc_version": data["doc_version"],
         "source_date": data["source_date"], "source_url": data["source_url"],
+        "source_checked_at": ((checked or {}).get(data["doc_title"]) or {}).get("last_checked_at"),
         "section_path": json.loads(data["section_path"] or "[]"), "title": data["title"],
         "stale": data["state"] == "stale", "updated_at": data["updated_at"],
     }
@@ -95,15 +98,29 @@ def _fail(exc: Exception) -> ToolError:
     return ToolError(str(exc))
 
 
-def _documents(conn: sqlite3.Connection) -> list[dict[str, Any]]:
-    """Bloc de fraîcheur : documents importés, version courante et date du dernier import."""
+def documents(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Bloc de fraîcheur : documents importés, version courante, date du dernier import et, pour un document chargé
+    depuis une adresse déclarée, date de la dernière vérification de la source et son état."""
     rows = conn.execute("""SELECT doc_title, MAX(updated_at) AS imported_at, COUNT(*) AS sections,
                                   (SELECT doc_version FROM knowledge_notes m WHERE m.level = 'source'
                                      AND m.doc_title = n.doc_title AND m.state <> 'stale'
                                    ORDER BY m.updated_at DESC LIMIT 1) AS version
                              FROM knowledge_notes n WHERE level = 'source' GROUP BY doc_title ORDER BY doc_title""")
-    return [{"title": r["doc_title"], "version": r["version"], "imported_at": r["imported_at"],
-             "sections": r["sections"]} for r in rows]
+    checked = _source_states(conn)
+    out = []
+    for r in rows:
+        state = checked.get(r["doc_title"]) or {}
+        out.append({"title": r["doc_title"], "version": r["version"], "imported_at": r["imported_at"],
+                    "sections": r["sections"], "last_checked_at": state.get("last_checked_at"),
+                    "last_status": state.get("last_status"), "changelog_date": state.get("changelog_date"),
+                    "source_id": state.get("id"),
+                    "loaded_by": "adresse déclarée" if state else "envoi manuel ou ligne de commande"})
+    return out
+
+
+def _source_states(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
+    return {r["title"]: dict(r) for r in conn.execute(
+        "SELECT id, title, last_checked_at, last_status, changelog_date FROM doc_sources")}
 
 
 # --- kind « doc_section » (référentiel commun) ---
@@ -126,7 +143,9 @@ def _section_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit:
     total = ctx.conn.execute(f"SELECT COUNT(*) FROM knowledge_notes n WHERE {clause}", params).fetchone()[0]
     rows = ctx.conn.execute(f"SELECT n.* FROM knowledge_notes n WHERE {clause} ORDER BY n.doc_title, n.position "
                             "LIMIT ? OFFSET ?", [*params, clamp_limit(limit), max(0, int(offset or 0))]).fetchall()
-    return {"items": [_section_out(r) for r in rows], "total": total, "documents": _documents(ctx.conn)}
+    checked = _source_states(ctx.conn)
+    return {"items": [_section_out(r, checked=checked) for r in rows], "total": total,
+            "documents": documents(ctx.conn)}
 
 
 def _section_get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
@@ -137,7 +156,7 @@ def _section_get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
         row = None
     if row is None:
         raise NotFound("Section introuvable")
-    return _section_out(row, text=True)
+    return _section_out(row, text=True, checked=_source_states(ctx.conn))
 
 
 def _section_search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
@@ -214,11 +233,12 @@ def doc_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     rows = model.search_notes(ctx.conn, query, None, levels=("source",), limit=min(20, clamp_limit(
         args.get("limit", 8))), extra_where=extra, extra_params=params)
     results = []
+    checked = _source_states(ctx.conn)
     for row in rows:
-        item = _section_out(row)
+        item = _section_out(row, checked=checked)
         item["excerpt"] = _cut(row["snippet"], EXCERPT_CHARS)[0]
         results.append(item)
-    return {"results": results, "documents": _documents(ctx.conn),
+    return {"results": results, "documents": documents(ctx.conn),
             "note": "Extraits bornés : lire la section entière avec get (kind doc_section)."}
 
 
@@ -345,7 +365,7 @@ register_kind(Kind(
     list=_section_list, get=_section_get, search=_section_search,
     filters={"doc_title": "titre du document", "query": "mots à chercher",
              "include_stale": "inclure les sections absentes de la dernière version"},
-    freshness=lambda ctx: {"documents": _documents(ctx.conn)},
+    freshness=lambda ctx: {"documents": documents(ctx.conn)},
 ))
 register_kind(Kind(
     name="note", scope="account",
@@ -355,7 +375,7 @@ register_kind(Kind(
     filters={"level": "fact ou rule", "state": "to_validate, validated, to_fix, stale",
              "status": STATUS_HELP, "object_type": "type d'objet rattaché", "object_key": "identifiant de l'objet",
              "query": "mots à chercher"},
-    freshness=lambda ctx: {"documents": _documents(ctx.conn)},
+    freshness=lambda ctx: {"documents": documents(ctx.conn)},
 ))
 register_tool(Tool(
     name="doc_search",
@@ -430,5 +450,65 @@ def _due_count(ctx: ToolContext) -> dict[str, Any] | None:
 
 
 register_overview("notes_to_review", _due_count)
+
+
+# --- sources des textes de référence (adresses déclarées par un administrateur) ---
+
+SOURCE_HIDDEN = ("content_sha256", "fetch_url")
+
+
+def _public_source(source: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in source.items() if k not in SOURCE_HIDDEN}
+
+
+def doc_sources(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    return {"sources": [_public_source(s) for s in sources.list_sources(ctx.conn)],
+            "documents": documents(ctx.conn),
+            "note": "Dire au joueur la version du document utilisé et depuis quand il n'a pas été vérifié "
+                    "(days_since_check). Les sources sont déclarées par un administrateur (Plus > Documents de "
+                    "référence) ; doc_refresh lance une vérification."}
+
+
+def doc_refresh(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if ctx.db_path is None:
+        raise ToolError("Vérification impossible dans ce contexte")
+    source_id = args.get("source_id")
+    if source_id in (None, ""):
+        results = fetch.check_all(ctx.db_path)
+    else:
+        try:
+            results = [fetch.check_source(ctx.db_path, int(source_id), manual=True)]
+        except (LookupError, TypeError, ValueError):
+            raise NotFound("Source introuvable (voir doc_sources)") from None
+    with db.transaction(ctx.db_path, write=False) as conn:
+        current = [_public_source(s) for s in sources.list_sources(conn)]
+    return {"results": results, "sources": current,
+            "note": "status : ok (texte changé et importé), unchanged (identique, rien réimporté), error, deferred "
+                    "(vérification trop rapprochée ou délai demandé par le service)."}
+
+
+register_tool(Tool(
+    name="doc_sources",
+    description="Sources des textes de référence (Reference Document…) : titre, version importée, date de la "
+                "dernière vérification et du dernier changement, état, prochaine échéance. Pour dire au joueur "
+                "de quand date le document utilisé.",
+    input_schema={"type": "object", "properties": {}},
+    handler=doc_sources,
+))
+register_tool(Tool(
+    name="doc_refresh",
+    description="Vérifie tout de suite une source de texte de référence (source_id, voir doc_sources) ou toutes "
+                "les sources activées : récupération, import si le texte a changé, résumé. Administrateurs.",
+    input_schema={"type": "object", "properties": {"source_id": {"type": "integer"}}},
+    handler=doc_refresh, write=True, admin_only=True, outbound=True,
+))
+register_overview("reference_documents", lambda ctx: documents(ctx.conn))
+register_guide_section("Textes de référence : version et fraîcheur", """\
+Avant de citer un texte de référence, lire sa version et sa date de dernière vérification : bloc \
+reference_documents d'overview, bloc documents de doc_search, ou doc_sources. Le dire au joueur, par exemple : \
+« Reference Document, version du 2026-12-12 (journal du document : 2025-11-14), vérifié il y a 3 jours ». \
+Si la dernière vérification est en erreur (last_status error) ou ancienne, le signaler. doc_refresh (administrateurs) \
+relance une vérification ; un compte ordinaire demande à l'administrateur. Les sources se déclarent dans \
+l'interface : Plus > Documents de référence.""")
 
 hygiene.set_cm_end_loader(ref_queries.cm_end_dates)

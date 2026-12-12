@@ -114,7 +114,7 @@ def call_tool(request: Request) -> Response:
     args = loads(request.state.body)
     if not isinstance(args, dict):
         raise HTTPException(400, "Les arguments doivent former un objet JSON")
-    return JSONResponse(_run(request, lambda ctx, _user: tool.handler(ctx, args), write=tool.write))
+    return JSONResponse(_run(request, lambda ctx, _user: tool.handler(ctx, args), write=mcp.holds_write_lock(tool)))
 
 
 async def registry(request: Request) -> Response:

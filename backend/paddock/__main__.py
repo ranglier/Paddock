@@ -1,5 +1,6 @@
 """Commandes de Paddock : `python -m paddock create-admin <identifiant>`, `python -m paddock backup`,
-`python -m paddock import-ref <master.mdb>`, `python -m paddock import-doc <fichier> --title … --version …`.
+`python -m paddock import-ref <master.mdb>`, `python -m paddock import-doc <fichier> --title … --version …`,
+`python -m paddock doc-source add|list|check` (sources des textes de référence ; voie normale : l'interface).
 
 Le mot de passe d'un administrateur n'est jamais un argument (il resterait dans l'historique du shell et dans la
 liste des processus) : saisi au clavier sans écho, deux fois, ou lu dans un fichier de secret (--password-file).
@@ -115,6 +116,59 @@ def import_doc(args: argparse.Namespace) -> int:
     return docs.main([*argv, args.file])
 
 
+def _print_check(result: dict) -> None:
+    from paddock.knowledge import sources
+    label = sources.STATUS_LABELS.get(result["status"], result["status"])
+    line = f"{result['title']} : vérification {label}"
+    summary = result.get("summary")
+    if summary:
+        line += (f" ; {summary['sections']} section(s), {summary['added']} ajoutée(s), {summary['modified']} "
+                 f"modifiée(s), {summary['removed']} retirée(s), {summary['flagged_facts']} fait(s) à revoir")
+    if result.get("message"):
+        line += f" ; {result['message']}"
+    print(f"{line} ; prochaine échéance {result.get('next_due_at') or '-'}.")
+
+
+def doc_source(args: argparse.Namespace) -> int:
+    """Sources des textes de référence : déclaration, liste, vérification immédiate (knowledge/fetch.py)."""
+    from paddock.knowledge import fetch, sources
+    db_path = load_settings().db_path
+    db.migrate(db_path)
+    if args.action == "add":
+        try:
+            with db.transaction(db_path) as conn:
+                source = sources.create_source(conn, args.title, args.url, interval_days=args.interval_days)
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 2
+        print(f"Source « {source['title']} » déclarée (n° {source['id']}, tous les {source['interval_days']} j).")
+        if not args.no_check:
+            _print_check(fetch.check_source(db_path, source["id"], manual=True))
+        return 0
+    if args.action == "list":
+        with db.transaction(db_path, write=False) as conn:
+            listed = sources.list_sources(conn)
+        if not listed:
+            print("Aucune source déclarée.")
+        for s in listed:
+            print(f"n° {s['id']} {s['title']} [{'activée' if s['enabled'] else 'désactivée'}, tous les "
+                  f"{s['interval_days']} j] {s['url']}\n    version {s['doc_version'] or '-'}, vérifiée "
+                  f"{s['last_checked_at'] or 'jamais'} ({s['last_status_label']}"
+                  f"{' : ' + s['last_error'] if s['last_error'] else ''}), prochaine {s['next_due_at'] or '-'}")
+        return 0
+    try:
+        results = ([fetch.check_source(db_path, args.id, manual=True)] if args.id is not None
+                   else fetch.check_all(db_path))
+    except LookupError:
+        print(f"Source introuvable : {args.id}", file=sys.stderr)
+        return 1
+    if not results:
+        print("Aucune source activée.")
+    for result in results:
+        _print_check(result)
+    return 1 if any(r["status"] == "error" for r in results) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m paddock", description="Commandes d'exploitation de Paddock",
                                      allow_abbrev=False)
@@ -140,6 +194,19 @@ def main(argv: list[str] | None = None) -> int:
     doc.add_argument("--date", help="date de la version (AAAA-MM-JJ)")
     doc.add_argument("--url", help="adresse du document")
     doc.set_defaults(func=import_doc)
+    source = commands.add_parser("doc-source", help="sources des textes de référence (adresses vérifiées "
+                                                    "périodiquement)", allow_abbrev=False)
+    actions = source.add_subparsers(dest="action", required=True)
+    add = actions.add_parser("add", help="déclare une source et la vérifie aussitôt", allow_abbrev=False)
+    add.add_argument("--title", required=True, help="titre du document")
+    add.add_argument("--url", required=True, help="adresse (lien Google Docs public, ou hôte de PADDOCK_DOC_HOSTS)")
+    add.add_argument("--interval-days", type=int, default=None, help="intervalle de vérification (7 par défaut)")
+    add.add_argument("--no-check", action="store_true", help="ne pas vérifier tout de suite")
+    actions.add_parser("list", help="liste les sources et leur état", allow_abbrev=False)
+    check = actions.add_parser("check", help="vérifie maintenant une source ou toutes les sources activées",
+                               allow_abbrev=False)
+    check.add_argument("--id", type=int, default=None, help="numéro de la source (toutes les activées sinon)")
+    source.set_defaults(func=doc_source)
     args = parser.parse_args(argv)
     return args.func(args)
 

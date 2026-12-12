@@ -10,7 +10,7 @@ export class ApiError extends Error {
 
 const FIELD_LABELS = {
   username: 'Identifiant', password: 'Mot de passe', new_password: 'Nouveau mot de passe',
-  display_name: 'Nom affiché', role: 'Rôle',
+  display_name: 'Nom affiché', role: 'Rôle', title: 'Titre', url: 'Adresse', interval_days: 'Intervalle',
 };
 
 function errorMessage(status, data) {
@@ -123,6 +123,23 @@ export const roster = {
   token: () => request('GET', '/api/roster/token'),
   newToken: () => request('POST', '/api/roster/token', {}),
   revokeToken: () => request('DELETE', '/api/roster/token'),
+};
+
+// Textes de référence (administrateurs) : sources déclarées, vérification, envoi d'un fichier texte.
+export const docsAdmin = {
+  state: () => request('GET', '/api/admin/docs'),
+  create: (data) => request('POST', '/api/admin/docs/sources', data),
+  update: (id, data) => request('PATCH', `/api/admin/docs/sources/${id}`, data),
+  remove: (id) => request('DELETE', `/api/admin/docs/sources/${id}`),
+  check: (id) => request('POST', `/api/admin/docs/sources/${id}/check`, {}),
+  upload: ({ title, version, date, file }) => {
+    const form = new FormData();
+    form.append('title', title);
+    form.append('version', version);
+    if (date) form.append('date', date);
+    form.append('file', file, file.name);
+    return send('/api/admin/docs/upload', { method: 'POST', headers: { Accept: 'application/json' }, body: form });
+  },
 };
 
 export function formatDay(iso) {
