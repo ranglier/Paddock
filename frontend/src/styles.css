@@ -269,3 +269,14 @@ details.more summary {
   min-height: var(--tap); display: flex; align-items: center; color: var(--accent); cursor: pointer; font-size: 15px;
 }
 details.more .filters { margin-bottom: 0; }
+/* Mise à jour (Administration) : faits en deux colonnes, journal défilant sans élargir la page. */
+dl.facts { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0 0 12px; }
+dl.facts dt { color: var(--muted); font-size: 14px; }
+dl.facts dd { margin: 0; min-width: 0; }
+.updates h3 { font-size: 16px; margin: 14px 0 6px; }
+.updates .commits li { padding: 6px 0; }
+pre.log {
+  max-height: 50vh; overflow: auto; margin: 0; padding: 8px 10px; background: var(--bg);
+  border: 1px solid var(--line); border-radius: 8px; font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap; word-break: break-word;
+}

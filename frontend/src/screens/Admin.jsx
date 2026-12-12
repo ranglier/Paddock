@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatDate } from '../api.js';
+import Updates from './Updates.jsx';
 
 const EMPTY = { username: '', display_name: '', password: '', role: 'user' };
 
@@ -123,6 +124,8 @@ export default function Admin({ me }) {
         <h2>Nouveau compte</h2>
         <NewUser onCreated={load} onError={setError} />
       </section>
+
+      <Updates />
 
       {connector && (
         <section className="card">

@@ -1,7 +1,8 @@
 // Serveur de démonstration de l'interface, hors du paquet de l'appli : sert dist/ et répond aux routes de l'API
 // avec des données FACTICES inventées (aucun nom ni donnée du jeu, aucune donnée personnelle).
 // Usage : node dev/mock-server.mjs [port]   ; MOCK_EMPTY=1 : compte et référentiel vides.
-// Routes de test : GET /__mock/expire (la session expire), GET /__mock/offline (le pont répond 404).
+// Routes de test : GET /__mock/expire (la session expire), GET /__mock/offline (le pont répond 404),
+// GET /__mock/updater (service de mise à jour installé ou non ; MOCK_UPDATE_FAIL=1 : la mise à jour est annulée).
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -435,6 +436,50 @@ const SUMMARY = {
   veterans: { new: [105], changed: [], left: [], restored: [], total: 5, names: { 105: umaName(900101) } },
 };
 
+// --- Mise à jour depuis l'administration (service paddock-updater simulé) ---
+let updaterInstalled = !EMPTY;
+let updater = {
+  state: 'idle', current: 'a1b2c3d', available: 'e4f5a6b', branch: 'main', checked_at: ago(0),
+  started_at: null, finished_at: null, message: null, check_message: '2 modification(s) disponible(s).',
+  commits: [
+    { hash: 'e4f5a6b', date: ago(1), subject: 'Préparations : niveaux de skills dans la comparaison' },
+    { hash: 'c7d8e9f', date: ago(2), subject: 'Import : documents de référence' },
+  ],
+  log: '',
+};
+let systemVersion = 'a1b2c3d';
+let pendingUntil = 0;
+let pendingAction = null;
+
+function systemState() {
+  if (!updaterInstalled) {
+    return { version: systemVersion, updater: { installed: false, help: "Le service de mise à jour n'est pas "
+      + "installé sur le serveur : marche à suivre dans docs/fr/installation.md, section « Mises à jour »." } };
+  }
+  if (pendingAction && Date.now() >= pendingUntil) {
+    const fail = process.env.MOCK_UPDATE_FAIL === '1';
+    if (pendingAction === 'update' && !fail) {
+      systemVersion = updater.available;
+      updater = { ...updater, state: 'success', current: updater.available, commits: [], finished_at: ago(0),
+        message: `Mise à jour terminée (version ${updater.available}).`, check_message: 'Paddock est à jour.',
+        log: '[10:00:01] Récupération du code (branche main)\n[10:00:40] Construction de l\'image\n'
+          + '[10:01:30] Sauvegarde avant mise à jour\n[10:01:35] Redémarrage\nPaddock est opérationnel.' };
+    } else if (pendingAction === 'update') {
+      updater = { ...updater, state: 'rolledback', finished_at: ago(0), message: 'La nouvelle version ne '
+        + 'répondait pas : retour automatique à la version précédente (a1b2c3d), de nouveau en service. '
+        + 'Voir le journal.',
+        log: 'Paddock ne répond pas après 180 s.\nRetour automatique à la version précédente' };
+    } else {
+      updater = { ...updater, state: updater.state === 'checking' ? 'idle' : updater.state, checked_at: ago(0) };
+    }
+    pendingAction = null;
+  }
+  const pending = Boolean(pendingAction) && Date.now() < pendingUntil - 4000;
+  const state = pendingAction && !pending ? (pendingAction === 'update' ? 'updating' : 'checking') : updater.state;
+  return { version: systemVersion, updater: { installed: true, ...updater, state, pending,
+    check_failed: false } };
+}
+
 async function api(req, res, url) {
   const p = url.pathname;
   if (p === '/__mock/expire') { session = null; return sendJson(res, 200, { ok: true }); }
@@ -449,6 +494,20 @@ async function api(req, res, url) {
     client_id: null, tokens: [], log: [] });
   if (p === '/api/admin/users') return sendJson(res, 200, [{ ...user, active: true, last_login_at: ago(0) }]);
   if (p === '/api/admin/connector') return sendJson(res, 200, { enabled: true, tokens: [], log: [] });
+  if (p === '/__mock/updater') {
+    updaterInstalled = !updaterInstalled;
+    return sendJson(res, 200, { updaterInstalled });
+  }
+  if (p === '/api/admin/system') return sendJson(res, 200, systemState());
+  const action = p.match(/^\/api\/admin\/system\/(check|update)$/);
+  if (action && req.method === 'POST') {
+    const current = systemState();
+    if (!current.updater.installed) return fail(res, 503, current.updater.help);
+    if (pendingAction) return fail(res, 409, 'Une opération est déjà en cours');
+    pendingAction = action[1];
+    pendingUntil = Date.now() + (pendingAction === 'update' ? 9000 : 5000);
+    return sendJson(res, 202, { requested: pendingAction });
+  }
   if (p === '/api/roster/token') {
     if (req.method === 'POST') {
       uploadToken = { exists: true, created_at: new Date().toISOString(), last_used_at: null };
