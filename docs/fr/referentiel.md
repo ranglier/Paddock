@@ -66,7 +66,9 @@ Dates : les horodatages Unix du jeu sont convertis en ISO 8601 UTC ; 0 devient N
 
 Kinds (`tools.py`) : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`. `list` est
 paginé (`offset`, `limit` borné à 100) et refuse un filtre inconnu ; `get` renvoie l'objet complet ; `search`
-cherche dans le nom. Chaque réponse porte `freshness` (date, SHA-256 et numéro du dernier import).
+cherche dans le nom. Chaque réponse porte `freshness` (date, SHA-256 et numéro du dernier import). Un résultat de
+`search` porte `kind`, `id`, `label`, `snippet` et, pour les badges de l'interface, `rarity` (skill), `rarity`,
+`type_label` et `support_card_type` (support_card), `default_rarity` (uma).
 
 - `skill` : `get` accepte l'identifiant ou le nom exact ; un nom porté par plusieurs skills (unique et sa version
   héritée) renvoie la liste `matches`. La réponse ajoute `own_skill_of` (umas qui l'ont en propre, avec le rang),

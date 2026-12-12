@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, onUnauthorized } from './api.js';
+import GlobalSearch, { useSearchShortcut } from './GlobalSearch.jsx';
+import { Icon } from './icons.jsx';
+import { resetPinsCache } from './links.jsx';
+import { initScrollMemory, readPath } from './nav.js';
+import { setStorageAccount } from './storage.js';
 import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
 import Connector from './screens/Connector.jsx';
@@ -11,19 +16,18 @@ import Preps from './screens/Preps.jsx';
 import Knowledge from './screens/Knowledge.jsx';
 import Reference from './screens/Reference.jsx';
 import Docs from './screens/Docs.jsx';
+import Palette from './screens/Palette.jsx';
 
-// Navigation par l'ancre de l'adresse (#/roster/veterans/12) : le serveur renvoie l'interface pour toute adresse.
-function readPath() {
-  return window.location.hash.replace(/^#\/?/, '').split('?')[0].split('/').filter(Boolean)
-    .map((part) => decodeURIComponent(part));
-}
+// Navigation par l'ancre (#/roster/veterans/12?filtre=…) : le serveur renvoie l'interface pour toute adresse.
+// Au retour arrière, la position de défilement de l'écran quitté est restaurée (nav.js).
+const onRouteChange = initScrollMemory();
 
 function useRoute() {
   const [path, setPath] = useState(readPath);
   useEffect(() => {
     const onChange = () => {
       setPath(readPath());
-      window.scrollTo(0, 0);
+      onRouteChange();
     };
     window.addEventListener('hashchange', onChange);
     return () => window.removeEventListener('hashchange', onChange);
@@ -32,13 +36,22 @@ function useRoute() {
 }
 
 // Onglets de la barre du bas (à portée du pouce) ; les écrans moins fréquents passent par « Plus ».
-const TABS = [['', 'Accueil'], ['preps', 'Prépas'], ['roster', 'Roster'], ['ref', 'Réf.'], ['notes', 'Notes'],
-  ['plus', 'Plus']];
-const UNDER_MORE = ['plus', 'import', 'claude', 'admin', 'docs'];
+const TABS = [['', 'Accueil', 'home'], ['preps', 'Prépas', 'flag'], ['roster', 'Roster', 'list'],
+  ['ref', 'Réf.', 'book'], ['notes', 'Notes', 'note'], ['plus', 'Plus', 'more']];
+const UNDER_MORE = ['plus', 'import', 'claude', 'admin', 'docs', 'palette'];
 
 export default function App() {
   const [state, setState] = useState({ loading: true, user: null });
+  const [searching, setSearching] = useState(false);
   const path = useRoute();
+  const openSearch = useCallback(() => setSearching(true), []);
+  useSearchShortcut(openSearch);
+  useEffect(() => { setSearching(false); }, [path.join('/')]);
+  // Mémoire locale par compte (filtres, épingles, recherches récentes) : relue au changement de compte.
+  useEffect(() => {
+    setStorageAccount(state.user?.id);
+    resetPinsCache();
+  }, [state.user?.id]);
 
   const refresh = useCallback(async () => {
     try {
@@ -61,8 +74,9 @@ export default function App() {
   }
 
   const user = state.user;
+  setStorageAccount(user.id);
   const [route = '', ...rest] = path;
-  const known = ['', 'preps', 'roster', 'ref', 'notes', 'plus', 'import', 'claude'];
+  const known = ['', 'preps', 'roster', 'ref', 'notes', 'plus', 'import', 'claude', 'palette'];
   if (user.role === 'admin') known.push('admin', 'docs');
   const current = known.includes(route) ? route : '';
   const tab = UNDER_MORE.includes(current) ? 'plus' : current;
@@ -75,11 +89,14 @@ export default function App() {
     <div className="shell">
       <a className="skip" href="#contenu">Aller au contenu</a>
       <header className="topbar">
-        <a className="brand" href="#/">Paddock</a>
-        <span className="muted small ellipsis">{user.display_name || user.username}</span>
+        <a className="brand" href="#/"><span className="brand-mark" aria-hidden="true" />Paddock</a>
+        <button type="button" className="icon-button" onClick={openSearch} aria-label="Rechercher (/ ou Ctrl+K)"
+          aria-haspopup="dialog" aria-expanded={searching}>
+          <Icon name="search" /><span className="hide-phone">Rechercher</span><kbd className="hide-phone">/</kbd>
+        </button>
       </header>
       <main className="content" id="contenu">
-        {current === '' && <Home user={user} />}
+        {current === '' && <Home user={user} onSearch={openSearch} />}
         {current === 'preps' && <Preps path={rest} />}
         {current === 'roster' && <Roster path={rest} />}
         {current === 'ref' && <Reference path={rest} />}
@@ -89,13 +106,15 @@ export default function App() {
         {current === 'claude' && <Connector />}
         {current === 'admin' && <Admin me={user} />}
         {current === 'docs' && <Docs />}
+        {current === 'palette' && <Palette />}
       </main>
       <nav className="tabbar" aria-label="Navigation principale">
-        {TABS.map(([key, label]) => (
+        {TABS.map(([key, label, icon]) => (
           <a key={key} href={`#/${key}`} className={key === tab ? 'active' : ''}
-            aria-current={key === tab ? 'page' : undefined}>{label}</a>
+            aria-current={key === tab ? 'page' : undefined}><Icon name={icon} />{label}</a>
         ))}
       </nav>
+      <GlobalSearch key={user.id} open={searching} onClose={() => setSearching(false)} />
     </div>
   );
 }

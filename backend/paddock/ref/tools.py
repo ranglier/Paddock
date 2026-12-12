@@ -98,15 +98,19 @@ def _name_filter(q: Query, filters: dict[str, Any], column: str = "t.name") -> N
         q.add(f"{column} LIKE ? ESCAPE '\\'", _like(filters["name"]))
 
 
-def _search(kind: str, table: str, label: str, snippet: str) -> Callable[[ToolContext, str, int], list]:
+def _search(kind: str, table: str, label: str, snippet: str,
+            extra: tuple[str, ...] = ()) -> Callable[[ToolContext, str, int], list]:
+    """extra : colonnes de la table rendues telles quelles (rareté, type), pour les badges de l'interface."""
+    columns = "".join(f", t.{c} AS {c}" for c in extra)
+
     def search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
         rows = ctx.conn.execute(
-            f"SELECT t.id AS id, {label} AS label, {snippet} AS snippet FROM {table} t "
+            f"SELECT t.id AS id, {label} AS label, {snippet} AS snippet{columns} FROM {table} t "
             f"WHERE t.{ACTIVE} AND {label} LIKE ? ESCAPE '\\' ORDER BY t.id LIMIT ?",
             (_like(query), clamp_limit(limit))).fetchall()
         fresh = freshness(ctx)
-        return [{"kind": kind, "id": r["id"], "label": r["label"], "snippet": r["snippet"], "freshness": fresh}
-                for r in rows]
+        return [{"kind": kind, "id": r["id"], "label": r["label"], "snippet": r["snippet"],
+                 **{c: r[c] for c in extra}, "freshness": fresh} for r in rows]
     return search
 
 
@@ -361,17 +365,18 @@ REF_KINDS: dict[str, Kind] = {
         Kind("skill", "ref", "Skill du jeu : nom, description, rareté, coût, conditions, effets lisibles, classe "
              "factuelle de la condition, umas qui l'ont en propre ou en unique, cartes qui le donnent en indice. "
              "get accepte l'identifiant ou le nom exact.", skill_list, skill_get,
-             _search("skill", "ref_skills", "t.name", "t.description"), SKILL_FILTERS),
+             _search("skill", "ref_skills", "t.name", "t.description", ("rarity",)), SKILL_FILTERS),
         Kind("uma", "ref", "Carte d'uma (tenue) : aptitudes de base, skills propres et rang requis, skill unique "
              "et sa condition, stats par rareté.", uma_list, _get("uma", queries.uma_card),
-             _search("uma", "ref_uma_cards", "t.name", "t.title"), UMA_FILTERS),
+             _search("uma", "ref_uma_cards", "t.name", "t.title", ("default_rarity",)), UMA_FILTERS),
         Kind("character", "ref", "Personnage : cartes d'uma, cartes support, relations de succession.",
              character_list, _get("character", queries.character),
              _search("character", "ref_characters", "t.name", "NULL"), CHARACTER_FILTERS),
         Kind("support_card", "ref", "Carte support : type, rareté, paliers bruts d'effets (sans interpolation), "
              "effet unique, indices de skills ; list avec style/distance/surface donne la part d'indices "
              "compatibles.", support_card_list, _get("support_card", queries.support_card),
-             _search("support_card", "ref_support_cards", "t.name", "t.type_label"), SUPPORT_FILTERS),
+             _search("support_card", "ref_support_cards", "t.name", "t.type_label",
+                     ("rarity", "type_label", "support_card_type")), SUPPORT_FILTERS),
         Kind("factor", "ref", "Facteur (étincelle) : nom, groupe, type, étoiles.", factor_list,
              _get("factor", queries.factor), _search("factor", "ref_factors", "t.name", "t.description"),
              FACTOR_FILTERS),

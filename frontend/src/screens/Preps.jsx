@@ -9,6 +9,7 @@ import {
 import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
 } from './prepModel.js';
+import { CardTypeBadge, StatPill, StatTh } from '../badges.jsx';
 
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
 const PAGE = 25;
@@ -324,7 +325,7 @@ function DeckAndStats({ run }) {
             {run.deck.map((d) => (
               <tr key={d.support_card_id}>
                 <td><a href={`#/ref/support_card/${d.support_card_id}`}>{cardName(d, d.support_card_id)}</a></td>
-                <td>{d.type_label || '-'}</td>
+                <td>{d.type_label ? <CardTypeBadge typeLabel={d.type_label} /> : '-'}</td>
                 <td>{d.source === 'borrowed' ? <span className="warning">empruntée</span>
                   : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</td>
               </tr>
@@ -336,7 +337,7 @@ function DeckAndStats({ run }) {
       <h2>Cibles de stats</h2>
       {shown.length ? (
         <TableWrap label="Cibles de stats">
-          <thead><tr>{shown.map((k) => <th key={k} scope="col" className="num">{STAT_LABELS[k]}</th>)}</tr></thead>
+          <thead><tr>{shown.map((k) => <StatTh key={k} stat={k} />)}</tr></thead>
           <tbody><tr>{shown.map((k) => <td key={k} className="num">{targets[k]}</td>)}</tr></tbody>
         </TableWrap>
       ) : <p className="muted">Aucune cible de stats.</p>}
@@ -592,7 +593,7 @@ function Compare({ prepId, runId }) {
                     ))}</tr>
                   {STATS.map((k) => (
                     <tr key={k}>
-                      <th scope="row" className="sticky">{STAT_LABELS[k]}
+                      <th scope="row" className="sticky"><StatPill stat={k} short={false} />
                         {data.stat_targets?.[k] ? <span className="muted"> / {data.stat_targets[k]}</span> : null}</th>
                       {items.map((it) => {
                         const cell = it.stats?.[k];

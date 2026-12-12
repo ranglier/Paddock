@@ -18,7 +18,7 @@ backend/paddock/
   watch/        veille des changements du jeu
   umamoe/       recherche de parents sur uma.moe, à la demande
 backend/tests/  tests unittest
-frontend/       interface React, construite par esbuild
+frontend/       interface React, construite par esbuild (docs/fr/interface.md)
 deploy/         déploiement générique : mise à jour (update.sh, paddock-updater.sh, install-updater.sh, systemd/),
                 script de synchronisation (deploy/sync)
 status/         état publié par le service de mise à jour de l'hôte (contenu jamais suivi par git)

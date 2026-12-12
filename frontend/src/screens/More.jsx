@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api.js';
+import { Icon } from '../icons.jsx';
 
 function PasswordForm() {
   const [current, setCurrent] = useState('');
@@ -37,17 +38,22 @@ export default function More({ user, onLogout }) {
     <>
       <h1>Plus</h1>
       <nav className="card menu" aria-label="Autres écrans">
-        <a href="#/import">Import du roster<span className="muted small">fichiers d'export, jeton d'envoi</span></a>
-        <a href="#/claude">Connecteur Claude<span className="muted small">identifiants, autorisations</span></a>
+        <a href="#/import"><Icon name="upload" /><span className="menu-text">Import du roster
+          <span className="muted small">fichiers d'export, jeton d'envoi</span></span></a>
+        <a href="#/claude"><Icon name="plug" /><span className="menu-text">Connecteur Claude
+          <span className="muted small">identifiants, autorisations</span></span></a>
         {user.role === 'admin' && (
-          <a href="#/docs">Documents de référence<span className="muted small">adresses vérifiées, envoi d'un
-            fichier texte</span></a>
+          <a href="#/docs"><Icon name="docs" /><span className="menu-text">Documents de référence
+            <span className="muted small">adresses vérifiées, envoi d'un fichier texte</span></span></a>
         )}
         {user.role === 'admin' && (
-          <a href="#/admin">Administration<span className="muted small">comptes, connecteur, mise à jour</span></a>
+          <a href="#/admin"><Icon name="shield" /><span className="menu-text">Administration
+            <span className="muted small">comptes, connecteur, mise à jour</span></span></a>
         )}
+        <a href="#/palette"><Icon name="palette" /><span className="menu-text">Codes couleur
+          <span className="muted small">stats, aptitudes, raretés, types : légende</span></span></a>
       </nav>
-      <section className="card">
+      <section className="card tone-brand">
         <h2>Mon compte</h2>
         <p className="muted small">Compte {user.username} ({user.role === 'admin' ? 'administrateur' : 'joueur'}).</p>
         <PasswordForm />
