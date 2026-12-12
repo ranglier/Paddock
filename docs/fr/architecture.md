@@ -19,7 +19,9 @@ backend/paddock/
   umamoe/       recherche de parents sur uma.moe, à la demande
 backend/tests/  tests unittest
 frontend/       interface React, construite par esbuild
-deploy/         fichiers de déploiement génériques, script de synchronisation (deploy/sync)
+deploy/         déploiement générique : mise à jour (update.sh, paddock-updater.sh, install-updater.sh, systemd/),
+                script de synchronisation (deploy/sync)
+status/         état publié par le service de mise à jour de l'hôte (contenu jamais suivi par git)
 docs/fr/        documentation
 ```
 
@@ -211,6 +213,30 @@ rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée 
 
 Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu, sans effet tant
 que `PADDOCK_WATCH_ENABLED` n'est pas activé) et l'annule à l'arrêt.
+
+## Mise à jour depuis l'administration (`core/updater.py`, `deploy/`)
+
+Le conteneur n'a aucun accès à Docker. Deux dossiers du dépôt sur l'hôte, montés dans le conteneur, à sens unique :
+
+| Dossier | Conteneur | Hôte (service `paddock-updater`) |
+|---|---|---|
+| `control/` (`PADDOCK_CONTROL_DIR`) | écrit seulement `request` (`check` ou `update`, demandeur, date), par renommage atomique | retire `request` par un renommage vers `status/` (aucun lien suivi), refuse tout ce qui n'est pas un fichier ordinaire, lit 512 octets, action dans une liste fermée ; n'y écrit jamais |
+| `status/` (`PADDOCK_STATUS_DIR`, lecture seule) | lit `state`, `info`, `commits.tsv`, `update.log`, `.lock` : fichiers ordinaires seulement, lectures bornées | seul à écrire ; verrou `flock` sur `.lock` pendant toute l'opération |
+
+Routes, réservées aux administrateurs, sous la session et le contrôle d'origine comme toute route modifiante :
+
+| Route | Effet |
+|---|---|
+| `GET /api/admin/system` | `{"version", "updater"}` : `installed` (faux avec `help` si les dossiers ne sont pas montés ou si le service n'a rien publié), `state` (`idle`, `checking`, `updating`, `success`, `failed`, `rolledback`, `interrupted` si l'opération en cours a perdu son verrou), `pending`, `current`, `available`, `branch`, dates, `message`, `check_message`, `check_failed`, `commits` (100 au plus), `log` (200 dernières lignes) |
+| `POST /api/admin/system/check` | dépose la demande de vérification ; 202, 409 si une opération est en cours ou attendue, 503 si le service n'est pas installé ou `control/` non accessible |
+| `POST /api/admin/system/update` | idem pour la mise à jour |
+
+Aucun outil du connecteur ne touche à la mise à jour : Claude ne peut pas redémarrer le serveur. Côté hôte,
+`paddock-updater.sh` (déclenché par `paddock-updater.path` à l'arrivée d'une demande, et par `paddock-updater.timer`
+pour la vérification quotidienne, qui ne met jamais à jour) lance `deploy/update.sh` : sauvegarde
+`python -m paddock backup --suffix maj`, image `paddock:previous`, contrôle de santé sur `/api/health`, retour
+automatique avec restauration de la base si la nouvelle version l'a migrée (`PRAGMA user_version` et marque
+`.migration-en-cours` de `core/db.py`). Codes de sortie et marche à suivre : `docs/fr/installation.md`, section 8.
 
 ## Données qui n'entrent jamais dans le dépôt
 

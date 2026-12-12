@@ -199,19 +199,144 @@ rien d'autre) et `reference/master.mdb` (copie du dernier import ; perdue, le pr
 ce qui a changé). Pour restaurer sur une autre machine, recopier aussi ces deux fichiers si possible. Vérifié par
 l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes les
 données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
-(`paddock-AAAAMMJJ-HHMMSS.db`).
+(`paddock-AAAAMMJJ-HHMMSS.db`). Les sauvegardes faites avant une mise à jour (`paddock-…-maj.db`, section 8)
+tournent à part : les 3 plus récentes sont gardées.
 
-## 8. Mise à jour
+## 8. Mises à jour
+
+Deux façons, qui passent par le même script `deploy/update.sh` : le bouton **Administration > Mise à jour**
+(après l'installation unique du service de l'hôte, ci-dessous), ou la commande, dans le dossier de Paddock :
 
 ```sh
-git pull
-docker compose build
-docker compose exec paddock python -m paddock backup
-docker compose up -d
+./deploy/update.sh            # branche PADDOCK_BRANCH, main par défaut ; FORCE=1 pour reconstruire quand même
 ```
 
-Les migrations de la base s'appliquent au démarrage. La mise à jour depuis l'interface (bouton, sauvegarde et retour
-arrière automatiques, comme dans Maze) n'existe pas encore : elle est prévue au jalon J6.
+Le script :
+
+1. prend un verrou (`.git/paddock-update.lock`) : une seule mise à jour à la fois, bouton et commande compris ;
+2. vérifie l'espace disque (1,5 Go libres au moins, `MIN_FREE_MB`) et la présence de `docker-compose.yml` ;
+3. récupère le code (`git fetch`, puis `git merge --ff-only` de la branche suivie) ; « Déjà à jour » seulement si
+   la version **en service** (`PADDOCK_VERSION` du conteneur) est le dernier commit ;
+4. garde l'image en service sous l'étiquette `paddock:previous`, construit la nouvelle image ;
+5. fait la sauvegarde `paddock-<date>-maj.db` juste avant le redémarrage (3 gardées, à part des sauvegardes
+   quotidiennes) ;
+6. redémarre et attend que `/api/health` réponde (`HEALTH_TIMEOUT`, 180 s ; le temps des migrations de la base ne
+   compte pas, dans la limite de `MIGRATION_TIMEOUT`, 1200 s) ;
+7. en cas d'échec, revient automatiquement à la version précédente (voir les codes plus bas).
+
+Les migrations de la base s'appliquent au démarrage de la nouvelle version.
+
+### Installer la mise à jour depuis l'interface (une seule fois, sur l'hôte)
+
+Principe : le conteneur n'a aucun accès à Docker (ce serait un accès root à la machine depuis le web). Le bouton
+dépose une demande (`check` ou `update`) dans le dossier `control/` du dépôt, seul endroit où le conteneur peut
+écrire ; un service systemd de l'hôte, `paddock-updater`, la prend, lance `deploy/update.sh` et publie l'état et le
+journal dans `status/`, monté **en lecture seule** dans le conteneur. Le service n'écrit jamais dans `control/`, n'y
+suit aucun lien symbolique, ne lit que les 512 premiers octets de la demande et n'accepte que ces deux actions. Un
+minuteur vérifie chaque nuit les modifications disponibles : il **vérifie**, il ne met jamais à jour. Le connecteur
+Claude n'a aucun outil pour lancer une mise à jour.
+
+Le service tourne sous le compte propriétaire du dossier de Paddock, qui doit pouvoir lancer `docker` (groupe
+`docker`) : cela équivaut à un accès root à la machine ; n'utiliser qu'un compte d'administration réservé à cet
+usage. Il faut aussi `sudo` pour cette installation (copie des unités dans `/etc/systemd/system`).
+
+Étapes, avec ce compte, dans le dossier de Paddock (installation existante comprise) :
+
+1. Récupérer la version qui contient ce mécanisme, à la main une dernière fois :
+
+   ```sh
+   cd <dossier de paddock>
+   git pull --ff-only
+   ```
+
+2. Ajouter à `docker-compose.yml` (copie locale de l'exemple, que git ne met pas à jour) les lignes de
+   `docker-compose.example.yml` qui concernent la mise à jour, dans le service `paddock` :
+
+   ```yaml
+       environment:
+         PADDOCK_CONTROL_DIR: /control
+         PADDOCK_STATUS_DIR: /status
+       volumes:
+         - paddock-data:/data
+         - ./control:/control
+         - ./status:/status:ro
+   ```
+
+   Aucun socket Docker ne doit être monté dans le conteneur.
+
+3. Installer le service. Le script crée `control/` (groupe 1000 de l'utilisateur du conteneur, `PADDOCK_GID`
+   sinon ; il corrige aussi un `control/` créé par Docker en root), vérifie les lignes de l'étape 2, rend les unités
+   de `deploy/systemd` pour ce dossier et ce compte (le chemin `/opt/paddock` et `User=`/`Group=` des fichiers du
+   dépôt ne sont que des exemples), les copie et les active, puis lance une première vérification :
+
+   ```sh
+   ./deploy/install-updater.sh
+   ```
+
+4. Reconstruire et relancer Paddock avec les montages (sauvegarde d'abord) :
+
+   ```sh
+   docker compose exec paddock python -m paddock backup
+   PADDOCK_VERSION=$(git rev-parse --short HEAD) docker compose up -d --build
+   ```
+
+5. Vérifier : `cat status/state status/info`, puis **Administration > Mise à jour** affiche la version en service,
+   la dernière version publiée et les boutons.
+
+Branche suivie autre que `main` : `sudo systemctl edit paddock-updater.service`, puis `[Service]` et
+`Environment=PADDOCK_BRANCH=<branche>`. Journal du service : `journalctl -u paddock-updater -n 50`. Si les unités du
+dépôt changent un jour, `deploy/update.sh` le signale à chaque mise à jour : relancer `./deploy/install-updater.sh`
+(`./deploy/install-updater.sh --check` compare sans rien changer). Désinstallation : `sudo systemctl disable --now
+paddock-updater.path paddock-updater.timer`, puis supprimer les trois fichiers `paddock-updater.*` de
+`/etc/systemd/system`.
+
+Le retour automatique ne vaut qu'à partir de la mise à jour qui suit l'installation de cette version (celle qui
+l'apporte est encore faite à la main, étape 4). Tant que la version en service ne connaît pas `backup --suffix`, le
+script fait une sauvegarde ordinaire à la place de la sauvegarde `-maj`.
+
+### Résultats et que faire
+
+Codes de sortie de `deploy/update.sh`, repris par l'écran :
+
+- **0, « Dernière mise à jour réussie »** : nouvelle version en service, ou déjà à jour. Recharger la page.
+- **1, « échec avant le redémarrage »** : récupération du code, modification locale en conflit, construction,
+  sauvegarde, espace disque, ou autre mise à jour en cours. La version précédente est toujours en service et le
+  code est remis à sa version. Lire le journal, corriger la cause (`git status` pour une modification locale,
+  `docker builder prune -af` pour l'espace), relancer.
+- **3, « Mise à jour annulée : retour à la version précédente »** : la nouvelle version ne répondait pas, ou
+  redémarrait en boucle. L'image `paddock:previous` est relancée, le code remis au commit d'avant ; si la nouvelle
+  version avait migré la base, la sauvegarde `-maj` a été restaurée (copie exacte : comptes, sessions et accès de
+  Claude de ce moment-là) et la base migrée gardée en `paddock-…-avant-restauration.db`. Paddock fonctionne ; lire
+  le journal (il contient les derniers journaux de la nouvelle version) avant de réessayer.
+- **4, « intervention nécessaire »** : le retour automatique n'a pas abouti (version précédente qui ne répond pas,
+  rien en service avant la mise à jour, ou version de la base inconnue). Sur le serveur : `docker compose ps`,
+  `docker compose logs paddock`, `status/update.log` ; retour manuel ci-dessous.
+- **5, « intervention requise », Paddock arrêté** : la nouvelle version avait migré la base, qui n'a pas pu être
+  remise en l'état (restauration en échec, pas de sauvegarde `-maj`, ou version de la base illisible). Paddock est
+  laissé **arrêté** plutôt que relancé sur une base que l'ancien code ne connaît pas ; il n'y a plus d'interface.
+  Suivre la marche à suivre affichée à la fin de `status/update.log` (aussi dans `journalctl -u paddock-updater`) :
+  soit corriger la cause, garder une copie de la base, restaurer à la main la sauvegarde `-maj` et lancer
+  `docker compose up -d --no-build` ; soit relancer la nouvelle version sur la base migrée une fois l'échec compris
+  (`git reset --keep <nouveau commit> && PADDOCK_VERSION=<abrégé> docker compose up -d --build`).
+- **« Opération interrompue »** : le service s'est arrêté sans écrire son résultat (redémarrage de la machine,
+  disque plein, arrêt forcé ; l'interface le voit au verrou `status/.lock` libéré). Lire le journal, vérifier
+  `docker compose ps`, relancer.
+
+Retour manuel à la version d'avant la dernière mise à jour réussie (`paddock:previous` est gardée jusqu'à la
+suivante) :
+
+```sh
+git reset --keep <commit d'avant>
+docker image tag paddock:previous paddock:latest
+docker compose up -d --no-build --force-recreate
+```
+
+Si cette mise à jour avait migré la base, restaurer aussi la dernière sauvegarde `-maj` (section 7, Restauration)
+avant `up` : un ancien code ne démarre pas sur une base plus récente (« base au schéma … plus récent que ce code »).
+
+Ménage : après une mise à jour réussie, le script supprime les images sans étiquette et le cache de construction
+inutilisé depuis 24 h ; `paddock:previous` reste (compter une image de plus sur le disque). Copies
+`-avant-restauration` : jamais supprimées automatiquement, à retirer à la main de `/data/backups` une fois vérifiées.
 
 ## 9. Développement sans Docker
 

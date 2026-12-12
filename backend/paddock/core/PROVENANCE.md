@@ -30,8 +30,18 @@ les correctifs de Maze.
 | `frontend/src/api.js` | `frontend/src/api.js` | Adapter | Client `fetch` réduit (pas d'envoi de fichiers, pas d'en-tête de version, pas d'i18n) |
 | `frontend/src/*` (autres) | - | Nouveau | Écrans du socle : connexion, accueil, connecteur Claude, administration ; thème sombre de Paddock |
 | `Dockerfile` | `Dockerfile` | Adapter | Mêmes images de base épinglées ; sans police pour les cartes ni module Foundry ; sans WebSocket |
-| `docker-compose.example.yml` | `docker-compose.yml` | Adapter | Générique (exemple) ; sans mot de passe initial ni dossiers de contrôle de la mise à jour |
+| `docker-compose.example.yml` | `docker-compose.yml` | Adapter | Générique (exemple) ; sans mot de passe initial ; montages `./control` et `./status:ro` de la mise à jour |
 | `.github/workflows/ci.yml` | `.github/workflows/ci.yml` | Adapter | Tests du serveur, ruff et construction de l'interface ; sans Playwright, Foundry ni contrôle du verrou npm |
+
+| `core/updater.py` | `backend/maze/admin.py` (« Mise à jour » : `_read`, `_operation_alive`, `_updater_status`, `system_status`, `_request_action`) | Adapter | Lecture dans `status/` seulement (sans repli sur `control/`) ; lectures bornées (64 Kio d'info, 256 Kio de commits et de fin de journal), fichiers ordinaires ouverts sans suivre de lien, clés d'info et états dans des listes fermées ; demande écrite sans suivre de lien ; `help` quand le service n'est pas installé ; sans traduction ni avertissement de proxy |
+| `core/config.py` (`control_dir`, `status_dir`) | `backend/maze/config.py` | Adapter | `PADDOCK_CONTROL_DIR`, `PADDOCK_STATUS_DIR` ; version déjà lue dans `PADDOCK_VERSION` |
+| `core/backup.py` (`suffix`), `__main__.py` (`backup --suffix`) | `backend/maze/backup.py` (`--suffix`) | Adapter | Copie SQLite `paddock-<date>-maj.db`, rotation à part (3) ; la rotation quotidienne ne compte plus que les copies sans suffixe et ne touche jamais aux `-avant-restauration` |
+| `deploy/update.sh` | `deploy/update.sh` | Adapter | Service `paddock`, `PADDOCK_VERSION`, `paddock:previous`, `PADDOCK_GID`, verrou `.git/paddock-update.lock` ; branche par argument, `PADDOCK_BRANCH` ou main, nom vérifié ; plus de secret obligatoire, mais `docker-compose.yml` exigé et ses montages signalés ; restauration du retour arrière par `sh` dans un conteneur jetable (copie de `backups/`, base migrée gardée en `-avant-restauration`), indépendante de l'image, au lieu de `maze.backup --restore --exact` ; unités comparées par `install-updater.sh --check` ; codes 0/1/3/4/5 inchangés |
+| `deploy/paddock-updater.sh` | `deploy/maze-updater.sh` | Adapter | Mêmes protections (sens unique, renommage sans suivre de lien, fichier ordinaire, 512 octets, liste fermée, nom filtré, verrou `flock`, écritures atomiques) ; `adopt_legacy` abandonnée ; `control/` doit aussi ne pas être un lien ; `PADDOCK_BRANCH` vérifiée |
+| `deploy/install-updater.sh` | - (marche à suivre de `docs/fr/guide.md`) | Nouveau | Installation unique : `control/`, contrôle du compose, unités rendues pour le dossier et le propriétaire du dépôt, activation ; `--check` pour `update.sh` |
+| `deploy/systemd/paddock-updater.{path,service,timer}` | `deploy/systemd/maze-updater.*` | Adapter | Chemin `/opt/paddock` et `User=`/`Group=` génériques, remplacés à l'installation |
+| `frontend/src/screens/Updates.jsx` | `frontend/src/components/AdminPage.jsx` (`UpdatesSection`) | Adapter | Sans i18n ni notifications ; confirmation par `window.confirm` ; mise en page pour téléphone |
+| `backend/tests/test_deploy.py` | `backend/tests/test_deploy.py` | Adapter | Mêmes scénarios avec docker, sudo et systemctl simulés ; plus la restauration exécutée par `sh`, la branche, le compose et l'installation ; sans tests de transition |
 
 ### Fichiers de Maze abandonnés
 
@@ -51,6 +61,8 @@ les correctifs de Maze.
 | `i18n/` | Paddock est en français seulement (cadrage, section 1) |
 | `schemas.py` | Modèles des campagnes ; ceux des comptes sont dans `core/accounts.py` |
 | `mcp_tools.py` | Outils d'écriture par lots des campagnes ; remplacés par le contrat `core/toolkit.py` |
-| `admin.py` (sauvegardes, mise à jour) | Sauvegarde reprise en commande ; mise à jour depuis l'interface (`deploy/update.sh`, `maze-updater`, `/api/admin/system`) laissée pour le jalon J6 |
-| `deploy/` (update.sh, maze-updater, systemd, Caddyfile) | Mise à jour pilotée par l'interface : jalon J6 ; la sauvegarde quotidienne est une ligne de crontab (docs/fr/installation.md) |
+| `admin.py` (sauvegardes, comptes, campagnes) | Sauvegarde reprise en commande ; comptes dans `core/accounts.py` ; la partie « Mise à jour » est portée dans `core/updater.py` (tableau ci-dessous) |
+| `deploy/Caddyfile.maze`, `deploy/installation-debian.md`, `maze-backup.service`, `maze-backup.timer` | Reverse proxy et machine propres à l'instance de Maze ; la sauvegarde quotidienne est une ligne de crontab (docs/fr/installation.md) |
+| `backend/tests/fixtures/deploy-avant-lot2`, `TransitionTest`, `adopt_legacy` de `maze-updater.sh`, repli de lecture dans `control/` (`_status_source`) | Transition propre à Maze (anciens scripts qui écrivaient leur état dans `control/`) : Paddock n'a jamais eu ce service |
+| `MigrationMarkerTest` de `test_deploy.py` | Déjà couvert par les tests de `core/db.py` (marque `.migration-en-cours`) |
 | `app.py` (SchemaVersionMiddleware, RestoringMiddleware, nettoyage des fichiers temporaires) | Affichage de l'avertissement de proxy dans l'administration (journal seulement, revue B4), versions de l'éditeur, restauration en ligne et fichiers temporaires d'import : sans objet en J1 |
