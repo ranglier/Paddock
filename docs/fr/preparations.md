@@ -389,6 +389,11 @@ Entrée : `{"run_id": 77, "offset": 0, "limit": 25}` (limite 50 au plus).
   l'application de la règle saisie, pas une note ; règle vide : `null`.
 - `expected_skills` : skills des achats et des conditions `skills_all` et `skills_count`, dans l'ordre d'apparition.
 - Ordre des vétérans : date de rattachement, puis ordre d'insertion. Aucun tri par valeur.
+- Niveaux d'un skill : un skill attendu compte comme présent quand le vétéran en tient un niveau strictement
+  supérieur (simple et double, blanc et doré). Les niveaux d'un skill partagent un `group_id` dans `master.mdb` et
+  `grade_value` croît avec le niveau (statut : relevé sur les données du jeu) ; la version à malus (`grade_value`
+  négatif) ne couvre rien. La sortie le dit : `held_as` dans `skills.present` (`{skill_id, name}` du skill tenu) et
+  dans `observed` des conditions `skills_all` et `skills_count` (`{"<attendu>": <tenu>}`).
 - Un vétéran rattaché mais absent de la base : `found` `false`, `veteran` `null`, résultats `unknown`.
 
 ## 6. `cm_brief` (write = false)

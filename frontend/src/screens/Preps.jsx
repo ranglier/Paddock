@@ -622,11 +622,15 @@ function Compare({ prepId, runId }) {
                     <tr key={`skill-${s.skill_id}`}>
                       <th scope="row" className="sticky">{s.name || `skill ${s.skill_id}`}</th>
                       {items.map((it) => {
-                        const has = it.skills?.present?.some((x) => x.skill_id === s.skill_id);
+                        const has = it.skills?.present?.find((x) => x.skill_id === s.skill_id);
                         const lacks = it.skills?.absent?.some((x) => x.skill_id === s.skill_id);
+                        // held_as : le vétéran tient le skill par un niveau supérieur (double, doré).
+                        const above = has?.held_as;
                         return (
                           <td key={it.veteran_id} className={has ? 'yes' : lacks ? 'no' : 'unknown'}>
-                            {has ? 'oui' : lacks ? 'non' : '-'}</td>
+                            {has ? 'oui' : lacks ? 'non' : '-'}
+                            {above && <><br /><span className="muted small">par {above.name
+                              || `skill ${above.skill_id}`}</span></>}</td>
                         );
                       })}
                     </tr>
