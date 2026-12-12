@@ -259,7 +259,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover:not(:disabled) { background: var(--accent-strong); }
 button.danger { color: var(--danger); background: transparent; }
 button.ghost { background: transparent; border-color: transparent; margin: 0; color: var(--muted); }
-button.small { min-height: 36px; padding: 0 12px; margin-top: 0; font-size: 14px; }
+button.small { min-height: var(--tap); padding: 0 12px; margin-top: 0; font-size: 14px; }
 .wide, button.wide { width: 100%; }
 a.button {
   min-height: var(--tap); padding: 0 16px; border-radius: var(--radius-sm); border: 1px solid var(--field-line);
@@ -370,9 +370,9 @@ textarea { min-height: 96px; resize: vertical; line-height: 1.4; }
 .segments a:hover, .segments button:hover:not(:disabled) { color: var(--text); background: none; }
 .segments a.active, .segments button.active { color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); }
 /* Bascule de vue compacte (deux choix) : même logique, en petit, à droite d'une barre. */
-.toggle { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); padding: 2px; }
+.toggle { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
 .toggle button {
-  margin: 0; min-height: 40px; padding: 0 12px; border: 0; background: transparent; color: var(--muted);
+  margin: 0; min-height: var(--tap); padding: 0 12px; border: 0; background: transparent; color: var(--muted);
   font-size: 14px; border-radius: 6px;
 }
 .toggle button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
@@ -567,7 +567,7 @@ th[data-stat]::before {
 .fb-panel > div { margin-bottom: 14px; }
 .fb-options { display: flex; flex-wrap: wrap; gap: 6px; }
 .fb-options button {
-  margin: 0; min-height: 40px; padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 400;
+  margin: 0; min-height: var(--tap); padding: 0 14px; border-radius: 999px; font-size: 14px; font-weight: 400;
   background: transparent; border-color: var(--line-strong); color: var(--muted);
 }
 .fb-options button[aria-pressed="true"] {
@@ -603,7 +603,7 @@ th[data-stat]::before {
   scrollbar-width: none;
 }
 .gs-kinds button {
-  margin: 0; min-height: 34px; padding: 0 12px; border-radius: 999px; font-size: 14px; white-space: nowrap;
+  margin: 0; min-height: var(--tap); padding: 0 12px; border-radius: 999px; font-size: 14px; white-space: nowrap;
   background: transparent; border-color: var(--line-strong); color: var(--muted); font-weight: 400;
 }
 .gs-kinds button[aria-pressed="true"] {
@@ -736,3 +736,7 @@ pre.log {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
 .gs-head input::-webkit-search-cancel-button { display: none; }
+/* Puces et « Tout effacer » de 32 px de haut : zone tactile prolongée à 44 px sans élargir la ligne. */
+.fb-chip, .fb-reset { position: relative; }
+.fb-chip::after, .fb-reset::after { content: ''; position: absolute; inset: -6px 0; }
+.apt-table + p { margin-top: 10px; }
