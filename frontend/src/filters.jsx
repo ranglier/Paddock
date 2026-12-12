@@ -73,12 +73,13 @@ function SearchBox({ id, value, onChange, label, placeholder }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [text]);
   return (
-    <>
+    <div className="fb-search">
       <label htmlFor={id} className="sr-only">{label}</label>
+      <Icon name="search" />
       <input id={id} type="search" value={text} placeholder={placeholder || label} autoCapitalize="none"
         enterKeyHint="search" onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter') onChange(text.trim()); }} />
-    </>
+    </div>
   );
 }
 
@@ -117,15 +118,19 @@ function Field({ field, value, onChange, idBase }) {
   );
 }
 
-// Barre de filtres pour téléphone.
+// Barre d'outils d'une liste, sur UNE ligne : recherche, bouton Filtres (avec compteur), tri ; extra : élément
+// libre à droite (bascule de vue). Panneau de filtres à la demande ; sous la barre, le compteur de résultats et
+// les puces des filtres actifs.
 // state : retour de useFilters ; search : { key, label, placeholder } ; fields : [{ key, label, options:
-// [[valeur, texte]], select?, when?(filters), chip?(valeur) }] ; sort : { key, label, options } ;
+// [[valeur, texte]], select?, when?(filters), chip?(valeur, filtres), noChip?, clearTo? }] ;
+// sort : { key, label, options } ;
 // total, unit : compteur de résultats (« 12 vétérans ») ; children : contenu libre ajouté au panneau.
-export function FilterBar({ id, state, search, fields = [], sort, total, unit = 'résultat(s)', children }) {
+export function FilterBar({ id, state, search, fields = [], sort, total, unit = 'résultat(s)', extra, children }) {
   const [open, setOpen] = useState(false);
   const { filters, set, reset, active } = state;
   const shown = fields.filter((f) => !f.when || f.when(filters));
-  const chipKeys = active.filter((k) => k !== search?.key && k !== sort?.key && shown.some((f) => f.key === k));
+  const chipKeys = active.filter((k) => k !== search?.key && k !== sort?.key
+    && shown.some((f) => f.key === k && !f.noChip));
   const chips = chipKeys.flatMap((key) => {
     const field = shown.find((f) => f.key === key);
     const value = filters[key];
@@ -137,19 +142,28 @@ export function FilterBar({ id, state, search, fields = [], sort, total, unit = 
     }));
   });
   const panelId = `${id}-panel`;
+  const hasTotal = total !== undefined && total !== null;
   return (
     <div className="filterbar">
       <div className="fb-top">
         {search && <SearchBox id={`${id}-q`} value={filters[search.key]} onChange={(v) => set(search.key, v)}
           label={search.label} placeholder={search.placeholder} />}
         {shown.length > 0 && (
-          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
-            <Icon name="filter" /> Filtres
-            {chips.length > 0 && (
-              <span className="fb-count" aria-label={`${chips.length} actif(s)`}>{chips.length}</span>
-            )}
+          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
+            aria-label={`Filtres${chips.length ? ` (${chips.length} actif(s))` : ''}`}>
+            <Icon name="filter" /><span className="fb-label">Filtres</span>
+            {chips.length > 0 && <span className="fb-count" aria-hidden="true">{chips.length}</span>}
           </button>
         )}
+        {sort && (
+          <span className="fb-sort">
+            <label htmlFor={`${id}-sort`} className="sr-only">{sort.label || 'Tri'}</label>
+            <select id={`${id}-sort`} value={filters[sort.key]} onChange={(e) => set(sort.key, e.target.value)}>
+              {sort.options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
+            </select>
+          </span>
+        )}
+        {extra}
       </div>
       {open && (
         <div className="fb-panel" id={panelId}>
@@ -158,35 +172,28 @@ export function FilterBar({ id, state, search, fields = [], sort, total, unit = 
           ))}
           {children}
           <button type="button" className="primary fb-done" onClick={() => setOpen(false)}>
-            Voir {total !== undefined && total !== null ? `${total} ${unit}` : 'les résultats'}
+            Voir {hasTotal ? `${total} ${unit}` : 'les résultats'}
           </button>
         </div>
       )}
-      {chips.length > 0 && (
-        <ul className="fb-chips" aria-label="Filtres actifs">
-          {chips.map((c) => (
-            <li key={`${c.key}-${c.value}`}>
-              <button type="button" className="fb-chip" onClick={c.clear} aria-label={`Retirer le filtre ${c.text}`}>
-                {c.text}<span className="x" aria-hidden="true">×</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      {(hasTotal || chips.length > 0) && (
+        <div className="fb-meta">
+          <span className="fb-total" role="status">{hasTotal ? `${total} ${unit}` : ''}</span>
+          {chips.length > 0 && (
+            <ul className="fb-chips" aria-label="Filtres actifs">
+              {chips.map((c) => (
+                <li key={`${c.key}-${c.value}`}>
+                  <button type="button" className="fb-chip" onClick={c.clear}
+                    aria-label={`Retirer le filtre ${c.text}`}>
+                    {c.text}<span className="x" aria-hidden="true">×</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {chipKeys.length > 0 && <button type="button" className="fb-reset" onClick={reset}>Tout effacer</button>}
+        </div>
       )}
-      <div className="fb-meta">
-        <span className="fb-total" role="status">
-          {total !== undefined && total !== null ? <><strong>{total}</strong> {unit}</> : ' '}
-        </span>
-        {active.length > 0 && <button type="button" className="fb-reset" onClick={reset}>Tout effacer</button>}
-        {sort && (
-          <span className="fb-sort">
-            <label htmlFor={`${id}-sort`} className="small">{sort.label || 'Tri'}</label>
-            <select id={`${id}-sort`} value={filters[sort.key]} onChange={(e) => set(sort.key, e.target.value)}>
-              {sort.options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-            </select>
-          </span>
-        )}
-      </div>
     </div>
   );
 }

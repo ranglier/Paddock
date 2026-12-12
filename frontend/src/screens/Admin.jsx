@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatDate } from '../api.js';
+import { PageHead } from '../ui.jsx';
 import Updates from './Updates.jsx';
 
 const EMPTY = { username: '', display_name: '', password: '', role: 'user' };
@@ -31,7 +32,7 @@ function NewUser({ onCreated, onError }) {
         <option value="user">Joueur</option>
         <option value="admin">Administrateur</option>
       </select>
-      <button type="submit" className="primary">Créer le compte</button>
+      <button type="submit">Créer le compte</button>
     </form>
   );
 }
@@ -75,6 +76,7 @@ export default function Admin({ me }) {
 
   return (
     <>
+      <PageHead title="Administration" subtitle="Comptes, connecteur et mise à jour de l'instance." />
       {error && <p className="error" role="alert">{error}</p>}
       <section className="card">
         <h2>Connecteur Claude de l'instance</h2>
@@ -121,8 +123,10 @@ export default function Admin({ me }) {
       </section>
 
       <section className="card">
-        <h2>Nouveau compte</h2>
-        <NewUser onCreated={load} onError={setError} />
+        <details className="more-info">
+          <summary>Créer un compte</summary>
+          <NewUser onCreated={load} onError={setError} />
+        </details>
       </section>
 
       <Updates />

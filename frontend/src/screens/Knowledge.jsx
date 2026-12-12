@@ -2,10 +2,10 @@
 // Chaque note montre sa source, son statut, son état et son âge.
 import { useState } from 'react';
 import { bridge, formatAge, formatDay } from '../api.js';
-import { Back, Empty, ErrorBox, Loaded, Loading, Pager, Segments, useLoad } from '../ui.jsx';
+import { Back, Empty, ErrorBox, Loaded, Loading, PageHead, Pager, Segments, useLoad } from '../ui.jsx';
+import { FilterBar, useFilters } from '../filters.jsx';
 
 const PAGE = 20;
-const STATE_TONES = { to_validate: 'amber', validated: 'accent', to_fix: 'coral', stale: '' };
 const LINK_LABELS = { skill: 'skill', uma: 'uma', support_card: 'carte', track: 'piste', cm: 'CM',
   general: 'général' };
 const VERDICTS = [['still_true', 'Toujours vrai', 'ok'], ['to_fix', 'À corriger', 'fix'], ['stale', 'Périmée', '']];
@@ -40,17 +40,13 @@ function NoteCard({ note, onReviewed, full }) {
   // Une note commune à l'instance (scope « shared ») ne se revoit pas depuis un compte.
   const reviewable = note.scope !== 'shared' && onReviewed;
   return (
-    <article className="card note">
-      {proposed && <p className="warning small">Proposée par Claude : à valider par vous.</p>}
+    <article className="note">
+      <p className="note-meta">{[note.level_label || note.level, note.status_label || note.status,
+        note.state_label || note.state].filter(Boolean).join(' · ')}</p>
       <h2>{note.title || note.level_label || 'Note'}</h2>
       <p className="pre">{note.text}</p>
-      {note.truncated && !full && <a href={`#/notes/note/${note.id}`}>Lire la note entière</a>}
-      <ul className="chips" aria-label="Statut et état">
-        <li className="chip">{note.level_label || note.level}</li>
-        <li className="chip">{note.status_label || note.status}</li>
-        <li className={`chip ${STATE_TONES[note.state] || ''}`}>{note.state_label || note.state}</li>
-      </ul>
-      <p className="small">Source : {note.source?.url ? (
+      {note.truncated && !full && <p><a href={`#/notes/note/${note.id}`}>Lire la note entière</a></p>}
+      <p className="small muted">Source : {note.source?.url ? (
         <a href={note.source.url} target="_blank" rel="noreferrer noopener">{note.source.label}</a>
       ) : (note.source?.label || 'non indiquée')}{note.source?.date ? `, ${formatDay(note.source.date)}` : ''}
         {(note.source_section_id ?? note.source_note_id) != null && (
@@ -93,12 +89,6 @@ function ReviewQueue() {
   const onReviewed = (note) => setDone((d) => [...d, note]);
   return (
     <>
-      <div className="segments" role="group" aria-label="Affichage">
-        <button type="button" className={mode === 'one' ? 'active' : ''} aria-pressed={mode === 'one'}
-          onClick={() => setMode('one')}>Une à la fois</button>
-        <button type="button" className={mode === 'list' ? 'active' : ''} aria-pressed={mode === 'list'}
-          onClick={() => setMode('list')}>En liste</button>
-      </div>
       <Loaded load={load}>{(data) => {
         const doneIds = new Set(done.map((n) => n.id));
         const pending = data.items.filter((n) => !doneIds.has(n.id));
@@ -106,9 +96,16 @@ function ReviewQueue() {
         if (data.total === 0) return <Empty>Aucune note à revoir.</Empty>;
         return (
           <>
-            <p className="small">
-              {remaining} note(s) à revoir{done.length ? `, ${done.length} revue(s) à l'instant` : ''}.
-            </p>
+            <div className="fb-meta">
+              <span className="fb-total grow">
+                {remaining} note(s) à revoir{done.length ? `, ${done.length} revue(s) à l'instant` : ''}
+              </span>
+              <span className="toggle" role="group" aria-label="Affichage">
+                <button type="button" aria-pressed={mode === 'one'} onClick={() => setMode('one')}>
+                  Une à la fois</button>
+                <button type="button" aria-pressed={mode === 'list'} onClick={() => setMode('list')}>En liste</button>
+              </span>
+            </div>
             {pending.length === 0 ? (
               <>
                 <p className="success">Page terminée.</p>
@@ -127,30 +124,17 @@ function ReviewQueue() {
   );
 }
 
-function SearchBox({ initial, onSearch, label }) {
-  const [text, setText] = useState(initial || '');
-  return (
-    <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
-      <label htmlFor="kn-q" className="sr-only">{label}</label>
-      <input id="kn-q" type="search" value={text} placeholder="mots à chercher"
-        onChange={(e) => setText(e.target.value)} />
-      <button type="submit" className="primary auto">Chercher</button>
-    </form>
-  );
-}
-
-let lastQuery = '';
-
 function Search() {
-  const [query, setQuery] = useState(lastQuery);
-  const run = (q) => { lastQuery = q; setQuery(q); };
+  const state = useFilters('notes.search', { q: '' });
+  const query = state.filters.q;
   const notes = useLoad(() => (query ? bridge.list('note', { query }, 0, PAGE) : Promise.resolve(null)), [query]);
   const docs = useLoad(() => (query ? bridge.tool('doc_search', { query, limit: 10 }) : Promise.resolve(null)),
     [query]);
   return (
     <>
-      <SearchBox initial={query} onSearch={run} label="Chercher dans les notes et le document de référence" />
-      {!query && <p className="muted small">Cherche dans vos notes et dans les textes de référence importés.</p>}
+      <FilterBar id="kn" state={state}
+        search={{ key: 'q', label: 'Chercher dans les notes et les textes de référence',
+          placeholder: 'Mots à chercher' }} />
       {query && (
         <>
           <h2 className="section-title">Notes</h2>
@@ -164,8 +148,7 @@ function Search() {
           {docs.data && (
             <>
               {docs.data.documents?.length === 0 && (
-                <p className="warning small">Aucun texte de référence importé : un administrateur déclare son
-                  adresse dans Plus &gt; Documents de référence.</p>
+                <p className="muted small">Aucun texte de référence importé.</p>
               )}
               {docs.data.results?.length === 0 && docs.data.documents?.length > 0 && <Empty>Aucune section.</Empty>}
               <ul className="rows links">
@@ -173,8 +156,8 @@ function Search() {
                   <li key={r.id}>
                     <a href={`#/notes/section/${r.id}`}>
                       <strong>{(r.section_path || []).join(' > ') || r.title}</strong>
-                      <span className="small">{r.excerpt}</span>
-                      <span className="muted small">
+                      <span className="small clamp">{r.excerpt}</span>
+                      <span className="row-meta">
                         {r.doc_title}, version {r.doc_version}{r.stale ? ' · périmée' : ''}
                       </span>
                     </a>
@@ -193,7 +176,7 @@ function NotePage({ id }) {
   const load = useLoad(() => bridge.get('note', id), [id]);
   return (
     <>
-      <Back href="#/notes">Connaissance</Back>
+      <Back href="#/notes" history>Notes</Back>
       <Loaded load={load}>{(note) => (
         <NoteCard note={note} full onReviewed={(n) => load.setData({ ...note, ...n })} />
       )}</Loaded>
@@ -204,22 +187,19 @@ function NotePage({ id }) {
 function SectionPage({ id }) {
   const load = useLoad(() => bridge.get('doc_section', id), [id]);
   return (
-    <>
-      <Back href="#/notes/recherche">Recherche</Back>
-      <Loaded load={load}>{(s) => (
-        <article className="card">
-          <p className="muted small">{s.doc_title}, version {s.doc_version}
-            {s.source_date ? ` (${formatDay(s.source_date)})` : ''}
-            {s.stale ? ' · absente de la dernière version' : ''}
-            {s.source_checked_at ? ` · document vérifié ${formatAge(s.source_checked_at)}` : ''}</p>
-          <h1>{(s.section_path || []).join(' > ') || s.title}</h1>
+    <Loaded load={load}>{(s) => (
+        <article>
+          <PageHead back={<Back href="#/notes/recherche" history>Recherche</Back>}
+            title={(s.section_path || []).join(' > ') || s.title}
+            subtitle={`${s.doc_title}, version ${s.doc_version}${s.source_date ? ` (${formatDay(s.source_date)})` : ''}`
+              + `${s.stale ? ' · absente de la dernière version' : ''}`
+              + `${s.source_checked_at ? ` · vérifié ${formatAge(s.source_checked_at)}` : ''}`} />
           <p className="pre">{s.text}</p>
           {/^https:\/\//.test(s.source_url || '') && <p className="small">
             <a href={s.source_url} target="_blank" rel="noreferrer noopener">
             Source</a></p>}
         </article>
       )}</Loaded>
-    </>
   );
 }
 
@@ -230,7 +210,7 @@ export default function Knowledge({ path }) {
   const current = tab === 'recherche' ? 'recherche' : '';
   return (
     <>
-      <h1>Connaissance</h1>
+      <PageHead title="Notes" subtitle="Notes de connaissance, sourcées et datées." />
       <Segments base="notes" current={current} label="Connaissance"
         items={[['', 'À revoir'], ['recherche', 'Recherche']]} />
       {current === '' ? <ReviewQueue /> : <Search />}

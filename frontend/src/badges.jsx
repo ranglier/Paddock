@@ -1,4 +1,5 @@
-// Codes couleur du jeu : composants qui traduisent une valeur servie par l'API en badge coloré ET libellé.
+// Codes couleur du jeu : composants qui traduisent une valeur servie par l'API en petit repère coloré (point,
+// trait, lettre) ET libellé : jamais un pavé plein.
 // Les teintes sont dans styles.css (bloc « Codes couleur du jeu ») ; ici, seulement la correspondance
 // valeur -> clé de teinte et le texte affiché. Aucune image ni icône du jeu.
 
@@ -8,7 +9,7 @@ export const STAT_LABELS = { speed: 'Speed', stamina: 'Stamina', power: 'Power',
 const STAT_SHORT = { speed: 'Spd', stamina: 'Sta', power: 'Pow', guts: 'Gut', wiz: 'Wit', wit: 'Wit' };
 const statTone = (key) => (key === 'wiz' ? 'wit' : key);
 
-// Pastille d'une stat : point coloré, abréviation, valeur. short=false : libellé complet.
+// Stat seule : point de sa couleur, abréviation, valeur. short=false : libellé complet.
 export function StatPill({ stat, value, short = true }) {
   const label = (short ? STAT_SHORT : STAT_LABELS)[stat] || stat;
   return (
@@ -18,22 +19,28 @@ export function StatPill({ stat, value, short = true }) {
   );
 }
 
-// Les cinq stats d'un objet { speed, stamina, power, guts, wiz } sur une ligne qui se replie.
-export function StatLine({ stats, label = 'Stats' }) {
+// Les cinq stats d'un objet { speed, stamina, power, guts, wiz } : cinq colonnes, libellé court (trait de sa
+// couleur) au-dessus, valeur en dessous. Tient sur une ligne à 390 px. large : valeurs plus grandes (fiche).
+export function StatLine({ stats, label = 'Stats', large = false }) {
   if (!stats) return null;
   return (
-    <span className="stat-line" role="group" aria-label={label}>
-      {STAT_KEYS.map((k) => <StatPill key={k} stat={k} value={stats[k]} />)}
+    <span className={`stat-line${large ? ' large' : ''}`} role="group" aria-label={label}>
+      {STAT_KEYS.map((k) => (
+        <span key={k} className="stat-cell" data-stat={statTone(k)} title={STAT_LABELS[k]}>
+          <span className="k">{STAT_SHORT[k]}</span>
+          <span className="v">{stats[k] ?? '-'}</span>
+        </span>
+      ))}
     </span>
   );
 }
 
-// En-tête de colonne de tableau pour une stat : liseré de sa couleur sous le libellé.
+// En-tête de colonne de tableau pour une stat : petit trait de sa couleur devant le libellé.
 export function StatTh({ stat, children, className = 'num' }) {
   return <th scope="col" className={className} data-stat={statTone(stat)}>{children ?? STAT_LABELS[stat]}</th>;
 }
 
-// Lettre d'aptitude S à G ; toute autre valeur s'affiche « - » (inconnue).
+// Lettre d'aptitude S à G, colorée (sans pavé) ; toute autre valeur s'affiche « - » (inconnue).
 const GRADES = ['S', 'A', 'B', 'C', 'D', 'E', 'F', 'G'];
 export function Grade({ value, label }) {
   const letter = GRADES.includes(value) ? value : '-';

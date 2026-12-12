@@ -81,8 +81,7 @@ export default function Updates() {
   return (
     <section className="card updates">
       <h2>Mise à jour</h2>
-      <p className="muted small">Récupère la dernière version publiée, la reconstruit et redémarre Paddock sur le
-        serveur, avec sauvegarde et retour automatique à la version précédente en cas d'échec.</p>
+      <p className="muted small">Sauvegarde, reconstruction et redémarrage ; retour automatique en cas d'échec.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {notice && busy && !error && <p className="success" role="status">{notice}</p>}
       {newVersion && (
@@ -135,7 +134,8 @@ export default function Updates() {
           )}
           <div className="actions">
             <button type="button" onClick={() => request('check')} disabled={busy}>Vérifier</button>
-            <button type="button" className="primary" onClick={() => request('update')} disabled={busy}>
+            <button type="button" className={upToDate ? '' : 'primary'} onClick={() => request('update')}
+              disabled={busy}>
               Mettre à jour</button>
           </div>
 
@@ -143,7 +143,8 @@ export default function Updates() {
           {up.message && <p className={OUTCOME_CLASS[up.state] || ''}>{up.message}</p>}
           {up.finished_at && <p className="muted small">Terminée le {formatDate(up.finished_at)}</p>}
           {up.log && (
-            <details className="more" open={['failed', 'rolledback', 'updating', 'interrupted'].includes(up.state)}>
+            <details className="more-info"
+              open={['failed', 'rolledback', 'updating', 'interrupted'].includes(up.state)}>
               <summary>Journal de la dernière mise à jour</summary>
               <pre className="log">{up.log}</pre>
             </details>

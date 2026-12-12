@@ -108,6 +108,33 @@ export function Segments({ base, items, current, label }) {
   );
 }
 
+// Gabarit d'écran commun : retour éventuel, titre (police à empattement), sous-titre d'une ligne, UNE action
+// principale à droite (dessous sur téléphone). Le contenu suit.
+export function PageHead({ title, subtitle, action, back }) {
+  return (
+    <header className="page-head">
+      {back}
+      <div className="ph-row">
+        <div className="ph-text">
+          <h1>{title}</h1>
+          {subtitle && <p className="ph-sub">{subtitle}</p>}
+        </div>
+        {action && <div className="ph-action">{action}</div>}
+      </div>
+    </header>
+  );
+}
+
+// Texte d'aide replié : une ligne visible au plus ailleurs, le détail derrière « En savoir plus ».
+export function MoreInfo({ label = 'En savoir plus', children }) {
+  return (
+    <details className="more-info">
+      <summary>{label}</summary>
+      {children}
+    </details>
+  );
+}
+
 // Lien de retour ; avec history, revient à l'écran précédent s'il existe (fiche ouverte depuis une autre page).
 export function Back({ href, children = 'Retour', history = false }) {
   const onClick = (event) => {
