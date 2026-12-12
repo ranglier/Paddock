@@ -126,6 +126,16 @@ class ToolsTest(DbTestCase):
         self.assertEqual(len(found), 2)
         self.assertEqual(found[0]["kind"], "skill")
 
+    def test_search_carries_badge_fields(self) -> None:
+        # L'interface affiche les badges (rareté, type de carte) dans la recherche globale sans relire chaque fiche.
+        skill = self.kind("skill").search(self.ctx, "pressure", 5)[0]
+        self.assertEqual((skill["id"], skill["rarity"]), (290002, 2))
+        card = self.kind("support_card").search(self.ctx, "gamma", 5)[0]
+        self.assertEqual((card["rarity"], card["type_label"], card["support_card_type"]), (3, "Stamina", 1))
+        uma = self.kind("uma").search(self.ctx, "iron test", 5)[0]
+        self.assertEqual(uma["default_rarity"], 1)
+        self.assertNotIn("rarity", self.kind("scenario").search(self.ctx, "scenario", 5)[0])
+
     def test_freshness_without_import(self) -> None:
         with db.transaction(self.db_path) as conn:
             conn.execute("DELETE FROM ref_imports")
