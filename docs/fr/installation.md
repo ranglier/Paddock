@@ -309,7 +309,9 @@ usage. Il faut aussi `sudo` pour cette installation (copie des unités dans `/et
    la dernière version publiée et les boutons.
 
 Branche suivie autre que `main` : `sudo systemctl edit paddock-updater.service`, puis `[Service]` et
-`Environment=PADDOCK_BRANCH=<branche>`. Journal du service : `journalctl -u paddock-updater -n 50`. Si les unités du
+`Environment=PADDOCK_BRANCH=<branche>`. La branche suivie doit contenir la version installée : sinon la vérification
+l'annonce en échec et la mise à jour est refusée avant tout changement (une installation faite depuis une autre
+branche que `main` doit donc régler `PADDOCK_BRANCH` avant le premier usage du bouton). Journal du service : `journalctl -u paddock-updater -n 50`. Si les unités du
 dépôt changent un jour, `deploy/update.sh` le signale à chaque mise à jour : relancer `./deploy/install-updater.sh`
 (`./deploy/install-updater.sh --check` compare sans rien changer). Désinstallation : `sudo systemctl disable --now
 paddock-updater.path paddock-updater.timer`, puis supprimer les trois fichiers `paddock-updater.*` de

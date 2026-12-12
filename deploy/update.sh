@@ -218,6 +218,20 @@ trap on_prepare_exit EXIT
 
 log "Récupération du code (branche $BRANCH)"
 git fetch --prune origin
+# Garde-fou, avant tout changement de branche : la branche suivie doit exister à l'origine et contenir le code
+# installé. Sinon la « mise à jour » ferait reculer Paddock (ou construirait une branche sans rapport), et le dépôt
+# resterait sur cette branche après l'échec.
+if ! git rev-parse -q --verify "refs/remotes/origin/$BRANCH^{commit}" >/dev/null; then
+    echo "La branche $BRANCH n'existe pas à l'origine : mise à jour refusée. Branche suivie : PADDOCK_BRANCH" \
+         "(docs/fr/installation.md, Mises à jour)." >&2
+    exit 1
+fi
+if ! git merge-base --is-ancestor "$before" "origin/$BRANCH"; then
+    echo "La branche $BRANCH ne contient pas la version installée ($(git rev-parse --short "$before")) : mise à" \
+         "jour refusée, rien n'a été changé. Branche suivie : PADDOCK_BRANCH (docs/fr/installation.md, Mises à" \
+         "jour)." >&2
+    exit 1
+fi
 git checkout -q "$BRANCH"
 git merge --ff-only "origin/$BRANCH"
 after=$(git rev-parse HEAD)

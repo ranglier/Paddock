@@ -326,6 +326,32 @@ class UpdateScriptTest(DeployTestCase):
         self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
         self.assertIn("Branche invalide", out.stderr)
 
+    def old_branch(self, name: str = "ancienne") -> str:
+        """Publie une version, l'installe, puis crée à l'origine une branche restée à la version d'avant."""
+        new = self.d.publish()
+        git(self.d.repo, "pull", "-q", "--ff-only")
+        git(self.d.work, "push", "-q", "origin", f"{self.old}:refs/heads/{name}")
+        return new
+
+    def test_branch_without_installed_version_refused(self):
+        """Une branche qui ne contient pas le code installé ferait reculer Paddock : refus avant tout changement
+        (ni changement de branche, ni construction)."""
+        new = self.old_branch()
+        out = self.run_update("ancienne", RUNNING_VERSION=new)
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("ne contient pas la version installée", out.stderr)
+        self.assertIn("PADDOCK_BRANCH", out.stderr)
+        self.assertEqual(self.d.head(), new)
+        self.assertEqual(git(self.d.repo, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+        self.assertEqual(git(self.d.repo, "rev-parse", "--short", "main"), new)
+        self.assertNotIn("compose build --pull", self.calls_of())
+
+    def test_unknown_branch_refused(self):
+        out = self.run_update("absente")
+        self.assertEqual(out.returncode, 1, out.stderr + out.stdout)
+        self.assertIn("n'existe pas à l'origine", out.stderr)
+        self.assertEqual(git(self.d.repo, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+
     def test_rollback_when_new_version_does_not_answer(self):
         self.d.publish()
         out = self.run_update(NEW_HEALTHY="0")
@@ -601,6 +627,18 @@ class UpdaterScriptTest(DeployTestCase):
         self.run_updater(PADDOCK_BRANCH="essai")
         self.assertIn("update.sh simulé (essai)", (self.status / "update.log").read_text())
         self.assertEqual(self.info()["branch"], "essai")
+
+    def test_check_branch_without_installed_version(self):
+        """La vérification ne dit pas « à jour » quand la branche suivie ne contient pas le code installé."""
+        self.d.publish()
+        git(self.repo, "pull", "-q", "--ff-only")
+        git(self.d.work, "push", "-q", "origin", f"{git(self.d.work, 'rev-parse', 'HEAD~1')}:refs/heads/ancienne")
+        self.run_updater(PADDOCK_BRANCH="ancienne")
+        message = self.info()["check_message"]
+        self.assertTrue(message.startswith("Échec de la vérification"), message)
+        self.assertIn("ne contient pas la version installée", message)
+        self.run_updater(PADDOCK_BRANCH="absente")
+        self.assertIn("n'existe pas à l'origine", self.info()["check_message"])
 
     def test_check_lists_commits(self):
         new = self.d.publish("Préparations : niveaux")

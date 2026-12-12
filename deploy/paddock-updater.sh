@@ -145,6 +145,19 @@ refresh() {
     set_info current "$(git rev-parse --short HEAD)"
     set_info available "$(git rev-parse --short "origin/$branch" 2>/dev/null || echo inconnue)"
     set_info checked_at "$(now)"
+    # Branche suivie absente de l'origine, ou qui ne contient pas le code installé : ce n'est pas « à jour ».
+    if ! git rev-parse -q --verify "refs/remotes/origin/$branch^{commit}" >/dev/null; then
+        rm -f "$status/commits.tsv"
+        set_info check_message \
+            "Échec de la vérification : la branche $branch n'existe pas à l'origine (PADDOCK_BRANCH)."
+        return 1
+    fi
+    if ! git merge-base --is-ancestor HEAD "origin/$branch"; then
+        rm -f "$status/commits.tsv"
+        set_info check_message \
+            "Échec de la vérification : la branche $branch ne contient pas la version installée (PADDOCK_BRANCH)."
+        return 1
+    fi
     if git log --format='%h%x09%cI%x09%s' "HEAD..origin/$branch" > "$status/commits.tsv.tmp" 2>/dev/null; then
         mv -f "$status/commits.tsv.tmp" "$status/commits.tsv"
     else
