@@ -78,7 +78,9 @@ p {{ margin: 0 0 14px; color: #A3B5A9; }}
 label {{ display: block; font-size: 14px; color: #A3B5A9; margin: 12px 0 4px; }}
 input {{ width: 100%; box-sizing: border-box; padding: 12px; border-radius: 8px; border: 1px solid #2A362F;
   background: #0E1411; color: #EAF1EC; font: inherit; }}
-.actions {{ display: flex; gap: 10px; margin-top: 20px; }}
+/* Autoriser est le premier bouton du document (c'est lui qu'envoie la touche Entrée) ; l'ordre inversé le
+   garde à droite à l'écran. */
+.actions {{ display: flex; flex-direction: row-reverse; justify-content: flex-end; gap: 10px; margin-top: 20px; }}
 button {{ flex: 1; min-height: 44px; border-radius: 8px; border: 1px solid #2A362F; background: #18211C;
   color: #EAF1EC; font: inherit; }}
 button[value=allow] {{ background: #6FD79A; border-color: #6FD79A; color: #0E1411; font-weight: 600; }}
@@ -142,8 +144,8 @@ def _consent_body(params: dict[str, str], enabled: bool, error: str = "", userna
  value="{html.escape(username)}">
 <label for="p">Mot de passe</label>
 <input id="p" type="password" name="password" autocomplete="current-password" required>
-<div class="actions"><button type="submit" name="action" value="deny" formnovalidate>Refuser</button>
-<button type="submit" name="action" value="allow">Autoriser</button></div>
+<div class="actions"><button type="submit" name="action" value="allow">Autoriser</button>
+<button type="submit" name="action" value="deny" formnovalidate>Refuser</button></div>
 </form>"""
 
 
