@@ -91,7 +91,8 @@ def covering(conn: sqlite3.Connection, held: set[int]) -> dict[int, int]:
     master.mdb, les niveaux d'un skill (simple et double, blanc et doré) partagent un group_id et grade_value
     croît avec le niveau, dans le même ordre que group_rate (statut : relevé sur les données du jeu, aucun écart
     sur l'ensemble des groupes). La liste d'un vétéran ne porte que le niveau le plus haut : sans cette règle, un
-    skill attendu au niveau simple paraîtrait absent chez qui l'a au niveau double. La version à malus (grade_value négatif) ne couvre rien et n'est couverte par rien.
+    skill attendu au niveau simple paraîtrait absent chez qui l'a au niveau double. La version à malus
+    (grade_value négatif) ne couvre rien et n'est couverte par rien.
     """
     covers = {skill_id: skill_id for skill_id in held}
     if not held:
