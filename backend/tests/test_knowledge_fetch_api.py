@@ -277,6 +277,24 @@ class ConnectorToolsTest(DocsApiTestCase):
         self.assertEqual(section["doc_version"], source["doc_version"])
 
 
+class OutboundLockTest(DocsApiTestCase):
+    def test_refresh_does_not_hold_the_write_lock(self) -> None:
+        """Pendant l'appel réseau de doc_refresh, une autre écriture passe tout de suite (Tool.outbound)."""
+        self.declare(check=False)
+        written: list[bool] = []
+
+        def transport(method, url, headers, body, timeout):
+            with db.transaction(self.server.db_path, write=True, timeout=0.2) as conn:
+                conn.execute("UPDATE users SET display_name = 'pendant' WHERE username = 'alice'")
+            written.append(True)
+            return reply(200, FAKE_DOC, Content_Type="text/plain")
+        with mock.patch.object(fetch, "TRANSPORT", transport):
+            status, out, _ = self.admin.call("POST", "/api/t/doc_refresh", {})
+        self.assertEqual(status, 200, out)
+        self.assertEqual(written, [True])
+        self.assertEqual(out["results"][0]["status"], "ok")
+
+
 class AppLoopTest(DocsApiTestCase):
     def test_application_starts_the_loop(self) -> None:
         tasks = getattr(self.server.app.state, "background_tasks", {})
