@@ -729,11 +729,17 @@ class InstallScriptTest(DeployTestCase):
         """control/ créé par Docker au premier démarrage (autre propriétaire ou groupe) : remis en état par sudo."""
         (self.repo / "control").mkdir()
         gid = os.getgid() + 4300
+        root = os.geteuid() == 0
+        if not root:
+            # Sans les droits root (intégration continue), le faux sudo ne peut pas changer le groupe : il note
+            # l'appel sans l'exécuter, et seul l'appel est vérifié.
+            self.tool("sudo", SUDO.replace('exec "$@"', '[ "$1" = chown ] || exec "$@"'))
         out = self.run_install(PADDOCK_GID=str(gid))
         self.assertEqual(out.returncode, 0, out.stderr + out.stdout)
         user = subprocess.run(["id", "-un"], capture_output=True, text=True).stdout.strip()
         self.assertIn(f"sudo chown {user}:{gid} control", self.calls_of())
-        self.assertEqual((self.repo / "control").stat().st_gid, gid)
+        if root:
+            self.assertEqual((self.repo / "control").stat().st_gid, gid)
 
     def test_check_not_installed(self):
         self.assertEqual(self.run_install("--check").returncode, 2)
