@@ -817,3 +817,36 @@ pre.log {
 .fold[open] { padding-bottom: 18px; }
 .fold .danger.small { margin-top: 8px; }
 .fold > button.small, .fold form + button.small { margin-top: 12px; }
+
+/* --- Équipe d'une préparation (Preps.jsx, TeamBlock) : trois cases sans cadre, empilées sur téléphone, côte à côte
+   dès 720 px ; séparées par un filet. Aucun accent : l'équipe est un fait, pas une action. -------------------- */
+.team-grid { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+  gap: 0; }
+.team-slot { min-width: 0; padding: 14px 0; border-top: 1px solid var(--line); }
+.team-slot:first-child { border-top: 0; padding-top: 0; }
+.team-slot p { margin: 6px 0 0; }
+.team-name { display: block; overflow-wrap: anywhere; line-height: 1.3; }
+.team-slot > .art-row { align-items: flex-start; }
+.team-slot .art-text p { margin: 2px 0 0; }
+.team-vet { margin-top: 10px; }
+.team-vet a { display: inline-block; min-height: 32px; line-height: 32px; }
+.team-skills { margin-top: 10px; }
+.team-skills .eyebrow { margin: 0 0 2px; font-size: 12px; }
+.team-skills ul { list-style: none; margin: 0; padding: 0; font-size: 14px; }
+.team-skills li { padding: 2px 0; }
+.team-skills li.absent a { color: var(--muted); }
+.team-note { color: var(--muted); }
+.team-empty { display: flex; align-items: center; min-height: 56px; }
+.team .notice { margin-bottom: 12px; }
+button.link-button { min-height: var(--tap); padding: 0; margin: 0; border: 0; background: transparent;
+  color: var(--text); font: inherit; text-decoration: underline; text-decoration-color: var(--field-line);
+  text-underline-offset: 3px; cursor: pointer; }
+@media (min-width: 720px) {
+  .team-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 20px; }
+  .team-slot, .team-slot:first-child { border-top: 0; padding: 0; }
+  .team-slot + .team-slot { border-left: 1px solid var(--line); padding-left: 20px; }
+  .team-slot .stat-line { gap: 0 4px; }
+  .team-slot .stat-cell .k { gap: 3px; font-size: 11px; }
+  .team-slot .stat-cell .k::before { width: 6px; }
+  .team-slot .stat-cell .v { font-size: 14px; }
+}

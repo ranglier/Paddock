@@ -53,7 +53,8 @@ register_kind(Kind(
                 "parents, raisons) ; vétérans obtenus rattachés. get renvoie l'arbre complet avec les noms et une "
                 "révision par nœud (à passer en base_revision pour modifier). Bornée : dans get d'une préparation, 5 "
                 "vétérans rattachés par run (veterans_total, veterans_more) ; une run ou une candidate entière : "
-                "get avec id run:<id> ou candidate:<id>.",
+                "get avec id run:<id> ou candidate:<id>. get renvoie aussi team : l'équipe déduite (trois premières "
+                "candidates, vétérane rattachée « candidate » d'une run build, doublons de personnage).",
     list=_list, get=_get, search=_search,
     filters={"state": "draft (brouillon), in_progress (en cours) ou done (terminée)"},
     sorts=(Sort("updated_at", "Modification", "desc"), Sort("title", "Titre"),
@@ -240,4 +241,9 @@ Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late,
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
 weather, ground_condition, start_at, end_at, date_status estimated|confirmed}}, state draft|in_progress|done, notes.
 Rattachement : prep_attach_veteran {{run_id, veteran_id, label candidate|reserve|discarded, note}} ; run_compare \
-confronte les vétérans rattachés aux cibles et à la règle.""")
+confronte les vétérans rattachés aux cibles et à la règle.
+Équipe (team dans get d'une préparation) : déduite, sans saisie. members : les trois premières candidates (ordre \
+des positions), extra : les suivantes. Vétérane retenue d'une candidate : son rattachement label candidate sur une \
+run build ; plusieurs : le plus récemment modifié, ambiguous true et others (à trancher par prep_attach_veteran, \
+label reserve). duplicates : personnage présent plusieurs fois parmi les retenues (une uma ne figure qu'une fois dans \
+une équipe). Pour composer l'équipe : positions des candidates et étiquettes des rattachements.""")

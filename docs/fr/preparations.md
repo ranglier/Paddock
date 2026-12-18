@@ -10,6 +10,7 @@
   facteurs ; `distance_category_source` vaut `fournie` quand la catégorie est donnée.
 - `run_compare` : à date de rattachement égale, ordre d'insertion (et non identifiant du vétéran).
 - `name` d'une uma ou d'une carte : nom complet du référentiel, tenue comprise.
+- `get` d'une préparation renvoie le bloc `team` : l'équipe déduite des rattachements (section « Bloc team »).
 
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
@@ -116,6 +117,7 @@ les rattachements et donne leur `revision`.
       "start_at": "2027-01-10", "end_at": "2027-01-20", "date_status": "estimated"
     }
   },
+  "team": "<bloc team, voir plus bas>",
   "counts": {"candidates": 1, "runs": 2, "veterans": 3},
   "candidates": [ "<candidate>" ],
   "trimmed": null,
@@ -129,6 +131,73 @@ les rattachements et donne leur `revision`.
   vide ou CM inconnu), `cm` vaut `{"id": 22, "found": false}`. Les dates d'un CM du référentiel viennent de
   master.mdb : `date_status` `confirmed`, `date_source` `master.mdb`.
 - `target.description` : la cible libre ; toutes les clés sont présentes, `null` si non renseignées.
+
+### Bloc `team` (équipe déduite)
+
+En Champions Meeting, on aligne trois umas. `team` les lit dans l'arbre, sans aucune saisie ni table nouvelle
+(`backend/paddock/prep/team.py`) :
+
+```json
+{
+  "size": 3,
+  "target": {"surface": "turf", "distance_category": "medium"},
+  "members": [
+    {
+      "candidate": {"id": 40, "card_id": 900101, "name": "[Dawn Test] Alpha Runner", "title": "[Dawn Test]",
+                    "role": "as", "style": "pace", "position": 1},
+      "veteran": {
+        "id": 5001, "card_id": 900101, "chara_id": 9001, "name": "[Dawn Test] Alpha Runner", "title": "[Dawn Test]",
+        "rank_score": 12000, "provenance": "import",
+        "run": {"id": 77, "label": "run principale", "position": 1},
+        "stats": {"speed": 1100, "stamina": 800, "power": 900, "guts": 400, "wiz": 600},
+        "aptitudes": {"turf": "A", "medium": "A", "pace": "A"},
+        "status": "in_game", "capture": null, "created_at": "2026-02-01T20:00:00",
+        "note": "la bonne", "attached_at": "…", "attachment_updated_at": "…",
+        "keep_skills": [{"skill_id": 290001, "name": "Front Push", "present": true},
+                        {"skill_id": 290004, "name": "Test Corner", "present": true,
+                         "held_as": {"skill_id": 290005, "name": "Test Corner ◎"}},
+                        {"skill_id": 290003, "name": "Mile Corner Test", "present": false}],
+        "keep_skills_total": 3
+      },
+      "ambiguous": false, "others": [], "others_total": 0
+    },
+    {"candidate": {"id": 41, "…": "…"}, "veteran": null, "ambiguous": false, "others": [], "others_total": 0}
+  ],
+  "empty_slots": 1,
+  "extra": [],
+  "duplicates": [{"chara_id": 9001, "name": "Alpha Runner", "veteran_ids": [5001, 5003], "candidate_ids": [40, 42]}],
+  "chara_unknown": [],
+  "rule": "Déduit : par candidate (ordre des positions, trois au plus), …"
+}
+```
+
+Règles :
+
+- `members` : les trois premières candidates dans l'ordre des positions (puis identifiant) ; `extra` : les suivantes,
+  même forme, mais leur vétérane est réduite (identité, score, provenance, run) et `others` y est vide (seul
+  `others_total` est donné). `empty_slots` : places libres quand il y a moins de trois candidates.
+- Vétérane retenue d'une candidate : un rattachement d'étiquette `candidate` sur l'une de ses runs `build`, lu dans
+  toute la table (jamais limité aux 5 rattachements que `get` détaille par run). Les runs `parent` n'entrent pas
+  dans l'équipe : elles produisent des parents d'une autre uma. Aucun : `veteran` vaut `null`.
+- Plusieurs rattachements `candidate` (vétéranes différentes) : le plus récemment modifié (`updated_at`, puis le
+  dernier inséré) est montré, `ambiguous` vaut `true` et `others` liste les autres (`veteran_id`, `run_id`,
+  `updated_at` ; 10 au plus, `others_total`). Ce choix est une date, pas une préférence : pour trancher, passer les
+  autres en `reserve` par `prep_attach_veteran`. Une même vétérane rattachée à deux runs n'est pas ambiguë.
+- `aptitudes` : lettres de la surface et de la catégorie de distance de la cible (description libre d'abord, sinon
+  course du CM du référentiel ; catégorie déduite de la distance comme dans la section 1) et du style de la
+  candidate ; une clé inconnue est omise.
+- `keep_skills` : skills nommés par les conditions `skills_all` et `skills_count` de la règle de conservation de la
+  run d'origine, dans l'ordre de la règle, 20 au plus (`keep_skills_total`) ; `present` suit la règle des niveaux de
+  `run_compare` (`held_as` quand un niveau supérieur le couvre). Les autres conditions restent dans `run_compare`.
+- `duplicates` : personnages (`ref_uma_cards.chara_id` de la carte de la vétérane) présents plus d'une fois parmi
+  les vétéranes retenues de `members`. Règle du jeu posée par le propriétaire du projet : une uma ne figure qu'une
+  fois dans une équipe (statut : règle donnée par le propriétaire, non vérifiée dans master.mdb). `chara_unknown` :
+  vétéranes dont la carte manque au référentiel, non contrôlées.
+- Toute lecture filtre sur le compte (runs et rattachements) ; taille bornée (moins de 20 000 octets au pire cas de
+  8 candidates, mesuré par les tests), hors du budget des runs de `get`.
+
+Ce que `team` ne fait pas : il ne choisit pas les candidates, ne compare pas les vétéranes entre elles, ne juge pas
+la composition (rôles, styles) et ne contrôle pas les doublons parmi les candidates sans vétérane.
 
 ### Candidate
 
