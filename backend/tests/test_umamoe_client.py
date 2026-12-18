@@ -179,9 +179,10 @@ class ParentSearchToolTest(DbTestCase):
 
     def test_not_configured(self):
         transport = FakeTransport()
-        result = self.call({}, transport, env={})
-        self.assertFalse(result["configured"])
-        self.assertIn("non configurée", result["message"])
+        with self.assertRaises(ToolError) as caught:
+            self.call({}, transport, env={})
+        self.assertIn("non configurée", str(caught.exception))
+        self.assertIn("Administration > Réglages", str(caught.exception))
         self.assertEqual(transport.requests, [])
 
     def test_results_bounded_with_source_and_date(self):

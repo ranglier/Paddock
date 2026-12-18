@@ -10,9 +10,17 @@ from paddock.core.toolkit import Tool, ToolContext, ToolError, clamp_limit, regi
 from paddock.watch import versions
 from paddock.watch.alerts import ANNOUNCEMENTS_URL, alert_to_dict, get_alert
 from paddock.watch.http import iso
-from paddock.watch.settings import WatchSettings
+from paddock.watch import settings as watch_settings
 
 ACK_STATES = ("seen", "done")
+ENABLED_BY = {"env": "configuration du serveur", "admin": "Administration > Réglages", "default": "valeur par défaut"}
+
+
+def _enabled(ctx: ToolContext) -> dict[str, Any]:
+    """État réel de la veille : réglage de l'administration, ou configuration du serveur qui prime."""
+    settings = watch_settings.load_for(ctx.conn) if ctx.db_path is None else watch_settings.load(ctx.db_path)
+    return {"enabled": settings.enabled, "enabled_by": ENABLED_BY.get(settings.source, settings.source),
+            "interval_hours": settings.interval_hours}
 
 
 def _offset(value: Any) -> int:
@@ -36,7 +44,8 @@ def watch_status(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     schedule = versions.schedule_state(conn)
     schedule.pop("task", None)
     return {
-        "enabled": WatchSettings.from_env().enabled,
+        **_enabled(ctx),
+        "settings_hint": "Activation et intervalle : Paddock, Administration > Réglages (section Veille).",
         "version": version,
         "version_source": versions.VERSION_URL,
         "schedule": schedule,
@@ -105,7 +114,7 @@ def overview_block(ctx: ToolContext) -> dict[str, Any]:
     version = versions.latest_version(ctx.conn)
     open_alerts = ctx.conn.execute("SELECT COUNT(*) FROM watch_alerts WHERE state != 'done'").fetchone()[0]
     schedule = versions.schedule_state(ctx.conn)
-    return {"enabled": WatchSettings.from_env().enabled,
+    return {**_enabled(ctx),
             "version": None if version is None else {k: version[k] for k in ("app_version", "resource_version",
                                                                              "observed_at", "last_seen_at")},
             "last_success_at": schedule["last_success_at"], "last_error": schedule["last_error"],
