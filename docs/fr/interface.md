@@ -17,8 +17,10 @@ dépendance. Construction : `cd frontend && node build.mjs` (voir `installation.
   des champs et boutons (`--field-line`) à 3:1 sur le fond.
 - Des faits : l'interface n'ajoute ni note, ni classement, ni recommandation. Un tri proposé est un tri sur une
   valeur servie (score du jeu, date, nom), présenté comme tel.
-- Aucune image, icône ou texte tiré du jeu. Les pictogrammes de `icons.jsx` sont des traits dessinés pour Paddock.
-  Polices du système uniquement (aucune police téléchargée).
+- Aucune image, icône ou texte tiré du jeu dans le dépôt. Les pictogrammes de `icons.jsx` sont des traits dessinés
+  pour Paddock. Seule exception à l'écran : les illustrations des umas et des cartes, servies par Paddock derrière la
+  session (`art.jsx`, `docs/fr/images.md`), jamais chargées depuis un autre site. Polices du système uniquement
+  (aucune police téléchargée).
 - Les catégories affichées (rareté, type, famille d'effet) viennent des champs servis par l'API ; une valeur
   inconnue s'affiche telle quelle, en neutre, jamais devinée.
 
@@ -112,6 +114,8 @@ composants : c'est la page à ouvrir pour valider ou ajuster les teintes.
 - Boutons : neutre par défaut, `primary` (accent, une par écran), `danger`, `ghost`, `small`, `wide` (pleine
   largeur), `icon-button`, `quick` (action d'une ligne, 44 px) ; `a.button` pour un lien présenté en bouton.
 - `hide-phone` : masqué sous 720 px.
+- Illustrations : `art`, `art-sm`, `art-md`, `art-lg`, `art-empty` (repli), `art-row` et `art-text` (ligne avec
+  vignette à gauche).
 
 ## Composants
 
@@ -141,6 +145,30 @@ Autres briques : `useLoad`, `Loaded`, `Loading`, `ErrorBox`, `Empty`, `Fresh`, `
   champs servis
 
 Constantes reprises : `STAT_KEYS`, `STAT_LABELS`, `APTITUDE_LABELS`, `SUPPORT_RARITY`, `KIND_LABELS`.
+
+### Illustrations (`art.jsx`)
+
+- `<UmaArt cardId name size>` : uma ; `cardId` = `id` du kind `uma`, `card_id` d'une uma possédée ou d'un vétéran
+- `<SupportArt id name size mark>` : carte support ; `id` = `id` du kind `support_card`, `support_card_id` d'une carte
+  possédée ; `mark` remplace l'initiale du repli (par exemple l'abréviation du type)
+- `size` : `sm` (40 px, vignette, listes), `md` (56 px, vignette), `lg` (grande image, 280 x 240 px au plus, en tête
+  de fiche) ; `artUrl(kind, id, variant)` donne l'adresse
+
+Chargement différé (`loading="lazy"`), dimensions fixées par la classe (aucun saut de mise en page), texte
+alternatif = nom. Image absente ou en échec : en `sm` et `md`, carré gris neutre avec l'initiale du nom (sans le
+titre entre crochets) ; en `lg`, rien (pas de grand cadre vide). Le navigateur note une erreur de console pour une
+image absente (404) : elle est attendue, pas une anomalie de l'écran.
+
+Pose dans les listes (Roster, Référentiel, recherche) : vignette `sm` à gauche de chaque ligne, le contenu habituel à
+droite, sans autre changement de la ligne :
+
+```jsx
+<a href={href} className="art-row"><UmaArt cardId={u.card_id} name={u.name} />
+  <span className="art-text"><span className="row-head">…</span><p className="row-meta">…</p></span></a>
+```
+
+Pose sur une fiche : `<UmaArt cardId={card.id} name={card.name} size="lg" />` (ou `SupportArt`) juste sous
+`PageHead`, avant le contenu utile en jeu. Une seule illustration par fiche ; pas de vignette dans les tableaux.
 
 ### Liens croisés et actions rapides (`links.jsx`)
 

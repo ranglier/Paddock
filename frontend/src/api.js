@@ -145,6 +145,13 @@ export const docsAdmin = {
   },
 };
 
+// Illustrations (administrateurs) : état du cache et de la source, interrupteur, relance des échecs.
+export const artAdmin = {
+  state: () => request('GET', '/api/admin/art'),
+  setEnabled: (enabled) => request('PUT', '/api/admin/art', { enabled }),
+  reset: (missing = false) => request('POST', '/api/admin/art/reset', { missing }),
+};
+
 export function formatDay(iso) {
   if (!iso) return '-';
   const date = new Date(iso);

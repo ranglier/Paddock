@@ -37,6 +37,9 @@ services:
       # PADDOCK_NOTIFY_TOKEN_FILE: /run/secrets/paddock_notify_token
       # Documents de référence : hôtes autorisés en plus de docs.google.com (liste séparée par des virgules).
       PADDOCK_DOC_HOSTS: ${PADDOCK_DOC_HOSTS:-}
+      # Illustrations des umas et des cartes (uma.moe), gardées dans le volume : false coupe toute récupération.
+      PADDOCK_ART_ENABLED: ${PADDOCK_ART_ENABLED:-true}
+      PADDOCK_ART_PRELOAD: ${PADDOCK_ART_PRELOAD:-true}
       # Recherche de parents sur uma.moe (outil parent_search) : clé API par un secret Docker.
       # PADDOCK_UMAMOE_API_KEY_FILE: /run/secrets/paddock_umamoe_api_key
       # Mise à jour depuis l'administration (service paddock-updater de l'hôte, deploy/install-updater.sh) : le

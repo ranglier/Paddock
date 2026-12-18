@@ -17,6 +17,7 @@ backend/paddock/
   prep/         préparations de Champions Meeting
   watch/        veille des changements du jeu
   umamoe/       recherche de parents sur uma.moe, à la demande
+  art/          illustrations des umas et des cartes support, cache dans le volume (docs/fr/images.md)
 backend/tests/  tests unittest
 frontend/       interface React, construite par esbuild (docs/fr/interface.md)
 deploy/         déploiement générique : mise à jour (update.sh, paddock-updater.sh, install-updater.sh, systemd/),
@@ -55,6 +56,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 011 | `011_users_web_epoch` | déconnexion de toutes les sessions de l'interface |
 | 012 | `012_core_refresh_replay` | détection du rejeu d'un jeton de rafraîchissement du connecteur |
 | 013 | `013_knowledge_doc_sources` | sources des textes de référence (adresses vérifiées périodiquement) |
+| 014 | `014_art` | état du cache des illustrations (absences, échecs, plafonds, interrupteur) |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -219,6 +221,13 @@ aussitôt, puis la boucle de fond `knowledge.fetch.run_forever` à chaque éché
 Un document sans adresse publique s'envoie en fichier texte (`POST /api/admin/docs/upload`) et passe par les mêmes
 étapes 3 et 4. `python -m paddock import-doc` reste comme voie de secours.
 
+## Illustrations
+
+`GET /api/art/{kind}/{id}/{variant}` (session exigée) sert une image WebP du cache `<données>/art/`, ou la
+télécharge une fois depuis uma.moe (`art.images.get_image`, hors de la boucle et des fils de SQLite, sans verrou
+d'écriture pendant l'appel). Transport commun avec les documents (`knowledge.fetch.bounded_transport`). Règles,
+plafonds, état et administration : `docs/fr/images.md`. Le connecteur n'expose rien pour les images.
+
 ## Sessions et jetons
 
 | Accès | Lié à | Fermé par |
@@ -234,8 +243,9 @@ rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée 
 ## Tâches de fond
 
 Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu, sans effet tant
-que `PADDOCK_WATCH_ENABLED` n'est pas activé) et `knowledge.fetch.run_forever` (vérification des sources de textes
-de référence activées ; sans source, une lecture de la base par quart d'heure), les garde dans
+que `PADDOCK_WATCH_ENABLED` n'est pas activé), `knowledge.fetch.run_forever` (vérification des sources de textes
+de référence activées ; sans source, une lecture de la base par quart d'heure) et `art.images.run_preload`
+(préchargement lent des illustrations, sans effet avec `PADDOCK_ART_PRELOAD=false`), les garde dans
 `app.state.background_tasks` et les annule à l'arrêt.
 
 ## Mise à jour depuis l'administration (`core/updater.py`, `deploy/`)
