@@ -1,0 +1,6 @@
+{
+  "ServerUrl": "https://paddock.exemple.invalid",
+  "ExportDir": "%USERPROFILE%\\chemin\\vers\\umadump\\export",
+  "MasterMdbPath": "%USERPROFILE%\\chemin\\vers\\le\\jeu\\master.mdb",
+  "TokenFile": "%APPDATA%\\Paddock\\upload-token.dpapi"
+}

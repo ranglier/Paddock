@@ -1,0 +1,64 @@
+# Intégration continue : tests du serveur (unittest, ruff) et construction de l'interface.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHON_VERSION: "3.13"
+  NODE_VERSION: "22"
+  RUFF_VERSION: "0.16.8"
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  serveur:
+    name: Serveur (tests, ruff)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Dépendances
+        run: pip install -r backend/requirements.txt "ruff==${RUFF_VERSION}"
+      - name: Tests du serveur
+        working-directory: backend
+        run: python -m unittest discover -s tests -t . -v
+      - name: Ruff
+        working-directory: backend
+        run: ruff check --isolated --select F,E9,B --line-length 120 paddock tests
+
+  interface:
+    name: Interface (construction)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Dépendances de l'interface
+        working-directory: frontend
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo "::warning::frontend/package-lock.json absent : npm install (versions transitives non figées)"
+            npm install --no-audit --no-fund
+          fi
+      - name: Construction de l'interface
+        working-directory: frontend
+        run: npm run build

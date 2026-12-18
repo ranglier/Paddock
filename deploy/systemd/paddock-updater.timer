@@ -1,0 +1,13 @@
+# Vérification quotidienne des mises à jour disponibles : elle vérifie, elle ne met jamais à jour.
+[Unit]
+Description=Paddock - vérification quotidienne des mises à jour disponibles
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* 04:30
+RandomizedDelaySec=15min
+Persistent=true
+Unit=paddock-updater.service
+
+[Install]
+WantedBy=timers.target

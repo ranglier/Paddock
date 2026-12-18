@@ -1,0 +1,269 @@
+"""Client des routes /api/v3/search et /api/v3/count de uma.moe, d'après sa définition d'API publique (openapi.yaml
+du dépôt du service). Seules ces routes documentées sont appelées.
+
+Règles de bon usage d'un service communautaire tiers :
+- clé du joueur dans l'en-tête X-API-Key, lue dans un fichier de secret ou l'environnement ; jamais journalisée,
+  jamais renvoyée, jamais dans une URL ni dans un message d'erreur ;
+- appels à la demande seulement, plafond codé en dur de MAX_CALLS_PER_HOUR par heure et par instance, dont
+  MAX_CALLS_PER_ACCOUNT_PER_HOUR au plus pour un même compte (un compte n'épuise pas seul le plafond commun) ;
+- aucune relance ; sur 429, plus aucun appel avant Retry-After (une heure s'il manque).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from collections import deque
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from collections.abc import Callable, Mapping
+from urllib.parse import urlencode
+
+from paddock.watch import http
+from paddock.watch.http import Response, Transport, TransportError, iso
+
+BASE_URL = "https://uma.moe"
+SERVICE = "uma.moe"
+SEARCH_ROUTE = "/api/v3/search"
+COUNT_ROUTE = "/api/v3/count"
+MAX_CALLS_PER_HOUR = 30
+MAX_CALLS_PER_ACCOUNT_PER_HOUR = 10
+DEFAULT_BLOCK = timedelta(hours=1)
+KEY_MAX = 256
+
+# Paramètres de /api/v3/search (openapi.yaml, operationId search). Type : int, bool, str, int[], str[], ou tuple
+# des valeurs permises (enum). Tableaux : forme par défaut d'OpenAPI pour une requête (clé répétée).
+SEARCH_PARAMS: dict[str, Any] = {
+    "page": "int", "limit": "int", "search_type": ("inheritance", "support_cards", "all"),
+    "trainer_id": "str", "trainer_name": "str", "max_follower_num": "int",
+    "main_parent_id": "int[]", "exclude_main_parent_id": "int[]", "parent_id": "int[]", "parent_left_id": "int[]",
+    "parent_right_id": "int[]", "exclude_parent_id": "int[]", "parent_rank": "int", "parent_rarity": "int",
+    "blue_sparks": "str[]", "pink_sparks": "str[]", "green_sparks": "str[]", "white_sparks": "str[]",
+    "blue_sparks_9star": "bool", "pink_sparks_9star": "bool", "green_sparks_9star": "bool",
+    "main_parent_blue_sparks": "str[]", "main_parent_pink_sparks": "str[]", "main_parent_green_sparks": "str[]",
+    "main_parent_white_sparks": "str[]", "min_main_blue_factors": "int", "min_main_pink_factors": "int",
+    "min_main_green_factors": "int", "main_white_factors": "str[]", "min_main_white_count": "int",
+    "min_blue_stars_sum": "int", "max_blue_stars_sum": "int", "min_pink_stars_sum": "int",
+    "max_pink_stars_sum": "int", "min_green_stars_sum": "int", "max_green_stars_sum": "int",
+    "min_white_stars_sum": "int", "max_white_stars_sum": "int", "min_win_count": "int", "min_white_count": "int",
+    "optional_white_sparks": "str[]", "optional_main_white_factors": "str[]", "support_card_id": "int",
+    "min_limit_break": "int", "max_limit_break": "int", "min_experience": "int", "sort_by": "str",
+    "sort_order": ("asc", "desc"), "player_chara_id": "int", "player_chara_id_2": "int",
+    "desired_main_chara_id": "int",
+}
+SEARCH_LIMIT_MAX = 100   # openapi.yaml : limit, maximum 100
+# /api/v3/count : la définition ne référence que ces trois paramètres de search (parameters/2 à 4).
+COUNT_PARAMS = ("search_type", "trainer_id", "trainer_name")
+LIST_MAX = 50
+TEXT_MAX = 64
+
+
+class UmamoeError(Exception):
+    """Erreur présentable telle quelle : message fixe, jamais de clé ni de contenu de réponse."""
+
+
+def load_api_key(env: Mapping[str, str] | None = None) -> str | None:
+    """Clé lue dans PADDOCK_UMAMOE_API_KEY_FILE (prioritaire) ou PADDOCK_UMAMOE_API_KEY ; None si absente."""
+    env = os.environ if env is None else env
+    path = env.get("PADDOCK_UMAMOE_API_KEY_FILE", "").strip()
+    if path:
+        try:
+            key = Path(path).read_text(encoding="utf-8").strip()
+        except OSError:
+            return None
+    else:
+        key = env.get("PADDOCK_UMAMOE_API_KEY", "").strip()
+    return key or None
+
+
+def _valid_key(key: str) -> bool:
+    return 0 < len(key) <= KEY_MAX and key.isascii() and key.isprintable() and not any(c.isspace() for c in key)
+
+
+class HourlyQuota:
+    """Plafond d'appels sur une heure glissante et blocage après un 429, communs à toute l'instance ; sous-plafond
+    par compte (revue de sécurité, B5)."""
+
+    def __init__(self, max_calls: int = MAX_CALLS_PER_HOUR,
+                 max_per_account: int = MAX_CALLS_PER_ACCOUNT_PER_HOUR) -> None:
+        self.max_calls = max_calls
+        self.max_per_account = max_per_account
+        self._lock = threading.Lock()
+        self._calls: deque[tuple[datetime, int | None]] = deque()
+        self.blocked_until: datetime | None = None
+
+    def reset(self) -> None:
+        with self._lock:
+            self._calls.clear()
+            self.blocked_until = None
+
+    def _prune(self, now: datetime) -> None:
+        while self._calls and self._calls[0][0] <= now - timedelta(hours=1):
+            self._calls.popleft()
+
+    def _used_by(self, account: int | None) -> int:
+        return sum(1 for _, who in self._calls if who == account) if account is not None else 0
+
+    def acquire(self, now: datetime, account: int | None = None) -> None:
+        with self._lock:
+            if self.blocked_until and now < self.blocked_until:
+                raise UmamoeError(f"uma.moe a demandé de ralentir : recherche suspendue jusqu'à "
+                                  f"{iso(self.blocked_until)}")
+            self._prune(now)
+            if len(self._calls) >= self.max_calls:
+                free = self._calls[0][0] + timedelta(hours=1)
+                raise UmamoeError(f"Plafond de {self.max_calls} requêtes par heure vers uma.moe atteint : "
+                                  f"prochaine requête possible à {iso(free)}")
+            if account is not None and self._used_by(account) >= self.max_per_account:
+                free = next(at for at, who in self._calls if who == account) + timedelta(hours=1)
+                raise UmamoeError(f"Plafond de {self.max_per_account} requêtes par heure vers uma.moe atteint pour "
+                                  f"ce compte : prochaine requête possible à {iso(free)}")
+            self._calls.append((now, account))
+
+    def remaining(self, now: datetime, account: int | None = None) -> int:
+        with self._lock:
+            recent = [(at, who) for at, who in self._calls if at > now - timedelta(hours=1)]
+            left = max(0, self.max_calls - len(recent))
+            if account is not None:
+                left = min(left, max(0, self.max_per_account - sum(1 for _, who in recent if who == account)))
+            return left
+
+    def block(self, until: datetime) -> None:
+        with self._lock:
+            if self.blocked_until is None or until > self.blocked_until:
+                self.blocked_until = until
+
+
+QUOTA = HourlyQuota()
+
+
+def _encode(params: Mapping[str, Any], allowed: Mapping[str, Any]) -> list[tuple[str, str]]:
+    pairs: list[tuple[str, str]] = []
+    for name, value in params.items():
+        if value is None:
+            continue
+        kind = allowed.get(name)
+        if kind is None:
+            raise UmamoeError(f"Paramètre non documenté par uma.moe : {name}")
+        try:
+            if isinstance(kind, tuple):
+                if value not in kind:
+                    raise ValueError
+                pairs.append((name, value))
+            elif kind == "bool":
+                if not isinstance(value, bool):
+                    raise ValueError
+                pairs.append((name, "true" if value else "false"))
+            elif kind == "int":
+                if isinstance(value, bool):
+                    raise ValueError
+                pairs.append((name, str(int(value))))
+            elif kind == "str":
+                text = str(value)
+                if not text or len(text) > TEXT_MAX:
+                    raise ValueError
+                pairs.append((name, text))
+            else:
+                values = value if isinstance(value, (list, tuple)) else [value]
+                if len(values) > LIST_MAX:
+                    raise ValueError
+                for item in values:
+                    if kind == "int[]":
+                        if isinstance(item, bool):
+                            raise ValueError
+                        pairs.append((name, str(int(item))))
+                    else:
+                        text = str(item)
+                        if not text or len(text) > TEXT_MAX:
+                            raise ValueError
+                        pairs.append((name, text))
+        except (TypeError, ValueError):
+            raise UmamoeError(f"Valeur invalide pour {name}") from None
+    for name, value in pairs:
+        if name == "limit" and not 1 <= int(value) <= SEARCH_LIMIT_MAX:
+            raise UmamoeError(f"limit doit être compris entre 1 et {SEARCH_LIMIT_MAX}")
+        if name == "page" and int(value) < 0:
+            raise UmamoeError("page doit être positif ou nul")
+    return pairs
+
+
+Journal = Callable[[str, str, int | None, int, str | None], None]
+
+
+class UmamoeClient:
+    """journal(service, route, status, duration_ms, error) : appelé après chaque requête, route sans paramètre."""
+
+    def __init__(self, api_key: str, transport: Transport, quota: HourlyQuota | None = None,
+                 journal: Journal | None = None, clock: Callable[[], datetime] | None = None,
+                 account_id: int | None = None) -> None:
+        if not _valid_key(api_key):
+            raise ValueError("Clé uma.moe mal formée")
+        self.__key = api_key
+        self._transport = transport
+        self._quota = quota or QUOTA
+        self._journal = journal
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._account = account_id
+
+    def __repr__(self) -> str:
+        return "UmamoeClient(clé masquée)"
+
+    @staticmethod
+    def url(route: str, pairs: list[tuple[str, str]]) -> str:
+        return f"{BASE_URL}{route}" + (f"?{urlencode(pairs)}" if pairs else "")
+
+    def _get(self, route: str, pairs: list[tuple[str, str]]) -> Any:
+        now = self._clock()
+        self._quota.acquire(now, self._account)
+        headers = {"User-Agent": http.user_agent(), "Accept": "application/json", "X-API-Key": self.__key}
+        started = time.monotonic()
+        response: Response | None = None
+        error: str | None = None
+        try:
+            response = self._transport("GET", self.url(route, pairs), headers, None, http.DEFAULT_TIMEOUT)
+        except TransportError:
+            error = "network"
+        except Exception:  # noqa: BLE001 : le détail d'un transport défaillant pourrait citer la requête
+            error = "transport"
+        duration = int((time.monotonic() - started) * 1000)
+        data: Any = None
+        if response is not None:
+            if response.status == 200:
+                try:
+                    data = json.loads(response.body.decode("utf-8"))
+                except (UnicodeDecodeError, ValueError):
+                    error = "invalid_response"
+            else:
+                error = f"http_{response.status}"
+                if response.status == 429:
+                    self._quota.block(http.retry_after(response, now) or now + DEFAULT_BLOCK)
+        if self._journal:
+            self._journal(SERVICE, route, response.status if response else None, duration, error)
+        if error is None:
+            return data
+        if response is None:
+            raise UmamoeError("uma.moe injoignable : réessayer plus tard")
+        if response.status == 429:
+            raise UmamoeError(f"uma.moe a demandé de ralentir : recherche suspendue jusqu'à "
+                              f"{iso(self._quota.blocked_until or now)}")
+        if response.status in (401, 403):
+            raise UmamoeError("uma.moe a refusé la clé configurée (401/403) : vérifier la clé du serveur")
+        if error == "invalid_response":
+            raise UmamoeError("Réponse illisible de uma.moe")
+        raise UmamoeError(f"uma.moe a répondu avec le statut {response.status}")
+
+    def search(self, params: Mapping[str, Any]) -> dict[str, Any]:
+        """Réponse SearchResponse (items, total, page, limit, total_pages), telle que renvoyée."""
+        data = self._get(SEARCH_ROUTE, _encode(params, SEARCH_PARAMS))
+        if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
+            raise UmamoeError("Réponse illisible de uma.moe")
+        return data
+
+    def count(self, params: Mapping[str, Any]) -> int:
+        data = self._get(COUNT_ROUTE, _encode(params, {k: SEARCH_PARAMS[k] for k in COUNT_PARAMS}))
+        if not isinstance(data, dict) or not isinstance(data.get("count"), int):
+            raise UmamoeError("Réponse illisible de uma.moe")
+        return data["count"]
