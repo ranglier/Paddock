@@ -142,9 +142,33 @@ Limites :
   (+5 % de vitesse ≈ +10,25 % de stat Speed, d'après la section Aptitudes) ;
 - style : ne change pas la probabilité d'activation des skills.
 
-## Non codé : probabilité que n récupérations partent toutes
+## Chance d'activation selon le Wit (`skill_activation`) : heuristique
 
-Le Reference Document ne donne pas de formule d'activation en fonction du Wit. La section « Recovery
-Consistency » (onglets Strategy et Mechanics) donne seulement un tableau de probabilités pour 1 à 4 récupérations
-dorées et un Wit de 300 à 800. Le calcul n'est donc pas codé ; le tableau peut être cité tel quel par
-`doc_search`.
+```
+p = max(0,20 ; 1 - 90 / Wit)                          un skill soumis au test de Wit
+P(exactement k sur n) = C(n, k) × p^k × (1 - p)^(n - k)   n skills indépendants, n de 1 à 6
+P(au moins k sur n) = somme de k à n ; P(tous) = p^n
+```
+
+Arguments : `wit` (entier de 1 à 2500, Wit de la fiche), `count` (1 à 6, défaut 1), `min_count` (1 à `count`,
+défaut : tous). `value` : P(au moins `min_count` sur `count`). `detail` : `single` (p), `all`, `at_least_one`,
+`expected` (nombre moyen parti), `distribution` (loi du nombre parti, de 0 à n), `at_least`, `floor_applied`.
+Exemple : Wit 850, trois skills : p = 0,894118, tous les trois = 0,714799.
+
+Source : Umamusume Global Reference Document (14 novembre 2025). Le document n'écrit pas la formule ; il donne deux
+tableaux : « Skill Proc » (onglet Mechanics, section Stats, Wit 200 à 700) et « Recovery Consistency » (onglets
+Strategy et Mechanics : 1 à 5 récupérations dorées, Wit 300 à 800). 1 - 90 / Wit redonne les 6 valeurs du premier et,
+par la loi binomiale, les 54 du second à 0,16 point près (étude du modèle de course, décembre 2026, recoupement refait
+ici ; valeurs du tableau reprises en tests). Statut : heuristique, la formule étant déduite et non écrite.
+
+Limites (recopiées dans la réponse) :
+
+- plancher de 20 % : absent des tableaux, non établi ; sans effet au-dessus de Wit 112 ; signalé dans `warnings`,
+  comme un Wit hors de 200 à 800 (extrapolation) ;
+- le test de Wit ne dit rien de la condition du skill (position, phase, adversaire, `phase_random`) ;
+- skills verts : non soumis au test (onglet New Player Info, section Skills > Conditions, et onglet Strategy :
+  « 100 % trigger chance ») ; uniques : le document ne les exempte pas, exemption non établie ;
+- l'aptitude de style ne change pas cette chance (section Aptitudes) ;
+- Wit de la fiche : le document ne dit pas si l'humeur, les skills verts ou d'autres bonus de course entrent dans le
+  test, ni si le Wit au-delà de 1200 compte pour moitié : non établi ;
+- skills supposés indépendants, de même chance ; rien n'est vérifié en jeu.
