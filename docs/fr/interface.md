@@ -159,6 +159,10 @@ alternatif = nom. Image absente ou en échec : en `sm` et `md`, carré gris neut
 titre entre crochets) ; en `lg`, rien (pas de grand cadre vide). Le navigateur note une erreur de console pour une
 image absente (404) : elle est attendue, pas une anomalie de l'écran.
 
+Nouveaux essais : une liste longue dépasse le plafond de téléchargements par minute du serveur, qui refuse alors
+provisoirement. Le repli retente seul après 65 s, 130 s, 5 min puis 10 min (`RETRY_DELAYS`), et laisse la place à
+l'image dès qu'elle arrive ; au-delà, il faut recharger l'écran.
+
 Pose dans les listes (Roster, Référentiel, recherche) : vignette `sm` à gauche de chaque ligne, le contenu habituel à
 droite, sans autre changement de la ligne :
 
