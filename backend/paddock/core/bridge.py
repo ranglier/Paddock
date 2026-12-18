@@ -1,11 +1,11 @@
 """Pont HTTP générique entre l'interface et les registres de core/toolkit.py (kinds et outils des domaines).
 
 Routes (toutes sous /api/, donc protégées par la session ; le compte servi est celui de la session) :
-- GET  /api/k/{kind}?offset=&limit=&<filtres>   Kind.list ; réponse {"items", "total", "offset", "limit", ...}
+- GET  /api/k/{kind}?offset=&limit=&sort=&direction=&<filtres>   Kind.list ; {"items", "total", "sort", ...}
 - GET  /api/k/{kind}/{id}                       Kind.get
 - GET  /api/search?q=&kinds=a,b&limit=          Kind.search des kinds demandés (tous par défaut) ; {"items": [...]}
 - POST /api/t/{tool}  (arguments en JSON)       Tool.handler ; réponse = résultat de l'outil
-- GET  /api/registry                            kinds (nom, portée, description, filtres) et outils visibles
+- GET  /api/registry                            kinds (nom, portée, description, filtres, tris), outils visibles
 - GET  /api/overview                            même contenu que l'outil overview du connecteur
 
 Mêmes règles que le connecteur (mcp.py) : transaction en lecture seule sauf outil write=True, admin_only appliqué,
@@ -32,7 +32,7 @@ from .web import loads, settings, threaded
 
 log = logging.getLogger("paddock.bridge")
 
-PAGE_PARAMS = ("offset", "limit")
+PAGE_PARAMS = ("offset", "limit", "sort", "direction")
 
 
 def _kind(name: str) -> toolkit.Kind:
@@ -79,7 +79,8 @@ def kind_list(request: Request) -> Response:
     filters = {k: v for k, v in request.query_params.items() if k not in PAGE_PARAMS}
     offset = max(0, _int_param(request, "offset", 0))
     limit = toolkit.clamp_limit(_int_param(request, "limit", toolkit.DEFAULT_LIMIT))
-    args = {"kind": kind.name, "filters": filters, "offset": offset, "limit": limit}
+    args = {"kind": kind.name, "filters": filters, "offset": offset, "limit": limit,
+            "sort": request.query_params.get("sort"), "direction": request.query_params.get("direction")}
     return JSONResponse(_run(request, lambda ctx, user: mcp.GENERICS["list"].handler(ctx, args, user)))
 
 
@@ -119,7 +120,8 @@ def call_tool(request: Request) -> Response:
 
 async def registry(request: Request) -> Response:
     user = auth.current_user(request)
-    kinds = [{"name": k.name, "scope": k.scope, "description": k.description, "filters": k.filters}
+    kinds = [{"name": k.name, "scope": k.scope, "description": k.description, "filters": k.filters,
+              "sorts": toolkit.describe_sorts(k)}
              for k in sorted(toolkit.KINDS.values(), key=lambda k: k.name)]
     tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema, "write": t.write,
               "admin_only": t.admin_only} for t in mcp.visible_tools(mcp.is_admin(user))]

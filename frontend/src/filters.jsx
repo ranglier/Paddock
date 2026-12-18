@@ -2,9 +2,11 @@
 // compte (storage.js). Ordre de lecture au montage : paramètres de l'adresse s'il y en a, sinon mémoire,
 // sinon défauts.
 import { useEffect, useRef, useState } from 'react';
+import { bridge } from './api.js';
 import { readHashQuery, replaceHashQuery } from './nav.js';
 import { readStore, writeStore } from './storage.js';
 import { Icon } from './icons.jsx';
+import { useLoad } from './ui.jsx';
 
 const isList = (v) => Array.isArray(v);
 const same = (a, b) => (isList(a) || isList(b) ? JSON.stringify(a || []) === JSON.stringify(b || []) : a === b);
@@ -40,27 +42,134 @@ function toParams(filters, defaults) {
   return params;
 }
 
+// Clés réservées : tri (sort, direction : clé du serveur et sens, '' = ordre par défaut) et page (offset).
+export const SORT_DEFAULTS = { sort: '', direction: '' };
+const PAGE_KEY = 'offset';
+
 // screen : clé stable de l'écran (« roster.veterans ») ; defaults : { clé: '' | [] | valeur par défaut }.
 // Valeurs : chaînes (choix unique, texte) ou listes de chaînes (choix multiple). '' ou [] = pas de filtre.
-// Renvoie { filters, defaults, set(clé, valeur), setAll(objet), reset(), active } ;
-// active : clés dont la valeur diffère du défaut.
+// Renvoie { filters, defaults, set(clé, valeur), setAll(objet), reset(), active, offset, setOffset } ;
+// active : clés dont la valeur diffère du défaut. La page courante (offset) est dans l'adresse (le retour arrière
+// la retrouve) mais pas dans la mémoire ; tout changement de filtre ou de tri revient à la première page.
 export function useFilters(screen, defaults) {
   const defaultsRef = useRef(defaults);
-  const [filters, setState] = useState(() => fromParams(readHashQuery(), defaults)
-    || fromStore(readStore(`filters.${screen}`), defaults) || { ...defaults });
+  const all = { ...defaults, [PAGE_KEY]: '' };
+  const [filters, setState] = useState(() => {
+    const fromHash = fromParams(readHashQuery(), all);
+    if (fromHash) return fromHash;
+    return { ...(fromStore(readStore(`filters.${screen}`), defaults) || defaults), [PAGE_KEY]: '' };
+  });
   useEffect(() => {
-    replaceHashQuery(toParams(filters, defaultsRef.current));
-    writeStore(`filters.${screen}`, filters);
+    replaceHashQuery(toParams(filters, { ...defaultsRef.current, [PAGE_KEY]: '' }));
+    const { [PAGE_KEY]: _page, ...kept } = filters;
+    writeStore(`filters.${screen}`, kept);
   }, [screen, filters]);
-  const setAll = (next) => setState({ ...defaultsRef.current, ...next });
+  const setAll = (next) => setState({ ...defaultsRef.current, ...next, [PAGE_KEY]: '' });
+  const { [PAGE_KEY]: page, ...values } = filters;
   return {
-    filters,
+    filters: values,
     defaults: defaultsRef.current,
-    set: (key, value) => setState((f) => ({ ...f, [key]: value })),
+    set: (key, value) => setState((f) => ({ ...f, [key]: value, [PAGE_KEY]: '' })),
     setAll,
-    reset: () => setState({ ...defaultsRef.current }),
-    active: Object.keys(defaults).filter((k) => !same(filters[k], defaults[k])),
+    reset: () => setState({ ...defaultsRef.current, [PAGE_KEY]: '' }),
+    active: Object.keys(defaults).filter((k) => !same(values[k], defaults[k])),
+    offset: Math.max(0, Number(page) || 0),
+    setOffset: (o) => { setState((f) => ({ ...f, [PAGE_KEY]: o ? String(o) : '' })); window.scrollTo(0, 0); },
   };
+}
+
+// Tris offerts par le serveur pour un kind (GET /api/registry, lu une fois) ; null tant que non chargé.
+let registryPromise = null;
+export function useSorts(kind) {
+  const [sorts, setSorts] = useState(null);
+  useEffect(() => {
+    let live = true;
+    registryPromise = registryPromise || bridge.registry().catch((e) => { registryPromise = null; throw e; });
+    registryPromise.then((r) => {
+      if (live) setSorts(r.kinds?.find((k) => k.name === kind)?.sorts || []);
+    }).catch(() => { if (live) setSorts([]); });
+    return () => { live = false; };
+  }, [kind]);
+  return sorts;
+}
+
+// Paramètres de tri à envoyer au pont : seulement une clé offerte par le serveur (une clé mémorisée devenue
+// inconnue est ignorée plutôt que de faire échouer la liste).
+export function sortArgs(filters, sorts) {
+  if (!filters.sort || !sorts?.some((s) => s.key === filters.sort)) return {};
+  return filters.direction ? { sort: filters.sort, direction: filters.direction } : { sort: filters.sort };
+}
+
+// Texte du tri appliqué, tel que renvoyé par le serveur : « par score décroissant ».
+export function sortText(applied) {
+  if (!applied) return '';
+  const label = applied.label.length > 1 && applied.label[1] === applied.label[1].toLowerCase()
+    ? applied.label[0].toLowerCase() + applied.label.slice(1) : applied.label;
+  return `par ${label} ${applied.direction === 'desc' ? 'décroissant' : 'croissant'}`;
+}
+
+// Liste paginée d'un kind avec filtres et tri du serveur : la requête attend la liste des tris quand un tri est
+// mémorisé (sinon la première page arriverait dans l'ordre par défaut).
+export function useSortedList(kind, state, filters, page) {
+  const sorts = useSorts(kind);
+  const args = { ...filters, ...sortArgs(state.filters, sorts) };
+  const waiting = sorts === null && Boolean(state.filters.sort);
+  const load = useLoad(() => (waiting ? new Promise(() => {}) : bridge.list(kind, args, state.offset, page)),
+    [kind, JSON.stringify(args), state.offset, waiting]);
+  return { sorts, load };
+}
+
+// Libellé court d'un tri : sans le nom du groupe (« Aptitude Medium » -> « Medium ») ; barLabel retire aussi la
+// précision entre parenthèses, pour le bouton de la barre.
+const short = (s) => (s.group && s.label.startsWith(`${s.group} `) ? s.label.slice(s.group.length + 1) : s.label);
+const barLabel = (s) => short(s).replace(/\s*\(.*\)$/, '');
+
+const DIRECTIONS = [['desc', 'Décroissant'], ['asc', 'Croissant']];
+
+// Choix du tri, dans un panneau sous la barre (même gabarit que les filtres) : tris simples, puis tris groupés
+// (Stat, Aptitude : on choisit l'aptitude), puis le sens.
+function SortPanel({ id, sorts, filters, onChange, onDone, doneText }) {
+  const current = sorts.find((s) => s.key === filters.sort);
+  const direction = filters.direction || current?.direction || '';
+  const groups = [];
+  for (const sort of sorts) {
+    const name = sort.group || '';
+    let group = groups.find((g) => g.name === name);
+    if (!group) { group = { name, items: [] }; groups.push(group); }
+    group.items.push(sort);
+  }
+  return (
+    <div className="fb-panel" id={id}>
+      {groups.map((g) => (
+        <fieldset key={g.name || 'main'}>
+          <legend>{g.name || 'Trier par'}</legend>
+          <div className="fb-options">
+            {!g.name && (
+              <button type="button" aria-pressed={!current} onClick={() => onChange({ sort: '', direction: '' })}>
+                Ordre par défaut</button>
+            )}
+            {g.items.map((s) => (
+              <button key={s.key} type="button" aria-pressed={current?.key === s.key}
+                onClick={() => onChange({ sort: s.key, direction: '' })}>{short(s)}</button>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {current && (
+        <fieldset>
+          <legend>Sens</legend>
+          <div className="fb-options">
+            {DIRECTIONS.map(([v, text]) => (
+              <button key={v} type="button" aria-pressed={direction === v}
+                onClick={() => onChange({ sort: current.key, direction: v === current.direction ? '' : v })}>
+                {text}</button>
+            ))}
+          </div>
+        </fieldset>
+      )}
+      <button type="button" className="primary fb-done" onClick={onDone}>{doneText}</button>
+    </div>
+  );
 }
 
 // Texte appliqué après une courte pause de frappe (ou à la validation).
@@ -123,13 +232,16 @@ function Field({ field, value, onChange, idBase }) {
 // les puces des filtres actifs.
 // state : retour de useFilters ; search : { key, label, placeholder } ; fields : [{ key, label, options:
 // [[valeur, texte]], select?, when?(filters), chip?(valeur, filtres), noChip?, clearTo? }] ;
-// sort : { key, label, options } ;
+// sorts : tris du serveur (useSorts) ; l'état porte alors sort et direction (SORT_DEFAULTS) ; applied : tri
+// renvoyé par le serveur avec la liste (affiché en clair à côté du compteur) ;
 // total, unit : compteur de résultats (« 12 vétérans ») ; children : contenu libre ajouté au panneau.
-export function FilterBar({ id, state, search, fields = [], sort, total, unit = 'résultat(s)', extra, children }) {
-  const [open, setOpen] = useState(false);
-  const { filters, set, reset, active } = state;
+export function FilterBar({ id, state, search, fields = [], sorts, applied, total, unit = 'résultat(s)', extra,
+  children }) {
+  const [panel, setPanel] = useState('');
+  const open = panel === 'filters';
+  const { filters, set, setAll, reset, active } = state;
   const shown = fields.filter((f) => !f.when || f.when(filters));
-  const chipKeys = active.filter((k) => k !== search?.key && k !== sort?.key
+  const chipKeys = active.filter((k) => k !== search?.key && k !== 'sort' && k !== 'direction'
     && shown.some((f) => f.key === k && !f.noChip));
   const chips = chipKeys.flatMap((key) => {
     const field = shown.find((f) => f.key === key);
@@ -143,25 +255,33 @@ export function FilterBar({ id, state, search, fields = [], sort, total, unit = 
   });
   const panelId = `${id}-panel`;
   const hasTotal = total !== undefined && total !== null;
+  const currentSort = sorts?.find((x) => x.key === filters.sort);
+  const sortDirection = filters.direction || currentSort?.direction;
+  const arrow = sortDirection === 'asc' ? '↑' : '↓';
+  const doneText = `Voir ${hasTotal ? `${total} ${unit}` : 'les résultats'}`;
+  const sorted = sortText(applied);
   return (
     <div className="filterbar">
       <div className="fb-top">
         {search && <SearchBox id={`${id}-q`} value={filters[search.key]} onChange={(v) => set(search.key, v)}
           label={search.label} placeholder={search.placeholder} />}
         {shown.length > 0 && (
-          <button type="button" aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}
+          <button type="button" aria-expanded={open} aria-controls={panelId}
+            onClick={() => setPanel(open ? '' : 'filters')}
             aria-label={`Filtres${chips.length ? ` (${chips.length} actif(s))` : ''}`}>
             <Icon name="filter" /><span className="fb-label">Filtres</span>
             {chips.length > 0 && <span className="fb-count" aria-hidden="true">{chips.length}</span>}
           </button>
         )}
-        {sort && (
-          <span className="fb-sort">
-            <label htmlFor={`${id}-sort`} className="sr-only">{sort.label || 'Tri'}</label>
-            <select id={`${id}-sort`} value={filters[sort.key]} onChange={(e) => set(sort.key, e.target.value)}>
-              {sort.options.map(([v, text]) => <option key={v} value={v}>{text}</option>)}
-            </select>
-          </span>
+        {sorts?.length > 0 && (
+          <button type="button" className="fb-sort" aria-expanded={panel === 'sort'} aria-controls={`${id}-sorts`}
+            onClick={() => setPanel(panel === 'sort' ? '' : 'sort')}
+            aria-label={`Tri : ${currentSort ? `${currentSort.label}, ${sortDirection === 'asc' ? 'croissant'
+              : 'décroissant'}` : 'ordre par défaut'}`}>
+            <Icon name="sort" />
+            <span className="fb-sort-text">{currentSort ? barLabel(currentSort) : 'Trier'}</span>
+            {currentSort && <span aria-hidden="true">{arrow}</span>}
+          </button>
         )}
         {extra}
       </div>
@@ -171,14 +291,17 @@ export function FilterBar({ id, state, search, fields = [], sort, total, unit = 
             <Field key={f.key} field={f} value={filters[f.key]} idBase={id} onChange={(v) => set(f.key, v)} />
           ))}
           {children}
-          <button type="button" className="primary fb-done" onClick={() => setOpen(false)}>
-            Voir {hasTotal ? `${total} ${unit}` : 'les résultats'}
-          </button>
+          <button type="button" className="primary fb-done" onClick={() => setPanel('')}>{doneText}</button>
         </div>
+      )}
+      {panel === 'sort' && sorts?.length > 0 && (
+        <SortPanel id={`${id}-sorts`} sorts={sorts} filters={filters} doneText={doneText}
+          onChange={(next) => setAll({ ...filters, ...next })} onDone={() => setPanel('')} />
       )}
       {(hasTotal || chips.length > 0) && (
         <div className="fb-meta">
-          <span className="fb-total" role="status">{hasTotal ? `${total} ${unit}` : ''}</span>
+          <span className="fb-total" role="status">{hasTotal ? `${total} ${unit}` : ''}
+            {hasTotal && sorted ? ` · ${sorted}` : ''}</span>
           {chips.length > 0 && (
             <ul className="fb-chips" aria-label="Filtres actifs">
               {chips.map((c) => (

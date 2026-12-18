@@ -1,13 +1,13 @@
-// Référentiel du jeu (master.mdb) : recherche d'un skill, d'une uma ou d'une carte support, et leur fiche.
-import { bridge } from '../api.js';
+// Référentiel du jeu (master.mdb) : listes par famille (filtres, tris, recherche par nom) et fiches des skills,
+// umas et cartes support.
+import { bridge, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, PageHead, Segments, TableWrap, freshnessAt,
-  useLoad,
+  APTITUDE_LABELS, Back, Empty, Fresh, Grade, Loaded, PageHead, Pager, Segments, Stars, TableWrap,
+  freshnessAt, useLoad,
 } from '../ui.jsx';
-import { FilterBar, useFilters } from '../filters.jsx';
-import { CardTypeBadge, EffectBadge, EntityBadges, RarityBadge, SkillRarityBadge } from '../badges.jsx';
+import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
+import { CardTypeBadge, EffectBadge, RarityBadge, SkillRarityBadge } from '../badges.jsx';
 
-const KINDS = { skill: 'Skills', uma: 'Umas', support_card: 'Cartes support' };
 const DURATION = { permanent: 'permanente', instant: 'instantanée', unknown: 'inconnue' };
 const FLAG_LABELS = {
   depends_on_position: 'dépend de la position', depends_on_other_runner: 'dépend d\'une autre coureuse',
@@ -23,49 +23,120 @@ function RefEmptyHint() {
   );
 }
 
-function SearchPage({ kind }) {
-  const state = useFilters('ref.search', { q: '' });
-  const q = state.filters.q;
-  const kinds = kind ? [kind] : Object.keys(KINDS);
-  const status = useLoad(() => bridge.list('skill', {}, 0, 1), []);
-  const results = useLoad(() => (q ? bridge.search(q, kinds, 30) : Promise.resolve(null)), [q, kind]);
-  const empty = status.data && !freshnessAt(status.data.freshness);
-  const items = results.data?.items || [];
+// Onglets du référentiel : chaque famille se consulte d'emblée (liste paginée du serveur, filtres et tris du
+// serveur), la recherche par nom reste dans la barre. Courses, CM, scénarios et facteurs n'ont pas de fiche.
+const SKILL_RARITIES = [['1', 'Normal'], ['2', 'Doré'], ['3', 'Unique (3)'], ['4', 'Unique (4)'],
+  ['5', 'Unique (5)'], ['6', 'Rareté 6 (sens non établi)']];
+const PAGE = 50;
+const STYLE_OPTIONS = ['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_LABELS[k]]);
+const DISTANCE_OPTIONS = ['sprint', 'mile', 'medium', 'long'].map((k) => [k, APTITUDE_LABELS[k]]);
+const SURFACE_OPTIONS = [['turf', APTITUDE_LABELS.turf], ['dirt', APTITUDE_LABELS.dirt]];
+const CARD_TYPES = [['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'], ['guts', 'Guts'],
+  ['wit', 'Wit']];
+
+function ownedUma(o) {
+  return o ? `possédée · ${o.rarity} étoile${o.rarity > 1 ? 's' : ''} · éveil ${o.talent_level}` : '';
+}
+
+function ownedCard(o) {
+  return o ? `possédée · niv. ${o.level}/${o.max_level} · LB ${o.limit_break_count}` : '';
+}
+
+const TABS = {
+  skill: {
+    title: 'Skills', unit: 'skill(s)', link: true,
+    fields: [{ key: 'rarity', label: 'Rareté', options: SKILL_RARITIES },
+      { key: 'style', label: 'Style exigé', options: STYLE_OPTIONS },
+      { key: 'distance', label: 'Distance exigée', options: DISTANCE_OPTIONS },
+      { key: 'surface', label: 'Surface exigée', options: SURFACE_OPTIONS }],
+    row: (it) => ({ side: it.need_skill_point != null ? `${it.need_skill_point} pts` : '',
+      meta: <><SkillRarityBadge rarity={it.rarity} />
+        {it.description && <span className="clamp">{it.description}</span>}</> }),
+  },
+  uma: {
+    title: 'Umas', unit: 'uma(s)', link: true,
+    fields: [{ key: 'rarity', label: 'Étoiles de départ', options: [['1', '1'], ['2', '2'], ['3', '3']] }],
+    row: (it) => ({ side: <Stars count={it.default_rarity} />, meta: ownedUma(it.owned) }),
+  },
+  support_card: {
+    title: 'Cartes', unit: 'carte(s)', link: true,
+    fields: [{ key: 'rarity', label: 'Rareté', options: [['3', 'SSR'], ['2', 'SR'], ['1', 'R']] },
+      { key: 'type', label: 'Type', options: CARD_TYPES }],
+    row: (it) => ({ meta: <><RarityBadge rarity={it.rarity} />
+      <CardTypeBadge typeLabel={it.type_label} supportCardType={it.support_card_type} />
+      {it.owned && <span>{ownedCard(it.owned)}</span>}</> }),
+  },
+  race: {
+    title: 'Courses', unit: 'course(s)',
+    fields: [{ key: 'surface', label: 'Surface', options: SURFACE_OPTIONS }],
+    row: (it) => ({ side: it.distance ? `${it.distance} m` : '',
+      meta: [it.track_name, APTITUDE_LABELS[it.surface] || it.surface].filter(Boolean).join(' · ') }),
+  },
+  cm: {
+    title: 'CM', unit: 'CM',
+    fields: [{ key: 'surface', label: 'Surface', options: SURFACE_OPTIONS }],
+    row: (it) => ({ side: formatDay(it.start_at),
+      meta: [it.track_name, it.distance ? `${it.distance} m` : '', APTITUDE_LABELS[it.surface] || it.surface]
+        .filter(Boolean).join(' · ') }),
+  },
+  scenario: {
+    title: 'Scénarios', unit: 'scénario(s)', fields: [],
+    row: (it) => ({ meta: it.start_at ? `depuis le ${formatDay(it.start_at)}` : '' }),
+  },
+  factor: {
+    title: 'Facteurs', unit: 'facteur(s)',
+    fields: [{ key: 'stars', label: 'Étoiles', options: [['1', '1'], ['2', '2'], ['3', '3']] },
+      { key: 'factor_type', label: 'Famille', options: [['1', 'Stats (bleues)'], ['2', 'Aptitudes (roses)']] }],
+    row: (it) => ({ side: <Stars count={it.stars} />,
+      meta: { 1: 'stats (bleue)', 2: 'aptitudes (rose)' }[it.factor_type] || '' }),
+  },
+};
+
+function RefList({ kind }) {
+  const tab = TABS[kind];
+  const defaults = { name: '', ...Object.fromEntries(tab.fields.map((f) => [f.key, ''])), ...SORT_DEFAULTS };
+  const state = useFilters(`ref.${kind}`, defaults);
+  const { sort: _sort, direction: _direction, ...filters } = state.filters;
+  const { sorts, load } = useSortedList(kind, state, filters, PAGE);
+  const empty = load.data && !freshnessAt(load.data.freshness);
   return (
     <>
-      <PageHead title="Référentiel" subtitle="Skills, umas et cartes support du jeu (serveur Global)." />
-      <Segments base="ref" current={kind} label="Type d'objet"
-        items={[['', 'Tout'], ['skill', 'Skills'], ['uma', 'Umas'], ['support_card', 'Cartes']]} />
-      <FilterBar id="ref" state={state} search={{ key: 'q', label: 'Nom à chercher', placeholder: 'Nom en anglais' }}
-        total={results.data && q ? items.length : undefined} unit="résultat(s)" />
-      {status.error && <ErrorBox error={status.error} onRetry={status.reload} />}
+      <FilterBar id={`ref-${kind}`} state={state} fields={tab.fields} sorts={sorts} applied={load.data?.sort}
+        total={load.data?.total} unit={tab.unit}
+        search={{ key: 'name', label: 'Nom à chercher', placeholder: 'Nom en anglais' }} />
       {empty && <RefEmptyHint />}
-      {results.error && <ErrorBox error={results.error} onRetry={results.reload} />}
-      {results.loading && q && <Loading />}
-      {results.data && (items.length === 0 ? <Empty>Aucun résultat pour « {q} ».</Empty> : (
-        kinds.map((k) => {
-          const list = items.filter((it) => it.kind === k);
-          if (!list.length) return null;
-          return (
-            <section key={k}>
-              {kinds.length > 1 && <h2 className="section-title">{KINDS[k]}</h2>}
-              <ul className="rows links">
-                {list.map((it) => (
-                  <li key={`${k}-${it.id}`}>
-                    <a href={`#/ref/${k}/${it.id}`}>
-                      <span className="row-head"><strong>{it.label}</strong></span>
-                      <span className="row-meta badges"><EntityBadges kind={k} item={it} />
-                        {it.snippet && <span className="clamp">{it.snippet}</span>}</span>
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          );
-        })
-      ))}
-      {status.data && <div className="minor"><Fresh label="Référentiel" at={freshnessAt(status.data.freshness)} />
-      </div>}
+      <Loaded load={load}>{(data) => (
+        <>
+          {data.items.length === 0 ? (!empty && <Empty>Aucun résultat pour ces filtres.</Empty>) : (
+            <ul className={tab.link ? 'rows links' : 'rows'}>
+              {data.items.map((it) => {
+                const { side, meta } = tab.row(it);
+                const body = (
+                  <>
+                    <span className="row-head"><strong>{it.name || `${kind} ${it.id}`}</strong>
+                      {side ? <span className="row-side">{side}</span> : null}</span>
+                    {meta ? <span className="row-meta badges">{meta}</span> : null}
+                  </>
+                );
+                return <li key={it.id}>{tab.link ? <a href={`#/ref/${kind}/${it.id}`}>{body}</a> : body}</li>;
+              })}
+            </ul>
+          )}
+          <Pager offset={state.offset} limit={PAGE} total={data.total} onChange={state.setOffset} />
+          <div className="minor"><Fresh label="Référentiel" at={freshnessAt(data.freshness)} /></div>
+        </>
+      )}</Loaded>
+    </>
+  );
+}
+
+function RefPage({ kind }) {
+  return (
+    <>
+      <PageHead title="Référentiel" subtitle="Données du jeu, serveur Global." />
+      <Segments base="ref" current={kind} label="Familles du référentiel"
+        items={Object.entries(TABS).map(([k, t]) => [k, t.title])} />
+      <RefList key={kind} kind={kind} />
     </>
   );
 }
@@ -348,9 +419,9 @@ function SupportSheet({ id, back }) {
 
 export default function Reference({ path }) {
   const [kind = '', id] = path;
-  const back = <Back href={`#/ref/${kind}`} history>Retour</Back>;
+  const back = <Back href={`#/ref/${kind}`} history>{TABS[kind]?.title || 'Retour'}</Back>;
   if (id && kind === 'skill') return <SkillSheet id={id} back={back} />;
   if (id && kind === 'uma') return <UmaSheet id={id} back={back} />;
   if (id && kind === 'support_card') return <SupportSheet id={id} back={back} />;
-  return <SearchPage kind={KINDS[kind] ? kind : ''} />;
+  return <RefPage kind={TABS[kind] ? kind : 'skill'} />;
 }

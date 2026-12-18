@@ -133,9 +133,30 @@ cités (200 au plus ; un vétéran est nommé par sa carte), vide sans référen
 Kinds de portée `account` (`roster/tools.py`) : `owned_uma`, `owned_support`, `veteran` (list, get, search).
 Filtres de `veteran` : `status` (`in_game` par défaut, `left`, `all`), `card_id`, `min_score`, `distance` et
 `distance_min`, `style` et `style_min`, `ground` et `ground_min` (lettre ou nombre, A par défaut), `tag`,
-`skill_id`, `factor_id` (facteur propre). Tri par identifiant, jamais par une note.
+`skill_id`, `factor_id` (facteur propre).
 Les trois kinds acceptent aussi `name` (nom de la carte, de la tenue ou du personnage contient) ; la recherche
-accepte un identifiant ou un nom.
+accepte un identifiant ou un nom. Filtres de niveau : `owned_support` accepte `min_level` et `max_level` (niveau de
+la carte, entiers de 1 à 999, minimum au plus égal au maximum) et `at_max_level` (`yes` : `level` = `max_level`,
+niveau maximal permis par les limit breaks actuels ; `no` : pas encore), en plus de `min_limit_break`, `rarity`,
+`type`, `hint_skill_id` ; `owned_uma` accepte `min_rarity` (étoiles) et `min_talent_level` (éveil), de 1 à 5.
+
+Tris (`sort`, `direction` de l'outil `list` ; voir `architecture.md`). Sans tri, ordre par identifiant. Un tri porte
+sur une valeur stockée ou lue dans le référentiel, jamais sur une note calculée par Paddock ; égalités départagées par
+identifiant, valeurs absentes (nom d'une carte sans référentiel) en dernier.
+
+- `veteran` : `rank_score` score du jeu (décroissant), `created_at` date de la run (décr.), `name` (croissant), `speed`,
+  `stamina`, `power`, `guts`, `wiz` (décr., groupe « Stat »), `stats_total` somme des cinq (décr.), `apt_turf`,
+  `apt_dirt`, `apt_short`, `apt_mile`, `apt_middle`, `apt_long`, `apt_front`, `apt_pace`, `apt_late`, `apt_end` (décr. :
+  S d'abord, groupe « Aptitude »), `best_distance` et `best_style` (meilleure lettre parmi les quatre distances ou les
+  quatre styles, décr.)
+- `owned_uma` : `name`, `rarity` étoiles (décr.), `talent_level` éveil (décr.), `obtained_at` (décr.)
+- `owned_support` : `name`, `rarity` (décr.), `type` (ordre Speed, Stamina, Power, Guts, Wit ; types non libellés en
+  dernier), `limit_break` (décr.), `level` (décr.), `obtained_at` (décr.)
+
+Nom : celui du personnage, puis le nom complet de la carte (qui commence par la tenue entre crochets), casse
+ignorée ; trier sur le nom complet seul rangerait les cartes par tenue. Les aptitudes sont stockées en entiers
+1 (G) à 8 (S) : le tri décroissant met S d'abord. Temps mesurés sur une base réelle (109 vétérans, 218 cartes,
+43 umas) : 2 à 5 ms par page de 50, tri par nom compris ; aucun index ajouté.
 
 Noms (`roster/names.py`) : chaque réponse garde les identifiants et ajoute à côté les noms lus dans le référentiel :
 carte (`name`, `title`, `chara_id`, `chara_name`), skills (`name`), facteurs (`name`, `factor_type` brut, `stars`),

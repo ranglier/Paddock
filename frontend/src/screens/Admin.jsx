@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api, formatDate } from '../api.js';
 import { PageHead } from '../ui.jsx';
+import ArtAdmin from './ArtAdmin.jsx';
 import Updates from './Updates.jsx';
 
 const EMPTY = { username: '', display_name: '', password: '', role: 'user' };
@@ -88,6 +89,8 @@ export default function Admin({ me }) {
           </label>
         )}
       </section>
+
+      <ArtAdmin />
 
       <section className="card">
         <h2>Comptes</h2>

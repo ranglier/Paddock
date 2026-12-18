@@ -70,6 +70,29 @@ cherche dans le nom. Chaque réponse porte `freshness` (date, SHA-256 et numéro
 `search` porte `kind`, `id`, `label`, `snippet` et, pour les badges de l'interface, `rarity` (skill), `rarity`,
 `type_label` et `support_card_type` (support_card), `default_rarity` (uma).
 
+Tris de `list` (`sort`, `direction`, voir `architecture.md` ; sans tri : ordre par identifiant, par date de début
+pour `cm`, par `sort_id` pour `scenario`) :
+
+- `skill` : `name` (croissant), `rarity` (décroissant), `cost` coût en points de skill (`need_skill_point`, croissant ;
+  sans coût, comme les uniques, en dernier)
+- `uma` : `name` (personnage, puis nom complet), `rarity` étoiles de départ (décr.)
+- `support_card` : `name` (personnage, puis nom complet), `rarity` (décr.), `type` (Speed, Stamina, Power, Guts, Wit ;
+  types non libellés en dernier)
+- `character` : `name`
+- `factor` : `name`, `stars` (décr.)
+- `race` : `name`, `distance` (croissant)
+- `cm` : `start_at` (décr.), `name`
+- `scenario` : `name`, `start_at` (décr.)
+
+Non offerts : grade d'une course (code brut, ordre non établi), date de sortie d'une uma ou d'une carte
+(`start_at` de master.mdb, non vérifiée pour le serveur Global). `doc_section` n'a pas de tri (ordre du document).
+Filtre de nom et tri se combinent : le filtre réduit la liste, le tri la range ; `search` garde son ordre propre
+(identifiant) et ne trie pas. Temps mesurés sur le référentiel réel (1007 skills, 1721 courses) : 3 ms par page.
+
+Les listes `uma` et `support_card` portent `owned` pour chaque objet : ce que le compte du contexte en possède
+(`rarity` et `talent_level` ; `limit_break_count`, `level`, `max_level`), `null` sinon, lu dans le roster de ce seul
+compte ; absent sans compte (tâche du serveur).
+
 - `skill` : `get` accepte l'identifiant ou le nom exact ; un nom porté par plusieurs skills (unique et sa version
   héritée) renvoie la liste `matches`. La réponse ajoute `own_skill_of` (umas qui l'ont en propre, avec le rang),
   `unique_of` et `hint_from` (cartes qui le donnent en indice). Filtres `style`, `distance`, `surface` : la

@@ -7,14 +7,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
-    require_account
+from paddock.core.toolkit import Kind, Sort, SortChoice, Tool, ToolContext, ToolError, clamp_limit, register_kind, \
+    register_tool, require_account
 from paddock.roster import depot, names, queries
 
 
 def _list(kind: str, fn):
-    def handler(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
-        result = fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit))
+    def handler(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+                sort: SortChoice | None = None) -> dict[str, Any]:
+        result = fn(ctx.conn, require_account(ctx), filters or {}, max(0, int(offset or 0)), clamp_limit(limit),
+                    sort)
         return names.page(ctx.conn, kind, result)
     return handler
 
@@ -40,14 +42,22 @@ def _search(fn):
 NAME_HELP = "nom contient (carte, tenue ou personnage ; référentiel importé requis)"
 APTITUDE_HELP = "aptitude minimale, lettre G à S ou nombre 1 à 8 (7 = A, 8 = S) ; A par défaut"
 
+NAME_SORT = Sort("name", "Nom (personnage, puis tenue)")
+APTITUDE_LABELS = {"turf": "Gazon", "dirt": "Terre", "short": "Sprint", "mile": "Mile", "middle": "Medium",
+                   "long": "Long", "front": "Front", "pace": "Pace", "late": "Late", "end": "End"}
+STAT_LABELS = {"speed": "Speed", "stamina": "Stamina", "power": "Power", "guts": "Guts", "wiz": "Wit"}
+
 register_kind(Kind(
     name="owned_uma", scope="account",
     description="Umas possédées par le compte : carte (card_id du jeu, avec nom, tenue et personnage), étoiles "
                 "(rarity), niveau d'éveil (talent_level), date d'obtention. id = card_id.",
     list=_list("owned_uma", queries.list_umas), get=_get("owned_uma", queries.get_uma),
     search=_search(queries.search_umas),
-    filters={"card_id": "identifiant de carte d'uma", "name": NAME_HELP},
+    filters={"card_id": "identifiant de carte d'uma", "name": NAME_HELP,
+             "min_rarity": "étoiles minimales (1 à 5)", "min_talent_level": "niveau d'éveil minimal (1 à 5)"},
     freshness=_freshness("umas"),
+    sorts=(NAME_SORT, Sort("rarity", "Étoiles", "desc"), Sort("talent_level", "Niveau d'éveil", "desc"),
+           Sort("obtained_at", "Date d'obtention", "desc")),
 ))
 
 register_kind(Kind(
@@ -60,8 +70,13 @@ register_kind(Kind(
              "min_limit_break": "nombre minimal de limit breaks (0 à 4)",
              "hint_skill_id": "donne ce skill en indice (référentiel importé requis)",
              "rarity": "rareté de la carte (1, 2, 3)",
-             "type": "type d'entraînement : speed, stamina, power, guts, wit ou command_id"},
+             "type": "type d'entraînement : speed, stamina, power, guts, wit ou command_id",
+             "min_level": "niveau minimal de la carte", "max_level": "niveau maximal de la carte (borne haute)",
+             "at_max_level": "yes : carte à son niveau maximal actuel (level = max_level) ; no : pas encore"},
     freshness=_freshness("supports"),
+    sorts=(NAME_SORT, Sort("rarity", "Rareté", "desc"), Sort("type", "Type (Speed à Wit)"),
+           Sort("limit_break", "Limit breaks", "desc"), Sort("level", "Niveau", "desc"),
+           Sort("obtained_at", "Date d'obtention", "desc")),
 ))
 
 register_kind(Kind(
@@ -84,6 +99,12 @@ register_kind(Kind(
         "factor_id": "porte ce facteur en propre (hors ancêtres)",
     },
     freshness=_freshness("veterans"),
+    sorts=(Sort("rank_score", "Score", "desc"), Sort("created_at", "Date de la run", "desc"), NAME_SORT,
+           *(Sort(k, label, "desc", group="Stat") for k, label in STAT_LABELS.items()),
+           Sort("stats_total", "Total des stats", "desc", group="Stat"),
+           *(Sort(f"apt_{k}", f"Aptitude {label}", "desc", group="Aptitude") for k, label in APTITUDE_LABELS.items()),
+           Sort("best_distance", "Meilleure aptitude de distance", "desc", group="Aptitude"),
+           Sort("best_style", "Meilleure aptitude de style", "desc", group="Aptitude")),
 ))
 
 

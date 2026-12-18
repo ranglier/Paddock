@@ -68,6 +68,11 @@ l'en-tête `Host` de chaque requête. `PADDOCK_TEST_MODE=1` lève cette exigence
 | `PADDOCK_NOTIFY_TOKEN_FILE` | fichier du jeton de notification (`Authorization: Bearer`) | aucun |
 | `PADDOCK_DOC_HOSTS` | hôtes autorisés pour les documents de référence, en plus de `docs.google.com` (virgules) | aucun |
 | `PADDOCK_UMAMOE_API_KEY_FILE` ou `PADDOCK_UMAMOE_API_KEY` | clé API uma.moe (outil `parent_search`) | aucune |
+| `PADDOCK_ART_ENABLED` | récupération des illustrations (`false` : aucun appel, cache servi) | `true` |
+| `PADDOCK_ART_PRELOAD` | préchargement lent des illustrations en tâche de fond | `true` |
+| `PADDOCK_ART_PRELOAD_INTERVAL` | secondes entre deux images préchargées, plancher 5 | 20 |
+| `PADDOCK_ART_PER_MINUTE`, `PADDOCK_ART_PER_DAY` | plafonds de téléchargement d'illustrations | 20, 1000 |
+| `PADDOCK_ART_HOSTS` | hôtes permis pour les illustrations, en plus de `assets.uma.moe` (virgules) | aucun |
 
 Toute variable `PADDOCK_X` secrète peut être lue dans un fichier avec `PADDOCK_X_FILE` (secret Docker). Les
 variables de la veille, de la notification, de uma.moe et de `PADDOCK_REF_UPLOAD` sont passées par l'exemple
@@ -205,7 +210,8 @@ Paddock tourne) et garde les `PADDOCK_BACKUP_KEEP` plus récentes. Pour une sauv
 crontab de l'hôte suffit, par exemple `15 3 * * * cd <dossier de paddock> && docker compose exec -T paddock python
 -m paddock backup`. Ces copies restent dans le volume : les recopier hors de la machine. La base et les sauvegardes
 sont créées en 0600 (dossier `backups` en 0700), lisibles du seul compte du serveur ; une base existante plus
-ouverte est resserrée au démarrage.
+ouverte est resserrée au démarrage. Le cache des illustrations (`/data/art`) n'est pas sauvegardé : il se
+reconstruit depuis la source (`docs/fr/images.md`).
 
 Restauration (Paddock arrêté) :
 

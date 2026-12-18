@@ -4,11 +4,18 @@ import {
   AptitudeList, CardTypeBadge, EffectBadge, Grade, KindBadge, LimitBreak, RarityBadge, SkillRarityBadge, StatLine,
   StatPill, UmaStars,
 } from '../badges.jsx';
+import { bridge } from '../api.js';
+import { SupportArt, UmaArt } from '../art.jsx';
 import { FilterBar, useFilters } from '../filters.jsx';
 import { RowActions } from '../links.jsx';
-import { Back, PageHead } from '../ui.jsx';
+import { Back, PageHead, useLoad } from '../ui.jsx';
 
-const DEMO_DEFAULTS = { q: '', family: '', grade: [], sort: 'recent' };
+const DEMO_DEFAULTS = { q: '', family: '', grade: [], sort: '', direction: '' };
+// Démonstration seulement : sur un écran réel, les tris viennent du serveur (useSorts).
+const DEMO_SORTS = [{ key: 'recent', label: 'Date', direction: 'desc', group: null },
+  { key: 'name', label: 'Nom', direction: 'asc', group: null },
+  { key: 'apt_a', label: 'Aptitude A', direction: 'desc', group: 'Aptitude' },
+  { key: 'apt_b', label: 'Aptitude B', direction: 'desc', group: 'Aptitude' }];
 
 function DemoFilters() {
   const state = useFilters('palette.demo', DEMO_DEFAULTS);
@@ -19,7 +26,32 @@ function DemoFilters() {
         { key: 'family', label: 'Famille', options: [['', 'Toutes'], ['a', 'Famille A'], ['b', 'Famille B']] },
         { key: 'grade', label: 'Lettre', options: ['S', 'A', 'B', 'C'].map((g) => [g, g]) },
       ]}
-      sort={{ key: 'sort', options: [['recent', 'Plus récents'], ['name', 'Nom']] }} />
+      sorts={DEMO_SORTS} />
+  );
+}
+
+// Illustrations : premières umas et cartes du référentiel, servies par Paddock ; repli neutre si l'image manque.
+function DemoArt() {
+  const load = useLoad(() => Promise.all([bridge.list('uma', {}, 0, 3), bridge.list('support_card', {}, 0, 3)]), []);
+  const [umas, cards] = load.data ? load.data.map((page) => page.items || []) : [[], []];
+  return (
+    <>
+      <ul className="rows">
+        {umas.map((u) => (
+          <li key={`u${u.id}`} className="art-row"><UmaArt cardId={u.id} name={u.name} />
+            <span className="art-text"><strong>{u.name}</strong></span></li>
+        ))}
+        {cards.map((c) => (
+          <li key={`c${c.id}`} className="art-row"><SupportArt id={c.id} name={c.name} />
+            <span className="art-text"><strong>{c.name}</strong></span></li>
+        ))}
+        <li className="art-row"><UmaArt cardId={null} name="Exemple sans image" />
+          <span className="art-text"><strong>Exemple sans image</strong>
+            <span className="muted small"> repli neutre</span></span></li>
+      </ul>
+      <h3>En tête de fiche</h3>
+      {umas.slice(0, 2).map((u) => <UmaArt key={`lg${u.id}`} cardId={u.id} name={u.name} size="lg" />)}
+    </>
   );
 }
 
@@ -88,6 +120,12 @@ export default function Palette() {
         <p className="badges"><UmaStars count={3} /><UmaStars count={5} /></p>
         <p className="badges">{['skill', 'uma', 'support_card', 'veteran', 'preparation', 'note'].map((k) => (
           <KindBadge key={k} kind={k} />))}</p>
+      </section>
+
+      <section className="card">
+        <h2>Illustrations</h2>
+        <DemoArt />
+        <p className="muted small">Vignette de 40 px à gauche des lignes, grande image en tête de fiche.</p>
       </section>
 
       <section className="card">

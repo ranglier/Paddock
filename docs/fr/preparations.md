@@ -225,7 +225,9 @@ l'export, sans fuseau, voir `docs/fr/roster.md`).
 ## 3. Kind `preparation` (portée account)
 
 - `list(filters, offset, limit)` → `{"items": [...], "total": n, "offset": 0, "limit": 25}` ; tri par date de
-  modification décroissante, puis identifiant. Filtre : `state` (`draft`, `in_progress`, `done`).
+  modification décroissante, puis identifiant. Filtre : `state` (`draft`, `in_progress`, `done`). Tris (`sort`,
+  `direction`, voir `architecture.md`) : `updated_at` (décroissant), `title` (casse ignorée), `cm_date` (date de
+  début de la cible libre, sinon du CM du référentiel ; décroissant ; sans date en dernier).
 
   ```json
   {"id": 12, "title": "CM de test, Pace Chaser", "state": "in_progress", "state_label": "en cours",

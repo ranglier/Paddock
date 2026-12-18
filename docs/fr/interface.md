@@ -17,8 +17,10 @@ dépendance. Construction : `cd frontend && node build.mjs` (voir `installation.
   des champs et boutons (`--field-line`) à 3:1 sur le fond.
 - Des faits : l'interface n'ajoute ni note, ni classement, ni recommandation. Un tri proposé est un tri sur une
   valeur servie (score du jeu, date, nom), présenté comme tel.
-- Aucune image, icône ou texte tiré du jeu. Les pictogrammes de `icons.jsx` sont des traits dessinés pour Paddock.
-  Polices du système uniquement (aucune police téléchargée).
+- Aucune image, icône ou texte tiré du jeu dans le dépôt. Les pictogrammes de `icons.jsx` sont des traits dessinés
+  pour Paddock. Seule exception à l'écran : les illustrations des umas et des cartes, servies par Paddock derrière la
+  session (`art.jsx`, `docs/fr/images.md`), jamais chargées depuis un autre site. Polices du système uniquement
+  (aucune police téléchargée).
 - Les catégories affichées (rareté, type, famille d'effet) viennent des champs servis par l'API ; une valeur
   inconnue s'affiche telle quelle, en neutre, jamais devinée.
 
@@ -112,6 +114,8 @@ composants : c'est la page à ouvrir pour valider ou ajuster les teintes.
 - Boutons : neutre par défaut, `primary` (accent, une par écran), `danger`, `ghost`, `small`, `wide` (pleine
   largeur), `icon-button`, `quick` (action d'une ligne, 44 px) ; `a.button` pour un lien présenté en bouton.
 - `hide-phone` : masqué sous 720 px.
+- Illustrations : `art`, `art-sm`, `art-md`, `art-lg`, `art-empty` (repli), `art-row` et `art-text` (ligne avec
+  vignette à gauche).
 
 ## Composants
 
@@ -142,6 +146,30 @@ Autres briques : `useLoad`, `Loaded`, `Loading`, `ErrorBox`, `Empty`, `Fresh`, `
 
 Constantes reprises : `STAT_KEYS`, `STAT_LABELS`, `APTITUDE_LABELS`, `SUPPORT_RARITY`, `KIND_LABELS`.
 
+### Illustrations (`art.jsx`)
+
+- `<UmaArt cardId name size>` : uma ; `cardId` = `id` du kind `uma`, `card_id` d'une uma possédée ou d'un vétéran
+- `<SupportArt id name size mark>` : carte support ; `id` = `id` du kind `support_card`, `support_card_id` d'une carte
+  possédée ; `mark` remplace l'initiale du repli (par exemple l'abréviation du type)
+- `size` : `sm` (40 px, vignette, listes), `md` (56 px, vignette), `lg` (grande image, 280 x 240 px au plus, en tête
+  de fiche) ; `artUrl(kind, id, variant)` donne l'adresse
+
+Chargement différé (`loading="lazy"`), dimensions fixées par la classe (aucun saut de mise en page), texte
+alternatif = nom. Image absente ou en échec : en `sm` et `md`, carré gris neutre avec l'initiale du nom (sans le
+titre entre crochets) ; en `lg`, rien (pas de grand cadre vide). Le navigateur note une erreur de console pour une
+image absente (404) : elle est attendue, pas une anomalie de l'écran.
+
+Pose dans les listes (Roster, Référentiel, recherche) : vignette `sm` à gauche de chaque ligne, le contenu habituel à
+droite, sans autre changement de la ligne :
+
+```jsx
+<a href={href} className="art-row"><UmaArt cardId={u.card_id} name={u.name} />
+  <span className="art-text"><span className="row-head">…</span><p className="row-meta">…</p></span></a>
+```
+
+Pose sur une fiche : `<UmaArt cardId={card.id} name={card.name} size="lg" />` (ou `SupportArt`) juste sous
+`PageHead`, avant le contenu utile en jeu. Une seule illustration par fiche ; pas de vignette dans les tableaux.
+
 ### Liens croisés et actions rapides (`links.jsx`)
 
 - `entityHref(kind, id, ctx)` : adresse de la fiche : `skill`, `uma`, `owned_uma`, `support_card`, `owned_support`,
@@ -159,34 +187,61 @@ le retour arrière du navigateur ou par `<Back history>` : la liste retrouve ses
 ### Barre d'outils de liste (`filters.jsx`)
 
 ```jsx
-const DEFAULTS = { name: '', status: 'in_game', tag: '', distance: '', distance_min: 'A' };
+const DEFAULTS = { name: '', status: 'in_game', distance: '', distance_min: 'A', ...SORT_DEFAULTS };
 const state = useFilters('roster.veterans', DEFAULTS);
-const load = useLoad(() => bridge.list('veteran', toBridge(state.filters), offset, PAGE),
-  [JSON.stringify(state.filters), offset]);
-<FilterBar id="vf" state={state} total={load.data?.total} unit="vétéran(s)"
+const { sorts, load } = useSortedList('veteran', state, bridgeFilters(state.filters), PAGE);
+<FilterBar id="vf" state={state} total={load.data?.total} unit="vétéran(s)" sorts={sorts} applied={load.data?.sort}
   search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }}
   fields={[{ key: 'status', label: 'Présence', options: [['in_game', 'En jeu'], ['left', 'Sortis'], ['all', 'Tous']],
              clearTo: 'in_game' },
            { key: 'distance', label: 'Distance', options: DISTANCES, chip: (v, f) => `${v} ${f.distance_min}+` },
            { key: 'distance_min', label: 'Aptitude', options: GRADES, clearTo: 'A', noChip: true,
              when: (f) => Boolean(f.distance) }]} />
+<Pager offset={state.offset} limit={PAGE} total={load.data?.total} onChange={state.setOffset} />
 ```
 
 - Une ligne : champ de recherche (loupe), bouton Filtres (pictogramme, libellé dès 720 px, compteur des filtres
-  actifs en accent), tri facultatif (`sort`), élément libre à droite (`extra`, par exemple une bascule de vue).
-  Dessous : nombre de résultats, puces des filtres actifs (toucher pour retirer), « Tout effacer ».
+  actifs en accent), bouton de tri, élément libre à droite (`extra`, par exemple une bascule de vue).
+  Dessous : nombre de résultats et tri appliqué en clair (« 109 vétéran(s) · par score décroissant », d'après le
+  champ `sort` de la réponse), puces des filtres actifs (toucher pour retirer), « Tout effacer ».
 - Le panneau de filtres s'ouvre à la demande sous la barre ; choix en boutons à bascule (jusqu'à 8 options), liste
   déroulante au-delà (ou `select: true`) ; « Voir n résultats » le referme.
-- `useFilters(screen, defaults)` → `{ filters, defaults, set, setAll, reset, active }`. Valeur `''` ou `[]` : pas de
-  filtre ; une liste donne un choix multiple. Champ : `when(filters)` (affiché selon un autre), `chip(valeur,
-  filtres)` (texte de la puce), `noChip` (pas de puce propre, par exemple une aptitude minimale reprise par la puce
-  de la distance), `clearTo` (valeur rendue quand on retire la puce).
-- État reflété dans l'ancre (`#/roster/veterans?status=left&tag=candidate`) par `replaceState`, et mémorisé par
-  écran et par compte (`storage.js`, clé `filters.<screen>`). Priorité au montage : ancre, mémoire, défauts.
-- Branchée sur : Roster (vétérans, umas, cartes), Référentiel (recherche), Notes (recherche). Les filtres offerts
-  sont ceux du serveur (`GET /api/registry`), inchangés. Préparations : l'état reste en onglets (`Segments`).
-- Les kinds ne trient pas aujourd'hui : aucun tri n'est proposé sur une liste paginée. Un tri demande une évolution
-  du kind (test d'abord), sinon il ne trierait que la page affichée.
+- `useFilters(screen, defaults)` → `{ filters, defaults, set, setAll, reset, active, offset, setOffset }`. Valeur
+  `''` ou `[]` : pas de filtre ; une liste donne un choix multiple. Champ : `when(filters)` (affiché selon un autre),
+  `chip(valeur, filtres)` (texte de la puce), `noChip` (pas de puce propre, par exemple une aptitude minimale reprise
+  par la puce de la distance), `clearTo` (valeur rendue quand on retire la puce).
+- État reflété dans l'ancre (`#/roster/veterans?status=left&sort=apt_middle`) par `replaceState`, et mémorisé par
+  écran et par compte (`storage.js`, clé `filters.<screen>`). Priorité au montage : ancre, mémoire, défauts. La page
+  courante (`offset`) est dans l'ancre seulement (le retour arrière retrouve la page et la position) ; tout
+  changement de filtre ou de tri revient à la première page.
+
+#### Tri
+
+- Les tris sont ceux du serveur (`Kind.sorts`, servis par `GET /api/registry`, lus une fois par `useSorts(kind)`) :
+  l'interface n'en recopie aucune liste. Les listes sont paginées : le tri est toujours fait par le serveur
+  (`sort`, `direction` du pont), jamais dans le navigateur.
+- Un seul contrôle dans la barre : bouton neutre de 44 px (pictogramme de tri, libellé court du tri courant, flèche
+  du sens ; « Trier » sans tri choisi). Le libellé se coupe sur téléphone (132 px au plus). Pas de couleur en plus :
+  bord accent quand le panneau est ouvert, comme le bouton Filtres.
+- Le choix se fait dans un panneau sous la barre (même gabarit que les filtres, un seul des deux ouvert) : « Trier
+  par » (dont « Ordre par défaut »), puis un groupe par `group` du serveur (« Stat », « Aptitude » : choisir
+  l'aptitude, libellé sans le nom du groupe), puis « Sens » (Décroissant, Croissant) quand un tri est choisi.
+- État : clés `sort` et `direction` (`SORT_DEFAULTS`) dans `useFilters` ; `direction` vide = sens par défaut de la
+  clé. `sortArgs(filters, sorts)` n'envoie qu'une clé offerte par le serveur (une clé mémorisée devenue inconnue est
+  ignorée). `useSortedList(kind, state, filtres, page)` attend la liste des tris quand un tri est mémorisé.
+- Un tri est un fait (ordre sur une valeur servie) : l'en-tête le dit tel quel, sans « meilleurs » ni rang.
+- Branchée sur : Roster (vétérans, umas, cartes), Référentiel (un onglet par famille), Notes (recherche),
+  Préparations (tri seul). La file de revue des notes garde son ordre (file d'hygiène).
+
+### Référentiel (`screens/Reference.jsx`)
+
+Onglets Skills, Umas, Cartes, Courses, CM, Scénarios, Facteurs (`Segments`, défilement horizontal sur téléphone) :
+chaque onglet affiche d'emblée la liste paginée du kind (`list`), avec sa recherche par nom, ses filtres et ses tris ;
+état mémorisé par onglet (`ref.<kind>`). Skills, umas et cartes ouvrent leur fiche ; les autres n'en ont pas. Les umas
+et cartes possédées par le compte portent une mention grise (« possédée · niv. 45/50 · LB 2 »), d'après `owned`.
+Filtres non proposés : type d'effet d'un skill (libellés des codes servis seulement dans la fiche) et indice d'une
+carte (identifiant de skill ; on y arrive par la fiche du skill). La recherche dans toutes les familles reste la
+recherche globale.
 
 ### Recherche globale (`GlobalSearch.jsx`)
 

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { bridge, formatAge, formatDay } from '../api.js';
 import { Back, Empty, ErrorBox, Loaded, Loading, PageHead, Pager, Segments, useLoad } from '../ui.jsx';
-import { FilterBar, useFilters } from '../filters.jsx';
+import { FilterBar, SORT_DEFAULTS, sortArgs, useFilters, useSorts } from '../filters.jsx';
 
 const PAGE = 20;
 const LINK_LABELS = { skill: 'skill', uma: 'uma', support_card: 'carte', track: 'piste', cm: 'CM',
@@ -125,14 +125,19 @@ function ReviewQueue() {
 }
 
 function Search() {
-  const state = useFilters('notes.search', { q: '' });
+  const state = useFilters('notes.search', { q: '', ...SORT_DEFAULTS });
   const query = state.filters.q;
-  const notes = useLoad(() => (query ? bridge.list('note', { query }, 0, PAGE) : Promise.resolve(null)), [query]);
+  const sorts = useSorts('note');
+  const sorting = sortArgs(state.filters, sorts);
+  const waiting = sorts === null && Boolean(state.filters.sort);
+  const notes = useLoad(() => (query && !waiting ? bridge.list('note', { query, ...sorting }, state.offset, PAGE)
+    : Promise.resolve(null)), [query, JSON.stringify(sorting), state.offset, waiting]);
   const docs = useLoad(() => (query ? bridge.tool('doc_search', { query, limit: 10 }) : Promise.resolve(null)),
     [query]);
   return (
     <>
-      <FilterBar id="kn" state={state}
+      <FilterBar id="kn" state={state} sorts={query ? sorts : null} applied={notes.data?.sort}
+        total={query ? notes.data?.total : undefined} unit="note(s)"
         search={{ key: 'q', label: 'Chercher dans les notes et les textes de référence',
           placeholder: 'Mots à chercher' }} />
       {query && (
@@ -142,6 +147,8 @@ function Search() {
           {notes.loading && <Loading />}
           {notes.data && (notes.data.items.length === 0 ? <Empty>Aucune note.</Empty>
             : notes.data.items.map((n) => <NoteCard key={n.id} note={n} onReviewed={() => notes.reload()} />))}
+          {notes.data && <Pager offset={state.offset} limit={PAGE} total={notes.data.total}
+            onChange={state.setOffset} />}
           <h2 className="section-title">Textes de référence</h2>
           {docs.error && <ErrorBox error={docs.error} onRetry={docs.reload} />}
           {docs.loading && <Loading />}

@@ -172,6 +172,14 @@ Kinds : `note` (portée compte : faits et règles) et `doc_section` (portée ré
 
 Réponses bornées : textes coupés à 800 caractères dans les listes, pagination par `offset` et `limit`.
 
+Tris de `list` du kind `note` (`sort`, `direction`, voir `architecture.md`) : `updated_at` (décroissant par défaut),
+`title` (titre affiché, ou début du texte d'une note sans titre, casse ignorée), `status` (ordre du vocabulaire :
+vérifié en jeu, document, guide, heuristique), `reviewed` (date de la dernière revue, sinon de création ; croissant
+par défaut : la plus ancienne d'abord). Sans tri, l'ordre d'hygiène reste. Il n'existe pas de date d'échéance de
+revue (seulement l'indicateur `due` et ses raisons) : pas de tri par échéance. Avec le filtre `query`, le tri range
+les notes trouvées ; sans tri, elles suivent l'ordre d'hygiène, pas la pertinence (la pertinence bm25 n'existe que
+dans `search` et `doc_search`, qui ne trient pas). `doc_section` n'a pas de tri.
+
 Fraîcheur : le bloc `documents` (doc_search, freshness des kinds `doc_section` et `note`, bloc
 `reference_documents` d'overview, accueil de l'interface) donne pour chaque document importé son titre, sa version,
 la date du dernier import, le nombre de sections et, s'il vient d'une adresse déclarée, la date de la dernière

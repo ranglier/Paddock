@@ -1,7 +1,9 @@
 """Kinds du référentiel (portée « ref ») : skill, uma, character, support_card, factor, race, cm, scenario.
 
 Chaque réponse porte un bloc freshness (date et empreinte SHA-256 du dernier import de master.mdb). Les lignes
-retirées du jeu sont exclues. Des faits seulement : aucun tri par intérêt, aucun score.
+retirées du jeu sont exclues. Des faits seulement : aucun tri par intérêt, aucun score ; les tris offerts (Sort)
+portent sur une valeur du jeu (nom, rareté, coût, distance, date). Les listes d'umas et de cartes support marquent
+celles que possède le compte du contexte (owned), lu dans le roster de ce seul compte.
 """
 
 from __future__ import annotations
@@ -10,7 +12,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from paddock.core.toolkit import Kind, ToolContext, ToolError, clamp_limit, register_kind
+from paddock.core.toolkit import Kind, Sort, SortChoice, ToolContext, ToolError, clamp_limit, register_kind, \
+    sql_order
 from paddock.ref import queries
 
 ACTIVE = "retired_at IS NULL"
@@ -132,7 +135,43 @@ def _get(kind: str, fetch: Callable[[Any, int], dict[str, Any] | None]) -> Calla
     return get
 
 
+# --- Tris -----------------------------------------------------------------------------------------------------
+# Clé -> expression écrite ici. Nom d'une uma ou d'une carte : personnage, puis nom complet (qui commence par la
+# tenue entre crochets), casse ignorée.
+
+NAME = Sort("name", "Nom")
+CARD_NAME = Sort("name", "Nom (personnage, puis tenue)")
+CHARA_THEN_NAME = ("(SELECT h.name FROM ref_characters h WHERE h.id = t.chara_id) COLLATE NOCASE",
+                   "t.name COLLATE NOCASE")
+TYPE_ORDER = ("CASE lower(t.type_label) WHEN 'speed' THEN 1 WHEN 'stamina' THEN 2 WHEN 'power' THEN 3 "
+              "WHEN 'guts' THEN 4 WHEN 'wit' THEN 5 END")
+
+
+def _order(sort: SortChoice | None, expressions: dict[str, Any], default: str) -> str:
+    return sql_order(sort, expressions, "t.id", default=default)
+
+
+def _mark_owned(ctx: ToolContext, result: dict[str, Any], table: str, column: str, fields: tuple[str, ...]) -> None:
+    """owned : ce que le compte du contexte possède de chaque objet de la page (None : pas possédé). Rien sans
+    compte (tâche du serveur)."""
+    if ctx.account_id is None:
+        return
+    ids = [item["id"] for item in result["items"]]
+    owned: dict[int, dict[str, Any]] = {}
+    if ids:
+        marks = ", ".join("?" for _ in ids)
+        for row in ctx.conn.execute(f"SELECT {column}, {', '.join(fields)} FROM {table} WHERE account_id = ? "
+                                    f"AND {column} IN ({marks})", [ctx.account_id, *ids]):
+            owned[row[column]] = {f: row[f] for f in fields}
+    for item in result["items"]:
+        item["owned"] = owned.get(item["id"])
+
+
 # --- skill ----------------------------------------------------------------------------------------------------
+
+SKILL_SORTS = {"name": "t.name COLLATE NOCASE", "rarity": "t.rarity", "cost": "t.need_skill_point"}
+UMA_SORTS = {"name": CHARA_THEN_NAME, "rarity": "t.default_rarity"}
+SUPPORT_SORTS = {"name": CHARA_THEN_NAME, "rarity": "t.rarity", "type": TYPE_ORDER}
 
 SKILL_FILTERS = {
     "name": "nom contient (casse ignorée)",
@@ -151,9 +190,11 @@ def _required_clause(q: Query, column: str, code: int | None) -> None:
         q.add(f"(',' || t.{column} || ',') LIKE ?", f"%,{code},%")
 
 
-def skill_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def skill_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+               sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, SKILL_FILTERS)
-    q = Query(ctx, "ref_skills t", "t.id, t.name, t.rarity, t.need_skill_point, t.description", filters, "t.id")
+    q = Query(ctx, "ref_skills t", "t.id, t.name, t.rarity, t.need_skill_point, t.description", filters,
+              _order(sort, SKILL_SORTS, "t.id"))
     _name_filter(q, filters)
     if (rarity := _int(filters, "rarity")) is not None:
         q.add("t.rarity = ?", rarity)
@@ -195,10 +236,11 @@ UMA_FILTERS = {"name": "nom complet contient", "chara_id": "personnage", "rarity
                "skill_id": "a ce skill en skill propre", "unique_skill_id": "a ce skill pour unique"}
 
 
-def uma_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def uma_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+             sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, UMA_FILTERS)
     q = Query(ctx, "ref_uma_cards t", "t.id, t.name, t.title, t.chara_id, t.default_rarity, t.unique_skill_id",
-              filters, "t.id")
+              filters, _order(sort, UMA_SORTS, "t.id"))
     _name_filter(q, filters)
     for name, column in (("chara_id", "chara_id"), ("rarity", "default_rarity"),
                          ("unique_skill_id", "unique_skill_id")):
@@ -207,15 +249,19 @@ def uma_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int)
     if (skill_id := _int(filters, "skill_id")) is not None:
         q.add(f"EXISTS (SELECT 1 FROM ref_uma_card_skills s WHERE s.card_id = t.id AND s.skill_id = ? "
               f"AND s.{ACTIVE})", skill_id)
-    return q.run(offset, limit)
+    result = q.run(offset, limit)
+    _mark_owned(ctx, result, "roster_umas", "card_id", ("rarity", "talent_level"))
+    return result
 
 
 CHARACTER_FILTERS = {"name": "nom contient"}
 
 
-def character_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def character_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+                   sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, CHARACTER_FILTERS)
-    q = Query(ctx, "ref_characters t", "t.id, t.name", filters, "t.id")
+    q = Query(ctx, "ref_characters t", "t.id, t.name", filters,
+              _order(sort, {"name": "t.name COLLATE NOCASE"}, "t.id"))
     _name_filter(q, filters)
     return q.run(offset, limit)
 
@@ -233,10 +279,11 @@ SUPPORT_FILTERS = {
 }
 
 
-def support_card_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def support_card_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+                      sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, SUPPORT_FILTERS)
     q = Query(ctx, "ref_support_cards t", "t.id, t.name, t.title, t.rarity, t.type_label, t.command_id, "
-              "t.support_card_type", filters, "t.id")
+              "t.support_card_type", filters, _order(sort, SUPPORT_SORTS, "t.id"))
     _name_filter(q, filters)
     for name in ("id", "chara_id", "rarity"):
         if (value := _int(filters, name)) is not None:
@@ -252,6 +299,7 @@ def support_card_list(ctx: ToolContext, filters: dict[str, Any], offset: int, li
         q.add(f"EXISTS (SELECT 1 FROM ref_support_card_hints h WHERE h.card_id = t.id AND h.skill_id = ? "
               f"AND h.gain_type = 0 AND h.{ACTIVE})", skill_id)
     result = q.run(offset, limit)
+    _mark_owned(ctx, result, "roster_supports", "support_card_id", ("limit_break_count", "level", "max_level"))
     style, distance, surface = _code(filters, "style"), _code(filters, "distance"), _code(filters, "surface")
     if (style, distance, surface) != (None, None, None):
         for item in result["items"]:
@@ -270,9 +318,11 @@ FACTOR_FILTERS = {"name": "nom contient", "stars": "nombre d'étoiles (rareté)"
                   "group_id": "groupe de facteurs"}
 
 
-def factor_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def factor_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+                sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, FACTOR_FILTERS)
-    q = Query(ctx, "ref_factors t", "t.id, t.name, t.rarity AS stars, t.factor_type, t.group_id", filters, "t.id")
+    q = Query(ctx, "ref_factors t", "t.id, t.name, t.rarity AS stars, t.factor_type, t.group_id", filters,
+              _order(sort, {"name": "t.name COLLATE NOCASE", "stars": "t.rarity"}, "t.id"))
     _name_filter(q, filters)
     for name, column in (("stars", "rarity"), ("factor_type", "factor_type"), ("group_id", "group_id")):
         if (value := _int(filters, name)) is not None:
@@ -287,10 +337,11 @@ RACE_TABLE = ("ref_races t LEFT JOIN ref_race_courses c ON c.id = t.course_set_i
               "LEFT JOIN ref_race_tracks k ON k.id = c.track_id")
 
 
-def race_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def race_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+              sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, RACE_FILTERS)
     q = Query(ctx, RACE_TABLE, "t.id, t.name, t.grade, c.distance, c.ground, c.turn, k.name AS track_name",
-              filters, "t.id")
+              filters, _order(sort, {"name": "t.name COLLATE NOCASE", "distance": "c.distance"}, "t.id"))
     _name_filter(q, filters)
     if (grade := _int(filters, "grade")) is not None:
         q.add("t.grade = ?", grade)
@@ -314,9 +365,11 @@ CM_FILTERS = {"name": "nom contient", "start_from": "début à partir de (date I
 CM_COURSE_FILTERS = ("surface", "distance", "track")
 
 
-def cm_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def cm_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+            sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, CM_FILTERS)
-    q = Query(ctx, "ref_cms t", "t.id, t.name, t.start_at, t.end_at", filters, "t.start_at, t.id")
+    q = Query(ctx, "ref_cms t", "t.id, t.name, t.start_at, t.end_at", filters,
+              _order(sort, {"name": "t.name COLLATE NOCASE", "start_at": "t.start_at"}, "t.start_at, t.id"))
     _name_filter(q, filters)
     if filters.get("start_from"):
         q.add("t.start_at >= ?", str(filters["start_from"]))
@@ -353,9 +406,11 @@ def _cm_course(ctx: ToolContext, item: dict[str, Any]) -> None:
 SCENARIO_FILTERS = {"name": "nom contient"}
 
 
-def scenario_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+def scenario_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+                  sort: SortChoice | None = None) -> dict[str, Any]:
     _check(filters, SCENARIO_FILTERS)
-    q = Query(ctx, "ref_scenarios t", "t.id, t.name, t.start_at, t.end_at", filters, "t.sort_id, t.id")
+    q = Query(ctx, "ref_scenarios t", "t.id, t.name, t.start_at, t.end_at", filters,
+              _order(sort, {"name": "t.name COLLATE NOCASE", "start_at": "t.start_at"}, "t.sort_id, t.id"))
     _name_filter(q, filters)
     return q.run(offset, limit)
 
@@ -367,14 +422,16 @@ REF_KINDS: dict[str, Kind] = {
              "get accepte l'identifiant ou le nom exact.", skill_list, skill_get,
              _search("skill", "ref_skills", "t.name", "t.description", ("rarity",)), SKILL_FILTERS),
         Kind("uma", "ref", "Carte d'uma (tenue) : aptitudes de base, skills propres et rang requis, skill unique "
-             "et sa condition, stats par rareté.", uma_list, _get("uma", queries.uma_card),
+             "et sa condition, stats par rareté. list : owned = étoiles et éveil si le compte la possède, sinon "
+             "null.", uma_list, _get("uma", queries.uma_card),
              _search("uma", "ref_uma_cards", "t.name", "t.title", ("default_rarity",)), UMA_FILTERS),
         Kind("character", "ref", "Personnage : cartes d'uma, cartes support, relations de succession.",
              character_list, _get("character", queries.character),
              _search("character", "ref_characters", "t.name", "NULL"), CHARACTER_FILTERS),
         Kind("support_card", "ref", "Carte support : type, rareté, paliers bruts d'effets (sans interpolation), "
              "effet unique, indices de skills ; list avec style/distance/surface donne la part d'indices "
-             "compatibles.", support_card_list, _get("support_card", queries.support_card),
+             "compatibles ; owned = limit breaks et niveau si le compte la possède, sinon null.",
+             support_card_list, _get("support_card", queries.support_card),
              _search("support_card", "ref_support_cards", "t.name", "t.type_label",
                      ("rarity", "type_label", "support_card_type")), SUPPORT_FILTERS),
         Kind("factor", "ref", "Facteur (étincelle) : nom, groupe, type, étoiles.", factor_list,
@@ -390,5 +447,16 @@ REF_KINDS: dict[str, Kind] = {
     )
 }
 
+REF_SORTS: dict[str, tuple[Sort, ...]] = {
+    "skill": (NAME, Sort("rarity", "Rareté", "desc"), Sort("cost", "Coût en points de skill")),
+    "uma": (CARD_NAME, Sort("rarity", "Étoiles de départ", "desc")),
+    "character": (NAME,),
+    "support_card": (CARD_NAME, Sort("rarity", "Rareté", "desc"), Sort("type", "Type (Speed à Wit)")),
+    "factor": (NAME, Sort("stars", "Étoiles", "desc")),
+    "race": (NAME, Sort("distance", "Distance")),
+    "cm": (Sort("start_at", "Date de début", "desc"), NAME),
+    "scenario": (NAME, Sort("start_at", "Date de début", "desc")),
+}
+
 for _name, _kind in REF_KINDS.items():
-    REF_KINDS[_name] = register_kind(replace(_kind, freshness=freshness))
+    REF_KINDS[_name] = register_kind(replace(_kind, freshness=freshness, sorts=REF_SORTS[_name]))

@@ -206,9 +206,11 @@ def check_public_host(host: str, resolver: Callable[..., Any] = socket.getaddrin
 _OPENER = urllib.request.build_opener(http._RefuseRedirects())
 
 
-def doc_transport(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float) -> Response:
-    """Transport réel des documents : comme watch.http.urllib_transport (aucune redirection suivie, 3xx rendus
-    comme réponses), plus le contrôle de l'adresse résolue et une lecture bornée à MAX_DOC_BYTES (TooLarge)."""
+def bounded_transport(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float, *,
+                      max_bytes: int) -> Response:
+    """Transport réel borné, commun aux documents et aux illustrations (art/images.py) : comme
+    watch.http.urllib_transport (aucune redirection suivie, 3xx rendus comme réponses), plus le contrôle de l'adresse
+    résolue et une lecture bornée à max_bytes (TooLarge)."""
     host = urlsplit(url).hostname or ""
     if not os.environ.get("HTTPS_PROXY") and not os.environ.get("https_proxy"):
         # Derrière un mandataire, la résolution du nom est faite par lui.
@@ -217,15 +219,15 @@ def doc_transport(method: str, url: str, headers: dict[str, str], body: bytes | 
 
     def read(stream) -> bytes:
         declared = stream.headers.get("Content-Length") if stream.headers else None
-        if declared and declared.isdigit() and int(declared) > MAX_DOC_BYTES:
+        if declared and declared.isdigit() and int(declared) > max_bytes:
             raise TooLarge("trop gros")
-        data = stream.read(MAX_DOC_BYTES + 1)
-        if len(data) > MAX_DOC_BYTES:
+        data = stream.read(max_bytes + 1)
+        if len(data) > max_bytes:
             raise TooLarge("trop gros")
         return data
 
     try:
-        with _OPENER.open(request, timeout=timeout) as reply:  # noqa: S310 (adresse contrôlée par normalize_url)
+        with _OPENER.open(request, timeout=timeout) as reply:  # noqa: S310 (adresse contrôlée par l'appelant)
             return Response(reply.status, dict(reply.headers.items()), read(reply))
     except urllib.error.HTTPError as exc:
         with exc:
@@ -234,6 +236,11 @@ def doc_transport(method: str, url: str, headers: dict[str, str], body: bytes | 
         raise
     except (urllib.error.URLError, OSError, ValueError) as exc:
         raise TransportError(type(exc).__name__) from None
+
+
+def doc_transport(method: str, url: str, headers: dict[str, str], body: bytes | None, timeout: float) -> Response:
+    """Transport réel des documents : bounded_transport borné à MAX_DOC_BYTES."""
+    return bounded_transport(method, url, headers, body, timeout, max_bytes=MAX_DOC_BYTES)
 
 
 # Transport par défaut (remplacé par les tests : aucun test n'appelle le réseau).
