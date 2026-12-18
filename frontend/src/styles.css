@@ -539,8 +539,12 @@ th[data-stat]::before {
   display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px;
   background: var(--accent); color: var(--ink); font-size: 12px; font-weight: 700;
 }
-.fb-sort { position: relative; flex: 0 1 auto; min-width: 0; }
-.fb-sort select { width: auto; max-width: 150px; padding-right: 8px; }
+/* Tri : un bouton compact (pictogramme, libellé du tri courant, sens) ; le libellé se coupe sur téléphone. */
+.fb-top > .fb-sort { flex: 0 1 auto; min-width: 44px; max-width: 132px; display: inline-flex; align-items: center;
+  gap: 6px; font-weight: 400; }
+.fb-top > .fb-sort[aria-expanded="true"] { border-color: var(--accent); }
+.fb-sort-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.fb-sort .icon { flex: 0 0 auto; }
 .fb-label { display: none; }
 .fb-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px; }
 .fb-total { font-size: 14px; color: var(--muted); margin-right: 4px; }
@@ -576,6 +580,7 @@ th[data-stat]::before {
 .fb-panel .fb-done { width: 100%; margin-top: 4px; }
 @media (min-width: 720px) {
   .fb-label { display: inline; }
+  .fb-top > .fb-sort { max-width: 260px; }
 }
 
 /* --- Recherche globale (GlobalSearch.jsx) --------------------------------------------------------------- */

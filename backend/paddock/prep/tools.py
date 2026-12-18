@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_guide_section, \
-    register_kind, register_tool, require_account
+from paddock.core.toolkit import Kind, Sort, SortChoice, Tool, ToolContext, ToolError, clamp_limit, \
+    register_guide_section, register_kind, register_tool, require_account
 from paddock.prep import common, compare, model
 
 COMPARE_MAX = 50
@@ -22,8 +22,10 @@ def _offset(value: Any) -> int:
         raise ToolError("offset : entier attendu") from None
 
 
-def _list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
-    return model.list_preparations(ctx.conn, require_account(ctx), filters or {}, _offset(offset), clamp_limit(limit))
+def _list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+          sort: SortChoice | None = None) -> dict[str, Any]:
+    return model.list_preparations(ctx.conn, require_account(ctx), filters or {}, _offset(offset), clamp_limit(limit),
+                                   sort)
 
 
 def _get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
@@ -54,6 +56,8 @@ register_kind(Kind(
                 "get avec id run:<id> ou candidate:<id>.",
     list=_list, get=_get, search=_search,
     filters={"state": "draft (brouillon), in_progress (en cours) ou done (terminée)"},
+    sorts=(Sort("updated_at", "Modification", "desc"), Sort("title", "Titre"),
+           Sort("cm_date", "Date du CM (cible)", "desc")),
 ))
 
 

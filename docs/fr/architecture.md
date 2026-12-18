@@ -77,7 +77,7 @@ dans `core.limits.ROUTE_LIMITS`. Une erreur d'import d'un module empêche le dé
 Un domaine n'écrit pas de code MCP ni de route générique. Dans `tools.py`, il déclare :
 
 - des `Kind` : familles d'objets servies par `search`, `list` et `get` (`name`, `scope` « ref » ou « account »,
-  `description`, `list`, `get`, `search` facultatif, `filters`, `freshness` facultatif) ;
+  `description`, `list`, `get`, `search` facultatif, `filters`, `freshness` facultatif, `sorts` facultatif) ;
 - des `Tool` : outils propres (`name`, `description`, `input_schema`, `handler`, `write`, `admin_only`,
   `outbound`) ; `outbound` : l'outil fait un appel réseau long, le socle ne lui ouvre qu'une transaction en lecture
   et l'outil écrit par ses propres transactions courtes sur `ctx.db_path` (le verrou d'écriture n'est pas tenu
@@ -102,6 +102,15 @@ Règles :
 
 - `Kind.list` renvoie `{"items", "total", ...}` ; `Kind.search` une liste ou `{"items": [...], ...}` ;
 - `Kind.freshness(ctx)` renvoie la date de mise à jour des données du kind ; overview la reprend ;
+- tris : `Kind.sorts` est une liste fermée de `Sort(key, label, direction, group)` (clé, libellé français, sens par
+  défaut `asc` ou `desc`, groupe facultatif pour l'interface, par exemple « Aptitude »). Le socle valide le tri
+  demandé (`toolkit.resolve_sort` : clé inconnue, sens inconnu ou sens sans clé : `ToolError`, jamais de repli) et
+  appelle alors `list(ctx, filters, offset, limit, sort=SortChoice)` ; sans tri, l'appel est inchangé et l'ordre
+  par défaut du kind reste. Le kind traduit la clé en une expression écrite dans son code (`toolkit.sql_order`,
+  ou `toolkit.sort_items` pour une liste en mémoire) : jamais de SQL construit à partir de la valeur reçue ; valeurs
+  absentes en dernier, égalités départagées par identifiant (pagination stable). Le tri porte sur toute la liste
+  filtrée, avant la pagination ; `search` ne trie pas. La réponse de `list` porte `sort` (`key`, `direction`,
+  `label`, ou `null`) ;
 - `admin_only` : l'outil n'est publié qu'aux administrateurs et refusé aux autres, par le connecteur comme par le
   pont ;
 - réponses bornées, paginées par `offset` et `limit` (100 au plus) ;
@@ -136,10 +145,13 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 Kinds : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`, `doc_section` (portée
 « ref ») ; `owned_uma`, `owned_support`, `veteran`, `note` (portée « account »).
 
-`overview` renvoie le compte, chaque kind (portée, description, filtres, total, fraîcheur), les outils visibles du
-compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `reference_documents` : titre, version et
-date de dernière vérification de chaque texte de référence ; `watch` : veille activée, dernière version relevée,
-alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
+`list` accepte `sort` (clé de tri du kind) et `direction` (`asc` ou `desc`). Le guide `paddock://guide` liste les
+tris de chaque kind avec leur libellé et leur sens par défaut.
+
+`overview` renvoie le compte, chaque kind (portée, description, filtres, clés de tri, total, fraîcheur), les outils
+visibles du compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `reference_documents` :
+titre, version et date de dernière vérification de chaque texte de référence ; `watch` : veille activée, dernière
+version relevée, alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
 suspend le connecteur ; chaque appel est journalisé.
 
 ## Pont HTTP (`core/bridge.py`)
@@ -148,11 +160,11 @@ Toutes les routes sont sous `/api/`, donc protégées par la session ; le compte
 
 | Route | Effet |
 |---|---|
-| `GET /api/k/{kind}?offset=&limit=&<filtres>` | `Kind.list` : `{"items", "total", "offset", "limit", ...}` |
+| `GET /api/k/{kind}?offset=&limit=&sort=&direction=&<filtres>` | `Kind.list` : `{"items", "total", "sort", ...}` |
 | `GET /api/k/{kind}/{id}` | `Kind.get` |
 | `GET /api/search?q=&kinds=a,b&limit=` | `Kind.search` : `{"items", "searched", "found", "truncated"}` (tour à tour par kind) |
 | `POST /api/t/{tool}` (arguments en JSON) | `Tool.handler` ; réponse = résultat de l'outil |
-| `GET /api/registry` | kinds (nom, portée, description, filtres) et outils visibles (schéma, écriture, réservé) |
+| `GET /api/registry` | kinds (nom, portée, description, filtres, tris) et outils visibles (schéma, écriture, réservé) |
 | `GET /api/overview` | même contenu que l'outil overview |
 
 Mêmes règles que le connecteur : transaction en lecture seule sauf outil `write=True`, `admin_only` appliqué, compte

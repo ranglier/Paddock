@@ -1,7 +1,8 @@
 """Lectures du roster d'un compte et annotations des vétérans.
 
 Toutes les fonctions prennent le compte en paramètre explicite et filtrent dessus ; tools.py le tire du contexte.
-Des faits seulement : les listes sont triées par identifiant ou par date, jamais par une note.
+Des faits seulement : par défaut les listes sont triées par identifiant ; un tri choisi (SORTS_*) porte sur une
+valeur stockée (score du jeu, stat, aptitude, date, nom du référentiel), jamais sur une note calculée par Paddock.
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import json
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import NotFound, ToolError
+from paddock.core.toolkit import NotFound, SortChoice, ToolError, sql_order
 from paddock.roster import names as ref_names
 from paddock.roster.parser import ANCESTOR_POSITIONS, APTITUDE_KEYS
 
@@ -101,6 +102,51 @@ def _ident(value: Any, label: str) -> int:
         raise ToolError(f"{label} : identifiant entier attendu") from None
 
 
+# Tris : clé -> expression écrite ici (jamais construite à partir de la valeur reçue). Nom : celui du personnage
+# puis celui de la carte (le nom affiché commence par la tenue entre crochets), casse ignorée.
+
+def _uma_name(column: str) -> tuple[str, str]:
+    return (f"(SELECT h.name FROM ref_uma_cards c JOIN ref_characters h ON h.id = c.chara_id WHERE c.id = {column}) "
+            "COLLATE NOCASE", f"(SELECT c.name FROM ref_uma_cards c WHERE c.id = {column}) COLLATE NOCASE")
+
+
+def _support_name(column: str) -> tuple[str, str]:
+    return (f"(SELECT h.name FROM ref_support_cards c JOIN ref_characters h ON h.id = c.chara_id "
+            f"WHERE c.id = {column}) COLLATE NOCASE",
+            f"(SELECT c.name FROM ref_support_cards c WHERE c.id = {column}) COLLATE NOCASE")
+
+
+# Ordre des types d'entraînement tel que le jeu les présente (Speed, Stamina, Power, Guts, Wit) ; types non
+# libellés (support_card_type 2 et 3) en dernier.
+TYPE_ORDER = ("CASE lower({label}) WHEN 'speed' THEN 1 WHEN 'stamina' THEN 2 WHEN 'power' THEN 3 "
+              "WHEN 'guts' THEN 4 WHEN 'wit' THEN 5 END")
+
+SORTS_UMA = {"name": _uma_name("card_id"), "rarity": "rarity", "talent_level": "talent_level",
+             "obtained_at": "obtained_at"}
+SORTS_SUPPORT = {
+    "name": _support_name("support_card_id"),
+    "rarity": "(SELECT c.rarity FROM ref_support_cards c WHERE c.id = support_card_id)",
+    "type": TYPE_ORDER.format(label="(SELECT c.type_label FROM ref_support_cards c WHERE c.id = support_card_id)"),
+    "limit_break": "limit_break_count", "level": "level", "obtained_at": "obtained_at",
+}
+STAT_KEYS = ("speed", "stamina", "power", "guts", "wiz")
+SORTS_VETERAN = {
+    "rank_score": "v.rank_score", "created_at": "v.created_at", "name": _uma_name("v.card_id"),
+    **{k: f"v.{k}" for k in STAT_KEYS},
+    "stats_total": " + ".join(f"v.{k}" for k in STAT_KEYS),
+    **{f"apt_{k}": f"v.apt_{k}" for k in APTITUDE_KEYS},
+    "best_distance": "max(" + ", ".join(f"v.apt_{k}" for k in DISTANCES) + ")",
+    "best_style": "max(" + ", ".join(f"v.apt_{k}" for k in STYLES) + ")",
+}
+
+
+def _bounded(filters: dict[str, Any], key: str, low: int, high: int) -> int | None:
+    value = _int(filters, key)
+    if value is not None and not low <= value <= high:
+        raise ToolError(f"Filtre {key} : entier de {low} à {high} attendu")
+    return value
+
+
 # Umas possédées
 
 def _uma(row: sqlite3.Row) -> dict[str, Any]:
@@ -111,14 +157,20 @@ def _uma(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def list_umas(conn: sqlite3.Connection, account_id: int, filters: dict[str, Any], offset: int,
-              limit: int) -> dict[str, Any]:
+              limit: int, sort: SortChoice | None = None) -> dict[str, Any]:
     where, args = ["account_id = ?"], [account_id]
     card = _int(filters, "card_id")
     if card is not None:
         where.append("card_id = ?")
         args.append(card)
+    for key, column in (("min_rarity", "rarity"), ("min_talent_level", "talent_level")):
+        value = _bounded(filters, key, 1, 5)
+        if value is not None:
+            where.append(f"{column} >= ?")
+            args.append(value)
     _name_filter(filters, where, args, "card_id")
-    rows, total = _page(conn, "roster_umas", where, args, "card_id", offset, limit)
+    order = sql_order(sort, SORTS_UMA, "card_id", default="card_id")
+    rows, total = _page(conn, "roster_umas", where, args, order, offset, limit)
     return {"items": [_uma(r) for r in rows], "total": total, "offset": offset, "limit": limit,
             "freshness": freshness(conn, account_id, "umas")}
 
@@ -141,7 +193,7 @@ def _support(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def list_supports(conn: sqlite3.Connection, account_id: int, filters: dict[str, Any], offset: int,
-                  limit: int) -> dict[str, Any]:
+                  limit: int, sort: SortChoice | None = None) -> dict[str, Any]:
     where, args = ["account_id = ?"], [account_id]
     card = _int(filters, "support_card_id")
     if card is not None:
@@ -151,6 +203,16 @@ def list_supports(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
     if min_lb is not None:
         where.append("limit_break_count >= ?")
         args.append(min_lb)
+    min_level, max_level = _bounded(filters, "min_level", 1, 999), _bounded(filters, "max_level", 1, 999)
+    if min_level is not None and max_level is not None and min_level > max_level:
+        raise ToolError("Filtres min_level et max_level : le minimum dépasse le maximum")
+    for value, op in ((min_level, ">="), (max_level, "<=")):
+        if value is not None:
+            where.append(f"level {op} ?")
+            args.append(value)
+    at_max = _choice(filters, "at_max_level", ("yes", "no"))
+    if at_max is not None:
+        where.append("level >= max_level" if at_max == "yes" else "level < max_level")
     hint = _int(filters, "hint_skill_id")
     if hint is not None:
         where.append("support_card_id IN (SELECT card_id FROM ref_support_card_hints WHERE skill_id = ? "
@@ -169,7 +231,8 @@ def list_supports(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
             where.append("support_card_id IN (SELECT id FROM ref_support_cards WHERE type_label = ? COLLATE NOCASE)")
             args.append(str(kind).strip())
     _name_filter(filters, where, args, "support_card_id", support=True)
-    rows, total = _page(conn, "roster_supports", where, args, "support_card_id", offset, limit)
+    order = sql_order(sort, SORTS_SUPPORT, "support_card_id", default="support_card_id")
+    rows, total = _page(conn, "roster_supports", where, args, order, offset, limit)
     return {"items": [_support(r) for r in rows], "total": total, "offset": offset, "limit": limit,
             "freshness": freshness(conn, account_id, "supports")}
 
@@ -210,7 +273,7 @@ VETERAN_SELECT = (f"SELECT v.*, n.keep_parent, n.candidate, n.reserve, n.note, "
 
 
 def list_veterans(conn: sqlite3.Connection, account_id: int, filters: dict[str, Any], offset: int,
-                  limit: int) -> dict[str, Any]:
+                  limit: int, sort: SortChoice | None = None) -> dict[str, Any]:
     where, args = ["v.account_id = ?"], [account_id]
     status = _choice(filters, "status", STATUSES) or "in_game"
     if status == "in_game":
@@ -248,7 +311,8 @@ def list_veterans(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
             args.append(value)
     clause = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM {VETERAN_BASE} WHERE {clause}", args).fetchone()[0]
-    rows = conn.execute(f"{VETERAN_SELECT} WHERE {clause} ORDER BY v.trained_chara_id LIMIT ? OFFSET ?",
+    order = sql_order(sort, SORTS_VETERAN, "v.trained_chara_id", default="v.trained_chara_id")
+    rows = conn.execute(f"{VETERAN_SELECT} WHERE {clause} ORDER BY {order} LIMIT ? OFFSET ?",
                         [*args, limit, max(0, offset)]).fetchall()
     return {"items": [_veteran(r) for r in rows], "total": total, "offset": offset, "limit": limit,
             "freshness": freshness(conn, account_id, "veterans")}

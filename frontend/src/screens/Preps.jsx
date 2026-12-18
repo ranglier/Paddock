@@ -10,6 +10,7 @@ import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
 } from './prepModel.js';
 import { CardTypeBadge, StatLine, StatPill } from '../badges.jsx';
+import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
 const PAGE = 25;
@@ -41,15 +42,16 @@ function datesLine(t) {
 // --- Liste ---------------------------------------------------------------------------------------------------
 
 function PrepList({ filter }) {
-  const [offset, setOffset] = useState(0);
   const state = filter === 'all' ? '' : filter;
-  useEffect(() => setOffset(0), [filter]);
-  const load = useLoad(() => bridge.list(PREP_KIND, { state }, offset, PAGE), [state, offset]);
+  const list = useFilters(`preps.${filter}`, SORT_DEFAULTS);
+  const { sorts, load } = useSortedList(PREP_KIND, list, { state }, PAGE);
   return (
     <>
       <PageHead title="Préparations" subtitle="Plans de Champions Meeting rédigés avec Claude." />
       <Segments base="preps" current={filter === 'in_progress' ? '' : filter} label="État des préparations"
         items={[['', 'En cours'], ['draft', 'Brouillons'], ['done', 'Terminées'], ['all', 'Toutes']]} />
+      <FilterBar id="pl" state={list} sorts={sorts} applied={load.data?.sort} total={load.data?.total}
+        unit="préparation(s)" />
       <Loaded load={load}>{(data) => (
         <>
           {data.items.length === 0 ? (
@@ -72,7 +74,7 @@ function PrepList({ filter }) {
               ))}
             </ul>
           )}
-          <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Pager offset={list.offset} limit={PAGE} total={data.total} onChange={list.setOffset} />
         </>
       )}</Loaded>
     </>
@@ -651,7 +653,10 @@ function Compare({ prepId, runId }) {
 
 export default function Preps({ path }) {
   const [first, second, third, fourth] = path;
-  if (!first || ['draft', 'done', 'all'].includes(first)) return <PrepList filter={first || 'in_progress'} />;
+  if (!first || ['draft', 'done', 'all'].includes(first)) {
+    const filter = first || 'in_progress';
+    return <PrepList key={filter} filter={filter} />;
+  }
   if (second === 'run' && third && fourth === 'compare') return <Compare prepId={first} runId={third} />;
   if (second === 'run' && third) return <RunSheet prepId={first} runId={third} />;
   return <PrepTree id={first} />;
