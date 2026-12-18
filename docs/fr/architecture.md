@@ -61,6 +61,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 015 | `015_roster_captures` | vétéranes saisies depuis une capture d'écran (`roster_veteran_captures`) |
 | 016 | `016_umamoe_lender_parents` | parent partagé d'un prêteur relevé sur uma.moe, gardé avec sa date |
 | 018 | `018_umamoe_cm_data` | CM Data de uma.moe (liste et résumés de snapshots), cache commun à l'instance |
+| 019 | `019_ref_scenario_cards` | référentiel : cartes Pal ou Group d'un scénario, cartes interdites par scénario |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 

@@ -336,5 +336,32 @@ def cm_end_dates(conn: sqlite3.Connection, keys: list[str]) -> dict[str, str]:
     return out
 
 
+SCENARIO_CARDS_RULE = (
+    "Déduit de master.mdb (statut : relevé sur les données, non vérifié en jeu) : un personnage du scénario "
+    "(single_mode_special_chara) qui n'a aucune carte d'uma est relié à ses cartes support (support_card_data) et aux "
+    "cartes de groupe dont il est membre (support_card_group) ; une carte interdite dans ce scénario "
+    "(single_mode_restrict_support) n'est pas reliée.")
+
+
+def scenario_cards(conn: sqlite3.Connection, scenario_id: int) -> list[dict[str, Any]]:
+    """Cartes Pal ou Group reliées au scénario (règle SCENARIO_CARDS_RULE), par identifiant."""
+    return _all(conn, f"""
+        SELECT l.support_card_id, l.chara_id, l.via, s.name, s.title, s.rarity, s.support_card_type, s.type_label
+        FROM ref_scenario_cards l LEFT JOIN ref_support_cards s ON s.id = l.support_card_id AND s.{ACTIVE}
+        WHERE l.scenario_id = ? AND l.{ACTIVE} ORDER BY l.support_card_id""", (scenario_id,))
+
+
+def scenario_restricted_cards(conn: sqlite3.Connection, scenario_id: int) -> list[int]:
+    """Cartes interdites dans le scénario (single_mode_restrict_support)."""
+    return [r[0] for r in conn.execute(
+        f"SELECT support_card_id FROM ref_scenario_restricted_cards WHERE scenario_id = ? AND {ACTIVE} "
+        "ORDER BY support_card_id", (scenario_id,))]
+
+
 def scenario(conn: sqlite3.Connection, scenario_id: int) -> dict[str, Any] | None:
-    return _one(conn, f"SELECT * FROM ref_scenarios WHERE id = ? AND {ACTIVE}", (scenario_id,))
+    found = _one(conn, f"SELECT * FROM ref_scenarios WHERE id = ? AND {ACTIVE}", (scenario_id,))
+    if found is not None:
+        found["cards"] = scenario_cards(conn, scenario_id)
+        found["cards_rule"] = SCENARIO_CARDS_RULE
+        found["restricted_cards"] = scenario_restricted_cards(conn, scenario_id)
+    return found

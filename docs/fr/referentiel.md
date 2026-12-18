@@ -55,6 +55,8 @@ python -m paddock.ref.importer --db <base Paddock> <master.mdb> [--resource-vers
 | `ref_cm_rounds` | id | champions_round_schedule |
 | `ref_cm_races` | cm_id, round_id | champions_race_condition, race_condition |
 | `ref_scenarios` | id | single_mode_scenario ; text_data 119 (nom), 120 (description) |
+| `ref_scenario_cards` | scenario_id, support_card_id | single_mode_special_chara, support_card_data, card_data, … |
+| `ref_scenario_restricted_cards` | scenario_id, support_card_id | single_mode_restrict_support |
 
 Dates : les horodatages Unix du jeu sont convertis en ISO 8601 UTC ; 0 devient NULL.
 
@@ -62,7 +64,7 @@ Dates : les horodatages Unix du jeu sont convertis en ISO 8601 UTC ; 0 devient N
 
 `queries.py` sert les outils et les autres domaines : `skill`, `uma_card`, `support_card`, `support_card_hints`,
 `cards_giving_hint`, `umas_with_skill`, `umas_with_unique`, `find_skill_ids`, `factor`, `character`, `race`,
-`race_instance`, `cm`, `scenario`, `last_import`.
+`race_instance`, `cm`, `scenario`, `scenario_cards`, `scenario_restricted_cards`, `last_import`.
 
 Kinds (`tools.py`) : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`. `list` est
 paginé (`offset`, `limit` borné à 100) et refuse un filtre inconnu ; `get` renvoie l'objet complet ; `search`
@@ -174,6 +176,27 @@ variables ne comptent pas.
   les descriptions ; que race_condition suive le même codage n'est pas vérifié
 - Manches d'un CM (round, round_detail) : bruts
 - Victoires : win_saddle_type, condition : bruts
+
+## Carte d'un scénario (migration 019)
+
+master.mdb ne porte aucune colonne « carte du scénario » (recherche dans toutes les tables). Règle de l'import, statut
+« relevé sur les données », non vérifiée en jeu :
+
+- un personnage du scénario (`single_mode_special_chara`) qui n'a aucune carte d'uma (`card_data`) est relié à ses
+  cartes support (`support_card_data.chara_id`, `via` `card`) et aux cartes de groupe dont il est membre
+  (`support_card_group`, `via` `group`) ;
+- une carte interdite dans ce scénario (`single_mode_restrict_support`) n'est pas reliée ; ces interdictions sont
+  aussi gardées dans `ref_scenario_restricted_cards`.
+
+Le filtre « sans carte d'uma » écarte les umas du scénario (Unity Cup et Grand Concert en listent quatre chacun), dont
+les membres de Team Sirius, carte justement interdite dans ces deux scénarios. Sur le master.mdb Global de décembre
+2026, la règle redonne URA > Aoi Kiryuin (R et SR), Unity Cup > Riko Kashimoto, Grand Concert > Light Hello,
+Grandmasters > Progenitors and Guides (carte de groupe) ; TS Climax n'a aucune carte. Toutes les cartes reliées sont
+de type Pal ou Group. Tolérance : sans `single_mode_special_chara`, la table n'est pas mise à jour ; sans
+`support_card_group`, seules les cartes reliées par personnage sont gardées (avertissement).
+
+Lecture : `queries.scenario_cards`, `queries.scenario_restricted_cards` ; `get` du kind `scenario` ajoute `cards`,
+`cards_rule` et `restricted_cards`. Le bloc `deck_check` des préparations s'en sert.
 
 ## Écart avec le relevé manuel des indices
 

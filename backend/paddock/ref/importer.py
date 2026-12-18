@@ -486,6 +486,40 @@ def build_scenarios(src: Source) -> Iterator[dict[str, Any]]:
                "max_guts": r["max_guts"], "max_wiz": r["max_wiz"]}
 
 
+def build_scenario_cards(src: Source) -> Iterator[dict[str, Any]]:
+    """Lien scénario > carte, déduit (statut : relevé sur les données ; migration 019) : un personnage du scénario
+    sans carte d'uma est relié à ses cartes support et aux cartes de groupe dont il est membre ; une carte interdite
+    dans ce scénario n'est pas reliée."""
+    umas = {r["chara_id"] for r in src.rows("card_data", ["chara_id"])}
+    cards: dict[Any, list[tuple[Any, str]]] = {}
+    for r in src.rows("support_card_data", ["id", "chara_id"], order="id"):
+        cards.setdefault(r["chara_id"], []).append((r["id"], "card"))
+    if src.has("support_card_group"):
+        for r in src.rows("support_card_group", ["id", "support_card_id", "chara_id"], order="id"):
+            cards.setdefault(r["chara_id"], []).append((r["support_card_id"], "group"))
+    else:
+        src.warn("Table support_card_group absente de master.mdb : cartes de groupe non reliées à leur scénario")
+    restricted = set()
+    if src.has("single_mode_restrict_support"):
+        restricted = {(r["scenario_id"], r["support_card_id"])
+                      for r in src.rows("single_mode_restrict_support", ["scenario_id", "support_card_id"])}
+    seen: set[tuple[Any, Any]] = set()
+    for r in src.rows("single_mode_special_chara", ["id", "scenario_id", "chara_id"], order="id"):
+        if r["chara_id"] in umas:
+            continue
+        for card, via in cards.get(r["chara_id"], []):
+            key = (r["scenario_id"], card)
+            if key in seen or key in restricted:
+                continue
+            seen.add(key)
+            yield {"scenario_id": r["scenario_id"], "support_card_id": card, "chara_id": r["chara_id"], "via": via}
+
+
+def build_scenario_restrictions(src: Source) -> Iterator[dict[str, Any]]:
+    for r in src.rows("single_mode_restrict_support", ["id", "scenario_id", "support_card_id"], order="id"):
+        yield {"scenario_id": r["scenario_id"], "support_card_id": r["support_card_id"]}
+
+
 def _spec(name: str, key: tuple[str, ...], columns: str, sources: tuple[str, ...],
           build: Callable[[Source], Iterable[dict[str, Any]]]) -> TableSpec:
     return TableSpec(name, key, tuple(columns.split()), sources, build)
@@ -548,6 +582,10 @@ SPECS: tuple[TableSpec, ...] = (
           build_cm_races),
     _spec("ref_scenarios", ("id",), "name description sort_id start_at end_at max_speed max_stamina max_power "
           "max_guts max_wiz", ("single_mode_scenario",), build_scenarios),
+    _spec("ref_scenario_cards", ("scenario_id", "support_card_id"), "chara_id via",
+          ("single_mode_special_chara", "support_card_data", "card_data"), build_scenario_cards),
+    _spec("ref_scenario_restricted_cards", ("scenario_id", "support_card_id"), "",
+          ("single_mode_restrict_support",), build_scenario_restrictions),
 )
 
 
@@ -556,10 +594,9 @@ SPECS: tuple[TableSpec, ...] = (
 def upsert(conn: sqlite3.Connection, spec: TableSpec, rows: Iterable[dict[str, Any]], import_id: int, now: str,
            warn: Callable[[str], None]) -> dict[str, int]:
     """Applique les lignes de master.mdb à une table ref_* ; renvoie les compteurs."""
-    key_sql = ", ".join(spec.key)
     existing: dict[tuple, sqlite3.Row] = {
         tuple(r[k] for k in spec.key): r
-        for r in conn.execute(f"SELECT {key_sql}, {', '.join(spec.columns)}, retired_at FROM {spec.name}")
+        for r in conn.execute(f"SELECT {', '.join((*spec.key, *spec.columns, 'retired_at'))} FROM {spec.name}")
     }
     counts = {"added": 0, "modified": 0, "unchanged": 0, "retired": 0, "total": 0}
     seen: set[tuple] = set()

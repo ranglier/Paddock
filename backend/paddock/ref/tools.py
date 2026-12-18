@@ -440,7 +440,9 @@ REF_KINDS: dict[str, Kind] = {
              _get("race", queries.race), _search("race", "ref_races", "t.name", "NULL"), RACE_FILTERS),
         Kind("cm", "ref", "Champions Meeting (calendrier de master.mdb) : dates, manches, course et conditions.",
              cm_list, _get("cm", queries.cm), _search("cm", "ref_cms", "t.name", "t.start_at"), CM_FILTERS),
-        Kind("scenario", "ref", "Scénario d'entraînement : nom, description, dates, plafonds de stats.",
+        Kind("scenario", "ref", ("Scénario d'entraînement : nom, description, dates, plafonds de stats ; get : "
+                                 "cartes Pal ou Group reliées (cards, règle déduite des données : cards_rule) et "
+                                 "cartes interdites (restricted_cards)."),
              scenario_list, _get("scenario", queries.scenario),
              _search("scenario", "ref_scenarios", "t.name", "t.description"), SCENARIO_FILTERS),
     )
