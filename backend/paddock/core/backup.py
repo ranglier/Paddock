@@ -1,6 +1,7 @@
 """Sauvegarde de la base (commande `python -m paddock backup`).
 
-Inspirée de Maze (backend/maze/backup.py) : voir PROVENANCE.md. Paddock n'a pas d'images : l'archive est une copie
+Inspirée de Maze (backend/maze/backup.py) : voir PROVENANCE.md. Le cache des illustrations (<données>/art/,
+docs/fr/images.md) n'est volontairement pas sauvegardé : il se reconstruit depuis la source. L'archive est une copie
 SQLite cohérente (API de sauvegarde de SQLite, possible pendant que le serveur tourne), écrite sous un nom provisoire
 puis renommée, et seules les `keep` plus récentes sont gardées. Restauration : à la main, serveur arrêté (voir
 docs/fr/installation.md).

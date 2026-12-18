@@ -31,6 +31,7 @@ from starlette.staticfiles import StaticFiles
 import paddock
 from paddock.core import accounts, bridge, connector, db, limits, mcp, middleware, oauth, throttle, updater
 from paddock.core.config import Settings, check_server, load_settings
+from paddock.art import images as art_images
 from paddock.core.web import RequestValidationError
 from paddock.knowledge import fetch as doc_fetch
 from paddock.ref import pipeline
@@ -175,9 +176,12 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
     async def lifespan(app: Starlette):
         # Veille des versions du jeu (watch/versions.py) : ne fait rien sans PADDOCK_WATCH_ENABLED.
         # Documents de référence (knowledge/fetch.py) : ne vérifie que les sources déclarées et activées.
+        # Illustrations (art/images.py) : préchargement lent, sans effet avec PADDOCK_ART_PRELOAD=false.
         tasks = {
             "paddock-veille": asyncio.create_task(versions.run_forever(cfg.db_path), name="paddock-veille"),
             "paddock-documents": asyncio.create_task(doc_fetch.run_forever(cfg.db_path), name="paddock-documents"),
+            "paddock-images": asyncio.create_task(art_images.run_preload(cfg.db_path, cfg.data_dir),
+                                                  name="paddock-images"),
         }
         app.state.background_tasks = tasks
         try:

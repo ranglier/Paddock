@@ -745,3 +745,17 @@ pre.log {
 .fb-chip, .fb-reset { position: relative; }
 .fb-chip::after, .fb-reset::after { content: ''; position: absolute; inset: -6px 0; }
 .apt-table + p { margin-top: 10px; }
+
+/* --- Illustrations (art.jsx, docs/fr/images.md) : vignettes petites et régulières, coins discrets ------------- */
+.art { display: inline-block; flex: none; vertical-align: middle; border-radius: var(--radius-sm);
+  background: var(--surface-2); object-fit: cover; }
+.art-sm { width: 40px; height: 40px; }
+.art-md { width: 56px; height: 56px; }
+.art-lg { display: block; width: 100%; max-width: 280px; height: 240px; margin: 0 0 16px; object-fit: contain;
+  background: transparent; }
+.art-empty { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line);
+  color: var(--muted); font-size: 15px; font-weight: 600; }
+.art-md.art-empty { font-size: 18px; }
+/* Ligne de liste avec vignette à gauche : la vignette, puis le contenu habituel de la ligne. */
+.art-row { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.art-row > .art-text { min-width: 0; flex: 1; }
