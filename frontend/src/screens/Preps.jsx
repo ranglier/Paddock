@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { bridge, formatDate, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, PageHead, Pager, STAT_LABELS, Segments,
-  TableWrap, freshnessAt, useLoad,
+  APTITUDE_LABELS, Back, Copy, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, PageHead, Pager, STAT_LABELS,
+  Segments, TableWrap, freshnessAt, useLoad,
 } from '../ui.jsx';
 import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
@@ -604,9 +604,18 @@ function Parents({ run }) {
       )}
       <h3>Parent emprunté</h3>
       {p.borrowed ? (
-        <p>{p.borrowed.description || <span className="muted">sans description</span>}
-          {p.borrowed.lender_id && <><br /><span className="muted small">Prêteur {p.borrowed.lender_id}
-            {p.borrowed.card_id ? ` · carte ${p.borrowed.card_id}` : ''}</span></>}</p>
+        <>
+          <div className="art-row">
+            {p.borrowed.card_id && <UmaArt cardId={p.borrowed.card_id} name="Parent emprunté" size="md" />}
+            <p className="art-text">{p.borrowed.description || <span className="muted">sans description</span>}</p>
+          </div>
+          {p.borrowed.lender_id && (
+            <>
+              <p className="muted small">Identifiant du prêteur, à saisir dans le jeu</p>
+              <Copy value={p.borrowed.lender_id} />
+            </>
+          )}
+        </>
       ) : <p className="muted small">Non renseigné.</p>}
       {p.affinity && <Affinity a={p.affinity} />}
     </section>
