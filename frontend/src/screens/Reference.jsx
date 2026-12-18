@@ -7,6 +7,7 @@ import {
 } from '../ui.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 import { CardTypeBadge, EffectBadge, RarityBadge, SkillRarityBadge } from '../badges.jsx';
+import { SupportArt, UmaArt } from '../art.jsx';
 
 const DURATION = { permanent: 'permanente', instant: 'instantanée', unknown: 'inconnue' };
 const FLAG_LABELS = {
@@ -40,6 +41,16 @@ function ownedUma(o) {
 
 function ownedCard(o) {
   return o ? `possédée · niv. ${o.level}/${o.max_level} · LB ${o.limit_break_count}` : '';
+}
+
+// Vignette d'une ligne de liste : umas et cartes seulement (pas d'illustration pour les autres familles).
+const ART_KINDS = ['uma', 'support_card'];
+
+function RowArt({ kind, item, size }) {
+  const name = item.name || '';
+  if (kind === 'uma') return <UmaArt cardId={item.id} name={name} size={size} />;
+  if (kind === 'support_card') return <SupportArt id={item.id} name={name} size={size} />;
+  return null;
 }
 
 const TABS = {
@@ -118,6 +129,12 @@ function RefList({ kind }) {
                     {meta ? <span className="row-meta badges">{meta}</span> : null}
                   </>
                 );
+                if (ART_KINDS.includes(kind)) {
+                  return (
+                    <li key={it.id}><a href={`#/ref/${kind}/${it.id}`} className="art-row">
+                      <RowArt kind={kind} item={it} /><span className="art-text">{body}</span></a></li>
+                  );
+                }
                 return <li key={it.id}>{tab.link ? <a href={`#/ref/${kind}/${it.id}`}>{body}</a> : body}</li>;
               })}
             </ul>
@@ -169,10 +186,14 @@ function RefLinks({ title, items, kind, extra }) {
     <>
       <h3>{title}</h3>
       <ul className="rows compact">
-        {items.map((it) => (
+        {items.map((it) => (ART_KINDS.includes(kind) ? (
+          <li key={it.id} className="art-row"><RowArt kind={kind} item={it} /><span className="art-text">
+            <a href={`#/ref/${kind}/${it.id}`}>{it.name || `${kind} ${it.id}`}</a>
+            {extra ? <span className="row-meta">{extra(it)}</span> : null}</span></li>
+        ) : (
           <li key={it.id}><a href={`#/ref/${kind}/${it.id}`}>{it.name || `${kind} ${it.id}`}</a>
             {extra ? <span className="row-meta">{extra(it)}</span> : null}</li>
-        ))}
+        )))}
       </ul>
     </>
   );
@@ -297,7 +318,8 @@ function UmaSheet({ id, back }) {
   return (
     <Loaded load={load}>{(u) => (
       <>
-        <PageHead back={back} title={u.name || `Uma ${u.id}`} subtitle="Uma : aptitudes de base et skills." />
+        <PageHead back={back} title={u.name || `Uma ${u.id}`} subtitle="Uma : aptitudes de base et skills."
+          art={<UmaArt cardId={u.id} name={u.name} size="lg" />} />
         <section className="card">
           <h2>Aptitudes de base</h2>
           <dl className="apt-table">
@@ -357,6 +379,7 @@ function SupportSheet({ id, back }) {
       return (
         <>
           <PageHead back={back} title={c.name || `Carte ${c.id}`}
+            art={<SupportArt id={c.id} name={c.name} size="lg" />}
             subtitle={<span className="badges"><RarityBadge rarity={c.rarity} />
               <CardTypeBadge typeLabel={c.type_label} supportCardType={c.support_card_type} /></span>} />
           <section className="card">
