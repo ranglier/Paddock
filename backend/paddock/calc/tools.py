@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.calc import affinity, aptitude, borrowed, loaders, speed
+from paddock.calc import activation, affinity, aptitude, borrowed, loaders, speed
 from paddock.core.toolkit import Tool, ToolContext, ToolError, register_guide_section, register_tool
 
 CATALOG = [
@@ -20,6 +20,11 @@ CATALOG = [
     {"name": "aptitude_effect", "status": "document",
      "args": "kind (surface, distance, style), rank (S à G)",
      "description": "Effet en pourcentage d'une lettre d'aptitude et grandeur touchée."},
+    {"name": "skill_activation", "status": "heuristic",
+     "args": "wit (entier, Wit de la fiche), count (1 à 6, défaut 1), min_count (facultatif, défaut : tous)",
+     "description": "Chance qu'un skill soumis au test de Wit parte, p = max(20 %, 1 - 90 / Wit), formule déduite "
+                    "des tableaux du Reference Document ; pour n skills : tous, au moins k, loi du nombre parti. "
+                    "Ne tient pas compte des conditions des skills ; les verts ne sont pas soumis au test."},
 ]
 
 
@@ -60,9 +65,16 @@ def _aptitude(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return aptitude.aptitude_effect(args.get("kind"), args.get("rank"))
 
 
+def _activation(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    if "wit" not in args:
+        raise ToolError("Argument manquant : wit")
+    return activation.skill_activation(args["wit"], args.get("count", 1), args.get("min_count"))
+
+
 loaders.set_affinity_loader(loaders.load_affinity)
 
-HANDLERS = {"affinity": _affinity, "speed_skill_gain": _speed, "aptitude_effect": _aptitude}
+HANDLERS = {"affinity": _affinity, "speed_skill_gain": _speed, "aptitude_effect": _aptitude,
+            "skill_activation": _activation}
 
 
 def calc(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
@@ -82,7 +94,8 @@ def calc(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 register_tool(Tool(
     name="calc",
     description="Calcul déterministe avec valeur, détail, formule en clair, source et statut (vérifié en jeu, "
-                "document…) et limites. name : affinity, speed_skill_gain, aptitude_effect, ou list pour le "
+                "document…) et limites. name : affinity, speed_skill_gain, aptitude_effect, "
+                "skill_activation (chance d'activation selon le Wit, heuristique), ou list pour le "
                 "catalogue. Citer la source et le statut du résultat. affinity avec un parent emprunté : args "
                 "{trainee_card_id, parent1_id, borrowed: {lender_id, card_id}} ; résolu par la lignée des vétérans, "
                 "puis uma.moe (un appel au plus par prêteur, gardé), puis borrowed.declared ; value nulle et "
