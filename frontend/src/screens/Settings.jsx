@@ -220,7 +220,7 @@ function UmamoeSection({ s, save, busy, setState, setError }) {
       <button type="button" className="small" disabled={testing || !u.api_key.defined} onClick={runTest}>
         {testing ? 'Essai…' : 'Tester la clé'}</button>
       <Result result={test} />
-      <Toggle field={u.search_enabled} label="Recherche de parents (outil parent_search)" busy={busy}
+      <Toggle field={u.search_enabled} label="Appels avec la clé (parent_search, cm_data, prêteurs)" busy={busy}
         onChange={(v) => save({ umamoe_search_enabled: v })} />
       <ValueField id="st-day" field={u.max_per_day} label="Plafond par 24 h" unit="appels" busy={busy}
         onSave={(v) => save({ umamoe_max_per_day: v })} />
@@ -231,6 +231,11 @@ function UmamoeSection({ s, save, busy, setState, setError }) {
         <dd>{usage.last_24h} sur 24 h (reste {usage.remaining_today}), {usage.last_7d} sur 7 jours</dd>
         <dt>Relevés de version</dt><dd>{usage.version_7d} sur 7 jours</dd>
         <dt>Dernier appel réussi</dt><dd>{formatDate(u.status.last_success_at)}</dd>
+        {u.cm_data && (
+          <><dt>CM Data en cache</dt>
+            <dd>{u.cm_data.datasets} jeu(x), dont {u.cm_data.snapshots} snapshot(s) ; dernier appel{' '}
+              {formatDate(u.cm_data.last_call_at)}</dd></>
+        )}
         {u.status.last_error && <><dt>Dernière erreur</dt><dd className="error">{errorLabel(u.status.last_error)}</dd></>}
         {u.status.retry_after_until && (
           <><dt>Attente demandée</dt><dd className="warning">jusqu'au {formatDate(u.status.retry_after_until)}</dd></>

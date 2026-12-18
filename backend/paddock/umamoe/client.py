@@ -1,5 +1,7 @@
 """Client des routes /api/v3/search, /api/v3/count et /api/v4/user/profile/{account_id} de uma.moe, d'après sa
-définition d'API publique (openapi.yaml du dépôt du service). Seules ces routes documentées sont appelées.
+définition d'API publique (openapi.yaml du dépôt du service), et des deux routes des CM Data
+(/api/simdata/manifest, /api/simdata/snapshots/{snapshot_id}/summary), absentes de cette définition et lues dans
+le code public du site (paddock.umamoe.cm_data). Aucune autre route n'est appelée.
 
 Règles de bon usage d'un service communautaire tiers :
 - clé du joueur dans l'en-tête X-API-Key, lue dans un fichier de secret ou l'environnement ; jamais journalisée,
@@ -22,10 +24,12 @@ from __future__ import annotations
 
 import json
 import os
+import zlib
 import sqlite3
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -34,6 +38,7 @@ from urllib.parse import urlencode
 
 import logging
 
+from paddock.knowledge.fetch import TooLarge
 from paddock.watch import http
 from paddock.watch.http import Response, Transport, TransportError, iso
 
@@ -52,8 +57,16 @@ KEY_MAX = 256
 # Maxima codés en dur des plafonds réglables (l'écran de réglages ne peut pas les dépasser).
 HARD_MAX_PER_DAY = 100
 HARD_MAX_PER_MINUTE = 5
-# Motif LIKE des routes appelées avec la clé (/api/v3/..., /api/v4/...) ; /api/ver, publique, n'en fait pas partie.
+# Motifs LIKE des routes appelées avec la clé (/api/v3/..., /api/v4/..., /api/simdata/...), comptées dans les
+# plafonds ; /api/ver, publique, n'en fait pas partie.
 KEY_ROUTE_PREFIX = "/api/v_/"
+SIMDATA_ROUTE_PREFIX = "/api/simdata/"
+KEY_ROUTE_PATTERNS = (KEY_ROUTE_PREFIX + "%", SIMDATA_ROUTE_PREFIX + "%")
+# CM Data (frontend de uma.moe, cm-data.ts : CM_API, loadCmManifest, loadCmSummary ; non documentées).
+SIMDATA_MANIFEST_ROUTE = "/api/simdata/manifest"
+SIMDATA_SUMMARY_ROUTE = "/api/simdata/snapshots/{snapshot_id}/summary"
+# Corps compressé (gzip) : taille décompressée lue au plus.
+GUNZIP_MAX = 16 * 1024 * 1024
 # Un seul appel vers uma.moe à la fois pour toute l'instance (un serveur par dossier de données).
 CALL_LOCK = threading.Lock()
 
@@ -174,7 +187,8 @@ QUOTA = HourlyQuota()
 
 class UsageGuard:
     """Plafonds réglés (24 h glissantes, minute), bornés par les maxima durs, et blocage après 429 ou 503, tenus en
-    base : comptés dans outbound_calls (appels portant la clé, routes /api/v3/ et /api/v4/), état dans watch_schedule.
+    base : comptés dans outbound_calls (appels portant la clé, routes /api/v3/, /api/v4/ et /api/simdata/), état dans
+    watch_schedule.
     Journalise lui-même chaque appel, à la date de son horloge."""
 
     TASK = "umamoe:api"
@@ -185,8 +199,8 @@ class UsageGuard:
         self.per_minute = min(HARD_MAX_PER_MINUTE, max(1, int(per_minute)))
 
     def _count(self, conn: sqlite3.Connection, since: datetime) -> int:
-        return conn.execute("SELECT COUNT(*) FROM outbound_calls WHERE service = ? AND route LIKE ? AND called_at > ?",
-                            (SERVICE, KEY_ROUTE_PREFIX + "%", iso(since))).fetchone()[0]
+        return conn.execute("SELECT COUNT(*) FROM outbound_calls WHERE service = ? AND (route LIKE ? OR route LIKE ?)"
+                            " AND called_at > ?", (SERVICE, *KEY_ROUTE_PATTERNS, iso(since))).fetchone()[0]
 
     def state(self) -> dict[str, Any]:
         from paddock.core import db
@@ -292,6 +306,34 @@ def _encode(params: Mapping[str, Any], allowed: Mapping[str, Any]) -> list[tuple
     return pairs
 
 
+class _Oversized(ValueError):
+    """Corps compressé dont la taille décompressée dépasse GUNZIP_MAX."""
+
+
+def _decode(body: bytes) -> bytes:
+    """Corps tel quel, ou décompressé s'il commence par la signature gzip (le site sert parfois des fichiers .gz
+    sans en-tête Content-Encoding : cm-data.ts teste les deux premiers octets)."""
+    if body[:2] != b"\x1f\x8b":
+        return body
+    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    data = inflater.decompress(body, GUNZIP_MAX + 1)
+    if len(data) > GUNZIP_MAX or inflater.unconsumed_tail:
+        raise _Oversized("trop gros")
+    return data
+
+
+def is_gzip(body: bytes) -> bool:
+    return body[:2] == b"\x1f\x8b"
+
+
+@dataclass
+class _Exchange:
+    response: Response | None
+    data: Any
+    error: str | None
+    until: datetime | None
+
+
 Journal = Callable[[str, str, int | None, int, str | None], None]
 
 
@@ -319,17 +361,26 @@ class UmamoeClient:
     def url(route: str, pairs: list[tuple[str, str]]) -> str:
         return f"{BASE_URL}{route}" + (f"?{urlencode(pairs)}" if pairs else "")
 
-    def _get(self, route: str, pairs: list[tuple[str, str]], journal_route: str | None = None) -> Any:
-        """journal_route : route notée au journal (gabarit sans paramètre de chemin), route par défaut."""
+    def _get(self, route: str, pairs: list[tuple[str, str]], journal_route: str | None = None,
+             max_bytes: int | None = None) -> Any:
+        """journal_route : route notée au journal (gabarit sans paramètre de chemin), route par défaut.
+        max_bytes : taille de réponse acceptée au plus (au-delà : erreur, réponse ignorée)."""
+        exchange = self._locked(route, pairs, journal_route or route, max_bytes)
+        return self._result(exchange)
+
+    def _locked(self, route: str, pairs: list[tuple[str, str]], journal_route: str,
+                max_bytes: int | None) -> _Exchange:
         if not CALL_LOCK.acquire(blocking=False):
             raise UmamoeError("Une requête vers uma.moe est déjà en cours : réessayer dans quelques secondes",
                               "busy")
         try:
-            return self._call(route, pairs, journal_route or route)
+            return self._exchange(route, pairs, journal_route, max_bytes)
         finally:
             CALL_LOCK.release()
 
-    def _call(self, route: str, pairs: list[tuple[str, str]], journal_route: str) -> Any:
+    def _exchange(self, route: str, pairs: list[tuple[str, str]], journal_route: str,
+                  max_bytes: int | None) -> _Exchange:
+        """Un appel : plafonds contrôlés avant, journal et blocage (429, 503) après ; jamais de relance."""
         now = self._clock()
         if self._guard:
             self._guard.check(now)
@@ -341,6 +392,8 @@ class UmamoeClient:
         until: datetime | None = None
         try:
             response = self._transport("GET", self.url(route, pairs), headers, None, http.DEFAULT_TIMEOUT)
+        except TooLarge:
+            error = "too_large"
         except TransportError:
             error = "network"
         except Exception:  # noqa: BLE001 : le détail d'un transport défaillant pourrait citer la requête
@@ -349,10 +402,15 @@ class UmamoeClient:
         data: Any = None
         if response is not None:
             if response.status == 200:
-                try:
-                    data = json.loads(response.body.decode("utf-8"))
-                except (UnicodeDecodeError, ValueError):
-                    error = "invalid_response"
+                if max_bytes is not None and len(response.body) > max_bytes:
+                    error = "too_large"
+                else:
+                    try:
+                        data = json.loads(_decode(response.body).decode("utf-8"))
+                    except _Oversized:
+                        error = "too_large"
+                    except (UnicodeDecodeError, ValueError, zlib.error):
+                        error = "invalid_response"
             else:
                 error = f"http_{response.status}"
                 if response.status in (429, 503):
@@ -363,8 +421,16 @@ class UmamoeClient:
             self._guard.after_call(now, journal_route, status, duration, error, until)
         elif self._journal:
             self._journal(SERVICE, journal_route, status, duration, error)
+        return _Exchange(response, data, error, until)
+
+    @staticmethod
+    def _result(exchange: _Exchange) -> Any:
+        response, error, until = exchange.response, exchange.error, exchange.until
         if error is None:
-            return data
+            return exchange.data
+        if error == "too_large":
+            raise UmamoeError("Réponse de uma.moe trop volumineuse : ignorée", "error",
+                              response.status if response else None)
         if response is None:
             raise UmamoeError("uma.moe injoignable (réseau, nom ou délai dépassé) : réessayer plus tard",
                               "unreachable")
@@ -415,3 +481,18 @@ class UmamoeClient:
         if not isinstance(data, dict):
             raise UmamoeError("Réponse illisible de uma.moe", "error", 200)
         return data
+
+    def simdata(self, route: str, journal_route: str, max_bytes: int) -> Any:
+        """Réponse JSON d'une route des CM Data (route sous SIMDATA_ROUTE_PREFIX), telle que renvoyée ; la forme est
+        validée par l'appelant (paddock.umamoe.cm_data)."""
+        if not route.startswith(SIMDATA_ROUTE_PREFIX) or not journal_route.startswith(SIMDATA_ROUTE_PREFIX):
+            raise UmamoeError("Route des CM Data inattendue")
+        return self._get(route, [], journal_route=journal_route, max_bytes=max_bytes)
+
+    def probe(self, route: str, journal_route: str, max_bytes: int) -> tuple[Response | None, str | None]:
+        """Un appel de diagnostic d'une route des CM Data : (réponse brute ou None, erreur notée au journal ou None).
+        Mêmes plafonds, même journal, même blocage sur 429 ou 503 ; aucune erreur HTTP n'est levée."""
+        if not route.startswith(SIMDATA_ROUTE_PREFIX) or not journal_route.startswith(SIMDATA_ROUTE_PREFIX):
+            raise UmamoeError("Route des CM Data inattendue")
+        exchange = self._locked(route, [], journal_route, max_bytes)
+        return exchange.response, exchange.error

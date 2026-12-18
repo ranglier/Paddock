@@ -195,6 +195,21 @@ colonnes sur téléphone, six dès 720 px ; vignette `md`, nom du personnage sur
 sur une ligne (le nom « [Tenue] Nom » est coupé), puis ce que l'écran passe en enfants (LB, niveau, type). Chaque
 case mène à la fiche de la carte.
 
+Carte à emprunter (`borrowed` sur `<DeckTile>`, source `borrowed` d'une run) : vignette cernée de rose
+(`--borrow`) et mention « à emprunter », repère repris du jeu. C'est la seule exception à l'accent unique.
+
+### Équipe d'une préparation (`screens/Preps.jsx`, `TeamBlock`)
+
+Premier bloc de la fiche d'une préparation, avant la cible : section `Équipe` (`section.card.team`), lue dans le bloc
+`team` servi par `get` (docs/fr/preparations.md). Trois cases (`team-grid`, `team-slot`) empilées et séparées par un
+filet sur téléphone, côte à côte dès 720 px (filet vertical, sans cadre). Chaque case : `UmaArt` `md`, nom, rôle et
+style ; si une vétérane est retenue : lien vers sa fiche et score, `StatLine`, `AptitudeList` (surface, distance,
+style), skills de la règle de conservation (« présent » ou « absent » en texte, lien du skill grisé si absent), note,
+lien vers la run d'origine. Sans vétérane : « Aucune vétérane retenue » et « Voir la candidate » (fait défiler jusqu'à
+la candidate dans l'arbre). Place libre : « Place libre » en gris. Doublon de personnage : `notice warn` en tête du
+bloc ; choix ambigu : une ligne `warning` dans la case. Candidates au-delà de trois : une ligne grise « Hors équipe ».
+Aucun accent, aucune action : le bloc est masqué si la préparation n'a pas de candidate.
+
 ### Liens croisés et actions rapides (`links.jsx`)
 
 - `entityHref(kind, id, ctx)` : adresse de la fiche : `skill`, `uma`, `owned_uma`, `support_card`, `owned_support`,
