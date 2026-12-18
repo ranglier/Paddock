@@ -443,10 +443,11 @@ function DeckAndStats({ run }) {
         {run.deck?.length ? (
           <ul className="deck-grid">
             {run.deck.map((d) => (
-              <DeckTile key={d.support_card_id} id={d.support_card_id} name={cardName(d, d.support_card_id)}>
+              <DeckTile key={d.support_card_id} id={d.support_card_id} name={cardName(d, d.support_card_id)}
+                borrowed={d.source === 'borrowed'}>
                 <div className="badges">
                   {d.type_label && <CardTypeBadge typeLabel={d.type_label} />}
-                  <span className="row-meta">{d.source === 'borrowed' ? 'empruntée'
+                  <span className="row-meta">{d.source === 'borrowed' ? 'à emprunter'
                     : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</span>
                 </div>
               </DeckTile>

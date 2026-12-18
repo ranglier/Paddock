@@ -91,11 +91,12 @@ export function EntityArt({ kind, id, label, size = 'sm' }) {
 
 // Case d'un deck (grille .deck-grid) : vignette md, nom du personnage sur deux lignes, tenue en gris sur une ligne
 // (« [Tenue] Nom » est coupé pour que le nom reste lisible), puis children (niveau, limit breaks, type).
-export function DeckTile({ id, name, children }) {
+// borrowed : carte à emprunter, vignette cernée de rose comme dans le jeu.
+export function DeckTile({ id, name, borrowed, children }) {
   const full = String(name || '');
   const parts = full.match(/^\s*(\[[^\]]*\])\s*(.+)$/);
   return (
-    <li>
+    <li className={borrowed ? 'deck-borrowed' : undefined}>
       <a href={`#/ref/support_card/${id}`} title={full}>
         <SupportArt id={id} name={full} size="md" />
         <span className="deck-name">{parts ? parts[2] : full}</span>

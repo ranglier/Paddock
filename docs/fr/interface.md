@@ -195,6 +195,9 @@ colonnes sur téléphone, six dès 720 px ; vignette `md`, nom du personnage sur
 sur une ligne (le nom « [Tenue] Nom » est coupé), puis ce que l'écran passe en enfants (LB, niveau, type). Chaque
 case mène à la fiche de la carte.
 
+Carte à emprunter (`borrowed` sur `<DeckTile>`, source `borrowed` d'une run) : vignette cernée de rose
+(`--borrow`) et mention « à emprunter », repère repris du jeu. C'est la seule exception à l'accent unique.
+
 ### Équipe d'une préparation (`screens/Preps.jsx`, `TeamBlock`)
 
 Premier bloc de la fiche d'une préparation, avant la cible : section `Équipe` (`section.card.team`), lue dans le bloc

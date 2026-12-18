@@ -20,6 +20,7 @@
   --accent-soft: rgba(79, 191, 139, 0.12);
   /* États (messages seulement, jamais en décoration). */
   --warn: #E0B252;
+  --borrow: #FF7DC8;
   --danger: #F08A80;
   --focus: var(--accent);
   /* Typographie : titres d'écran à empattement, le reste sans empattement. */
@@ -794,6 +795,9 @@ pre.log {
   -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .deck-title { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck-grid .row-meta { font-size: 13px; }
+/* Carte à emprunter : cerne rose, repère repris du jeu (seule exception à l'accent unique, voir interface.md). */
+.deck-borrowed .art { outline: 3px solid var(--borrow); outline-offset: 2px; }
+.deck-borrowed .row-meta { color: var(--borrow); }
 .deck-grid .badges { gap: 2px 8px; font-size: 13px; }
 
 /* --- Réglages : sections repliables, champ et bouton sur une ligne -------------------------------------------- */
