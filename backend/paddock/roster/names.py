@@ -124,18 +124,22 @@ def _factors(names: Names, factors: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 def veteran(names: Names, item: dict[str, Any]) -> dict[str, Any]:
+    """Décore un vétéran. Pour une saisie par capture, factors, saddles, ancestors et deck valent None (inconnus) :
+    ils restent None, de même que win_saddles."""
     out = {**item, **names.uma_card(item["card_id"]), "scenario_name": names.scenario(item.get("scenario_id"))}
     if "skills" in item:
         out["skills"] = [{**s, **names.skill(s["skill_id"])} for s in item["skills"]]
     if "factors" in item:
-        out["factors"] = _factors(names, item["factors"])
-    if "saddles" in item:
-        out["win_saddles"] = [names.saddle(s) for s in item["saddles"]]   # « wins » reste le nombre de victoires
+        out["factors"] = None if item["factors"] is None else _factors(names, item["factors"])
+    if "saddles" in item:   # « wins » reste le nombre de victoires
+        out["win_saddles"] = None if item["saddles"] is None else [names.saddle(s) for s in item["saddles"]]
     if "ancestors" in item:
-        out["ancestors"] = [{**a, **names.uma_card(a["card_id"]), "factors": _factors(names, a["factors"]),
-                             "win_saddles": [names.saddle(s) for s in a["saddles"]]} for a in item["ancestors"]]
+        out["ancestors"] = None if item["ancestors"] is None else [
+            {**a, **names.uma_card(a["card_id"]), "factors": _factors(names, a["factors"]),
+             "win_saddles": [names.saddle(s) for s in a["saddles"]]} for a in item["ancestors"]]
     if "deck" in item:
-        out["deck"] = [{**d, **names.support_card(d["support_card_id"])} for d in item["deck"]]
+        out["deck"] = None if item["deck"] is None else [{**d, **names.support_card(d["support_card_id"])}
+                                                         for d in item["deck"]]
     return out
 
 

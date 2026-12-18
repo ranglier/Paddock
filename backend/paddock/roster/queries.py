@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import NotFound, ToolError
+from paddock.roster import captures
 from paddock.roster import names as ref_names
 from paddock.roster.parser import ANCESTOR_POSITIONS, APTITUDE_KEYS
 
@@ -21,6 +22,7 @@ STYLES = ("front", "pace", "late", "end")
 GROUNDS = ("turf", "dirt")
 TAGS = ("keep_parent", "candidate", "reserve")
 STATUSES = ("in_game", "left", "all")
+PROVENANCES = ("all", "import", "capture")
 NOTE_MAX = 2000
 ANCESTOR_ROLES = {10: "parent 1", 20: "parent 2", 11: "parent 1 du parent 1", 12: "parent 2 du parent 1",
                   21: "parent 1 du parent 2", 22: "parent 2 du parent 2"}
@@ -185,7 +187,9 @@ def get_support(conn: sqlite3.Connection, account_id: int, ident: Any) -> dict[s
 # Vétérans
 
 VETERAN_BASE = ("roster_veterans v LEFT JOIN roster_veteran_notes n "
-                "ON n.account_id = v.account_id AND n.trained_chara_id = v.trained_chara_id")
+                "ON n.account_id = v.account_id AND n.trained_chara_id = v.trained_chara_id "
+                "LEFT JOIN roster_veteran_captures cap "
+                "ON cap.account_id = v.account_id AND cap.trained_chara_id = v.trained_chara_id")
 
 
 def _annotation(row: sqlite3.Row) -> dict[str, Any]:
@@ -193,20 +197,36 @@ def _annotation(row: sqlite3.Row) -> dict[str, Any]:
     return {"tags": tags, "note": row["note"] or "", "updated_at": row["n_updated_at"]}
 
 
+def is_capture(row: sqlite3.Row) -> bool:
+    return row["source"] == captures.SOURCE
+
+
 def _veteran(row: sqlite3.Row) -> dict[str, Any]:
-    return {
+    """Vétéran en liste. provenance : import (export umadump) ou capture (saisie provisoire, champs inconnus à
+    None, bloc capture avec la date) ; à ne pas confondre avec status (sorti du jeu ou non)."""
+    capture = is_capture(row)
+    out = {
         "id": row["trained_chara_id"], "card_id": row["card_id"], "created_at": row["created_at"],
-        "scenario_id": row["scenario_id"], "rank": row["rank"], "rank_score": row["rank_score"],
+        "scenario_id": (row["scenario_id"] or None) if capture else row["scenario_id"],
+        "rank": None if capture else row["rank"], "rank_score": row["rank_score"],
         "stats": {k: row[k] for k in ("speed", "stamina", "power", "guts", "wiz")},
         "aptitudes": {k: APTITUDE_LETTERS[row[f"apt_{k}"]] for k in APTITUDE_KEYS},
-        "running_style": row["running_style"],
+        "running_style": None if capture else row["running_style"],
         "status": "left" if row["left_at"] else "in_game", "left_at": row["left_at"],
+        "provenance": "capture" if capture else "import",
         "annotation": _annotation(row),
     }
+    if capture:
+        out["capture"] = captures.capture_block({"captured_at": row["cap_captured_at"], "state": row["cap_state"],
+                                                 "checked_at": row["cap_checked_at"],
+                                                 "revision": row["cap_revision"]})
+        out["unknown"] = captures.unknown_fields(row["scenario_id"])
+    return out
 
 
 VETERAN_SELECT = (f"SELECT v.*, n.keep_parent, n.candidate, n.reserve, n.note, "
-                  f"n.updated_at AS n_updated_at FROM {VETERAN_BASE}")
+                  f"n.updated_at AS n_updated_at, cap.captured_at AS cap_captured_at, cap.state AS cap_state, "
+                  f"cap.checked_at AS cap_checked_at, cap.revision AS cap_revision FROM {VETERAN_BASE}")
 
 
 def list_veterans(conn: sqlite3.Connection, account_id: int, filters: dict[str, Any], offset: int,
@@ -217,6 +237,11 @@ def list_veterans(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
         where.append("v.left_at IS NULL")
     elif status == "left":
         where.append("v.left_at IS NOT NULL")
+    provenance = _choice(filters, "provenance", PROVENANCES) or "all"
+    if provenance == "capture":
+        where.append("v.source = 'capture'")
+    elif provenance == "import":
+        where.append("v.source <> 'capture'")
     card = _int(filters, "card_id")
     if card is not None:
         where.append("v.card_id = ?")
@@ -271,6 +296,8 @@ def get_veteran(conn: sqlite3.Connection, account_id: int, ident: Any) -> dict[s
         saddles.setdefault(r["position_id"], []).append(r["saddle_id"])
     ancestors = {r["position_id"]: r for r in conn.execute(
         "SELECT * FROM roster_veteran_ancestors WHERE account_id = ? AND trained_chara_id = ?", key)}
+    if is_capture(row):
+        return _capture_detail(conn, account_id, row)
     return {
         **_veteran(row),
         "chara_grade": row["chara_grade"], "rarity": row["rarity"], "talent_level": row["talent_level"],
@@ -288,6 +315,22 @@ def get_veteran(conn: sqlite3.Connection, account_id: int, ident: Any) -> dict[s
         "deck": [{"slot": r["slot"], "support_card_id": r["support_card_id"],
                   "limit_break_count": r["limit_break_count"], "exp": r["exp"]} for r in conn.execute(
             "SELECT * FROM roster_veteran_deck WHERE account_id = ? AND trained_chara_id = ? ORDER BY slot", key)],
+        "first_seen_at": row["first_seen_at"], "source": row["source"], "updated_at": row["updated_at"],
+        "freshness": freshness(conn, account_id, "veterans"),
+    }
+
+
+def _capture_detail(conn: sqlite3.Connection, account_id: int, row: sqlite3.Row) -> dict[str, Any]:
+    """Fiche d'une vétérane saisie par capture : ce que la capture ne montre pas vaut None (inconnu), jamais une
+    liste vide (qui voudrait dire « aucun »)."""
+    key = (account_id, row["trained_chara_id"])
+    return {
+        **_veteran(row),
+        "chara_grade": None, "rarity": None, "talent_level": None, "fans": None, "wins": None, "locked": None,
+        "skills": [{"skill_id": r["skill_id"], "level": r["level"] or None} for r in conn.execute(
+            "SELECT skill_id, level FROM roster_veteran_skills WHERE account_id = ? AND trained_chara_id = ? "
+            "ORDER BY rowid", key)],
+        "factors": None, "saddles": None, "ancestors": None, "deck": None,
         "first_seen_at": row["first_seen_at"], "source": row["source"], "updated_at": row["updated_at"],
         "freshness": freshness(conn, account_id, "veterans"),
     }
@@ -358,7 +401,8 @@ def search_veterans(conn: sqlite3.Connection, account_id: int, query: str, limit
                             (account_id, f"%{_escape_like(text)}%", *params, limit))
     rows = rows.fetchall()
     results = [{"kind": "veteran", "id": r["trained_chara_id"],
-                "label": f"Vétéran {r['trained_chara_id']} (carte {r['card_id']})",
+                "label": (f"Vétérane saisie par capture du {r['cap_captured_at']} (carte {r['card_id']})"
+                          if is_capture(r) else f"Vétéran {r['trained_chara_id']} (carte {r['card_id']})"),
                 "snippet": (r["note"] or "")[:200] or f"score {r['rank_score']}"} for r in rows]
     return _labelled(conn, results, [r["card_id"] for r in rows])
 
@@ -415,11 +459,31 @@ def roster_status(conn: sqlite3.Connection, account_id: int) -> dict[str, Any]:
         "umas": {**umas, "count": count("SELECT COUNT(*) FROM roster_umas WHERE account_id = ?")},
         "supports": {**supports, "count": count("SELECT COUNT(*) FROM roster_supports WHERE account_id = ?")},
         "veterans": {**veterans,
-                     "in_game": count("SELECT COUNT(*) FROM roster_veterans WHERE account_id = ? AND left_at IS NULL"),
+                     "in_game": count("SELECT COUNT(*) FROM roster_veterans WHERE account_id = ? AND left_at IS NULL "
+                                      "AND source <> 'capture'"),
                      "left": count("SELECT COUNT(*) FROM roster_veterans WHERE account_id = ? "
-                                   "AND left_at IS NOT NULL")},
+                                   "AND left_at IS NOT NULL AND source <> 'capture'")},
+        "captures": captures_status(conn, account_id),
         "imports": count("SELECT COUNT(*) FROM roster_imports WHERE account_id = ?"),
         "last_import": None if last is None else {
             "id": last["id"], "imported_at": last["imported_at"], "origin": last["origin"],
             "changes": json.loads(last["summary"]).get("changes")},
     }
+
+
+def captures_status(conn: sqlite3.Connection, account_id: int) -> dict[str, Any]:
+    """Vétéranes saisies par capture : nombres par état et bilan du dernier rapprochement (dernier import du
+    fichier des vétérans qui en a fait un)."""
+    out: dict[str, Any] = captures.counts(conn, account_id)
+    last = None
+    for row in conn.execute("SELECT id, imported_at, summary FROM roster_imports WHERE account_id = ? "
+                            "AND trained_sha256 IS NOT NULL ORDER BY id DESC LIMIT 20", (account_id,)):
+        block = json.loads(row["summary"]).get("captures")
+        if block:
+            last = {"import_id": row["id"], "imported_at": row["imported_at"], "message": block.get("message"),
+                    "replaced": [{"id": r["id"], "veteran_id": r["veteran_id"]} for r in block.get("replaced", [])],
+                    "unmatched": [r["id"] for r in block.get("unmatched", [])],
+                    "ambiguous": [r["id"] for r in block.get("ambiguous", [])]}
+            break
+    out["last_check"] = last
+    return out

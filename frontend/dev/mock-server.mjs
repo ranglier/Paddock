@@ -97,8 +97,22 @@ const VETERANS = EMPTY ? [] : [
   veteran(102, 900301, 13950, 'S', { annotation: { tags: ['candidate'], note: '', updated_at: ago(1) } }),
   veteran(103, 900201, 12020, 'B'),
   veteran(104, 900101, 11880, 'A', { status: 'left', left_at: ago(20) }),
+  // Vétérane saisie par Claude depuis une capture d'écran (roster/captures.py) : id négatif, champs inconnus à null.
+  veteran(-1, 900101, 14250, 'A', { provenance: 'capture', rank: null, running_style: null, scenario_id: null,
+    scenario_name: null, created_at: '2026-12-18', capture: { captured_at: '2026-12-18', state: 'unmatched',
+      state_text: "non retrouvée dans l'export du 2026-12-18", checked_at: ago(0), revision: 1,
+      label: 'saisie depuis une capture du 2026-12-18' },
+    unknown: ['ancestors', 'factors', 'win_saddles', 'deck', 'fans', 'wins', 'rank', 'running_style',
+      'scenario_id'] }),
 ];
+VETERANS.forEach((v) => { v.provenance = v.provenance || 'import'; });
 function veteranDetail(v) {
+  if (v.provenance === 'capture') {
+    return { ...v, chara_grade: null, rarity: null, talent_level: null, fans: null, wins: null, locked: null,
+      skills: [{ skill_id: 80005, name: skillName(80005), level: 3 }, { skill_id: 80001, name: skillName(80001),
+        level: null }], factors: null, saddles: null, win_saddles: null, ancestors: null, deck: null,
+      first_seen_at: ago(0), source: 'capture', updated_at: ago(0), freshness: rosterFresh('veterans') };
+  }
   return {
     ...v, chara_grade: 1, rarity: 3, talent_level: 3, fans: 182000, locked: true, wins: 7,
     win_saddles: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 },
@@ -310,6 +324,7 @@ function listKind(kind, url) {
         && (status === 'all' || v.status === status)), url, { freshness: rosterFresh('veterans') });
       const order = 'GFEDCBAS';
       const items = VETERANS.filter((v) => (status === 'all' || v.status === status) && like(v.name)
+        && (!f.provenance || f.provenance === 'all' || v.provenance === f.provenance)
         && (!f.tag || v.annotation.tags.includes(f.tag))
         && (!f.distance || order.indexOf(v.aptitudes[f.distance]) >= order.indexOf(f.distance_min || 'A'))
         && (!f.style || order.indexOf(v.aptitudes[f.style]) >= order.indexOf(f.style_min || 'A')));
@@ -370,6 +385,8 @@ function tool(name, args) {
       supports: { ...rosterFresh('supports'), count: OWNED_SUPPORTS.length },
       veterans: { ...rosterFresh('veterans'), in_game: VETERANS.filter((v) => v.status === 'in_game').length,
         left: VETERANS.filter((v) => v.status === 'left').length },
+      captures: { count: VETERANS.filter((v) => v.provenance === 'capture').length, pending: 0,
+        unmatched: VETERANS.filter((v) => v.provenance === 'capture').length, ambiguous: 0, last_check: null },
       imports: EMPTY ? 0 : 4,
       last_import: EMPTY ? null : { id: 4, imported_at: ago(1), origin: 'sync', changes: 3 },
     };
@@ -397,6 +414,30 @@ function tool(name, args) {
         created_at: ago(2), state: 'new', detail: { message: 'Référentiel modifié : vérifier les connaissances qui '
           + 'citent ces objets.', objects_count: { skill: 3, support_card: 1 } } }], total: EMPTY ? 0 : 1 },
       announcements_url: 'https://umamusume.com/news/', note: '' };
+    case 'capture_list': {
+      const items = VETERANS.filter((v) => v.provenance === 'capture').map((v) => ({
+        id: v.id, card_id: v.card_id, name: v.name, provenance: 'capture', captured_at: v.capture.captured_at,
+        state: v.capture.state, state_text: v.capture.state_text, checked_at: v.capture.checked_at,
+        revision: v.capture.revision, rank_score: v.rank_score, stats: v.stats, aptitudes: v.aptitudes,
+        skills: [], scenario_id: null, unknown: v.unknown, annotated: false, attached_runs: [], matches: [],
+        candidates: [
+          { veteran_id: 101, created_at: ago(1), rank_score: 14210, status: 'in_game', differing_fields: 2,
+            differences: { rank_score: { capture: 14250, veteran: 14210, gap: -40 },
+              stats: { speed: { capture: 1112, veteran: 1111, gap: -1 } } } },
+          { veteran_id: 104, created_at: ago(20), rank_score: 11880, status: 'left', differing_fields: 9,
+            differences: { rank_score: { capture: 14250, veteran: 11880, gap: -2370 } } }] }));
+      return { items, total: items.length, offset: 0, limit: 50,
+        counts: { count: items.length, pending: 0, unmatched: items.length, ambiguous: 0 } };
+    }
+    case 'capture_confirm':
+    case 'capture_delete': {
+      const i = VETERANS.findIndex((v) => v.id === args.id && v.provenance === 'capture');
+      if (i < 0) throw Object.assign(new Error('Vétérane saisie par capture introuvable'), { status: 404 });
+      VETERANS.splice(i, 1);
+      return name === 'capture_delete' ? { deleted: args.id, detached_from_runs: [] }
+        : { id: args.id, veteran_id: args.veteran_id, inherited: { annotation: false, attachments: [],
+          owned_parent_of_runs: [] }, kept_existing: [], differences: {}, differing_fields: 0 };
+    }
     case 'annotate_veteran': {
       const v = VETERANS.find((x) => x.id === args.id);
       if (!v) throw new Error('Vétéran introuvable dans ce compte');
@@ -478,6 +519,10 @@ const SUMMARY = {
     after: { limit_break_count: 2, level: 40 } }], removed: [], updated_quietly: 1, total: 3,
     names: { 70002: supportName(70002) } },
   veterans: { new: [105], changed: [], left: [], restored: [], total: 5, names: { 105: umaName(900101) } },
+  captures: { total: 2, replaced: [{ id: -2, card_id: 900101, captured_at: '2026-12-16', veteran_id: 105,
+    inherited: { annotation: true, attachments: [77], owned_parent_of_runs: [] }, kept_existing: [] }],
+  unmatched: [{ id: -1, card_id: 900101, captured_at: '2026-12-18' }], ambiguous: [],
+  message: '1 vétérane saisie par capture remplacée, 1 non retrouvée' },
 };
 
 // --- Mise à jour depuis l'administration (service paddock-updater simulé) ---
@@ -538,7 +583,6 @@ async function api(req, res, url) {
     client_id: null, tokens: [], log: [] });
   if (p === '/api/admin/users') return sendJson(res, 200, [{ ...user, active: true, last_login_at: ago(0) }]);
   if (p === '/api/admin/connector') return sendJson(res, 200, { enabled: true, tokens: [], log: [] });
-<<<<<<< HEAD
   if (p === '/api/admin/docs') return sendJson(res, 200, docsState());
   if (p === '/api/admin/docs/sources' && req.method === 'POST') {
     const data = JSON.parse((await readBody(req)).toString() || '{}');
@@ -579,7 +623,7 @@ async function api(req, res, url) {
       DOC_SOURCES.splice(DOC_SOURCES.indexOf(source), 1);
       return sendJson(res, 200, { deleted: true });
     }
-=======
+  }
   if (p === '/__mock/updater') {
     updaterInstalled = !updaterInstalled;
     return sendJson(res, 200, { updaterInstalled });
@@ -593,7 +637,6 @@ async function api(req, res, url) {
     pendingAction = action[1];
     pendingUntil = Date.now() + (pendingAction === 'update' ? 9000 : 5000);
     return sendJson(res, 202, { requested: pendingAction });
->>>>>>> m-maj
   }
   if (p === '/api/roster/token') {
     if (req.method === 'POST') {

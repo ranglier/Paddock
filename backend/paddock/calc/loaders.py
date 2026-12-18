@@ -63,10 +63,13 @@ def _saddles(conn: sqlite3.Connection, key: tuple[int, int], position: int) -> l
 
 def _parent(conn: sqlite3.Connection, account_id: int, trained_id: int, label: str) -> dict[str, Any]:
     key = (account_id, trained_id)
-    row = conn.execute("SELECT card_id FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
+    row = conn.execute("SELECT card_id, source FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
                        key).fetchone()
     if row is None:
         raise LookupError(f"{label} : vétéran {trained_id} introuvable dans ce compte")
+    if row["source"] == "capture":
+        raise LookupError(f"{label} : vétérane {trained_id} saisie depuis une capture, lignée et victoires "
+                          "inconnues : affinité incalculable avant l'import de l'export du PC")
     ancestors = {r["position_id"]: r["card_id"] for r in conn.execute(
         "SELECT position_id, card_id FROM roster_veteran_ancestors WHERE account_id = ? AND trained_chara_id = ?",
         key)}

@@ -212,6 +212,18 @@ les rattachements et donne leur `revision`.
 `status` : `in_game` ou `left` (sorti du jeu ; le vétéran reste lisible). `created_at` : date de la run (heure de
 l'export, sans fuseau, voir `docs/fr/roster.md`).
 
+`provenance` : `import` (export du PC) ou `capture` (vétérane provisoire saisie par Claude depuis une capture
+d'écran, `docs/fr/roster.md`, « Vétéranes saisies par capture »). Pour une saisie, `id` est négatif, `capture` porte
+`captured_at` (date de la capture, reprise aussi dans `created_at`), `state`, `checked_at`, `revision` et `label`
+(« saisie depuis une capture du … ») ; `rank` vaut `null` et `scenario_id` aussi s'il n'a pas été saisi. Pour un
+vétéran importé, `capture` vaut `null`. Ne pas confondre avec `status` : une saisie est toujours `in_game`.
+
+Une saisie se rattache à une run (`prep_attach_veteran`), sert de parent possédé (`parents.owned`) et se compare
+(`run_compare`) comme un vétéran. Au prochain import qui la retrouve (ou par `capture_confirm`), la vétérane
+importée reprend ses rattachements (étiquette, note, ordre de rattachement ; révision du rattachement + 1) et le
+parent possédé des runs (révision de la run + 1). Si la vraie était déjà rattachée à la même run, son rattachement
+est gardé et celui de la saisie retiré ; le résumé de l'import le signale (`kept_existing`).
+
 ### Rattachement d'un vétéran à une run
 
 ```json
@@ -341,6 +353,10 @@ Liste de conditions, chacune vérifiable mécaniquement sur un vétéran, avec u
 
 Les skills sont comparés par identifiant exact : une version dorée, une version héritée d'un unique ou un skill
 blanc ont des identifiants différents.
+
+Vétérane saisie par capture : ses étincelles ne sont pas connues, une condition `factor_min` y vaut toujours
+`unknown` (jamais `not_met`) ; les autres conditions s'évaluent sur la saisie, y compris la couverture d'un skill
+par un niveau supérieur. `rule_satisfied` vaut donc `null` si tout le reste est rempli.
 
 ## 5. `run_compare` (write = false)
 
@@ -528,7 +544,9 @@ Détails :
   `filter.applied` vaut `false` et la liste n'est pas filtrée.
   `aptitudes` : lettres de la surface, de la catégorie de distance et du style demandé (les quatre styles si aucun
   style n'est donné ; les dix aptitudes si le filtre n'est pas appliqué). `tags` : étiquettes de l'annotation du
-  roster (`keep_parent`, `candidate`, `reserve`).
+  roster (`keep_parent`, `candidate`, `reserve`). `provenance` (`import` ou `capture`) et `capture` (date de la
+  capture, état ; `null` pour un vétéran importé) : une vétérane saisie depuis une capture y figure avec `sparks` et
+  `lineage` à `null` (inconnus, pas vides) et `scenario_id` à `null` s'il n'a pas été saisi.
 - `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
   (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles
   (niveau `rule`). Tri de l'hygiène (état, statut, échéance, âge), texte coupé à 400 caractères (`truncated`).

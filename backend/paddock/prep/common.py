@@ -184,20 +184,41 @@ class Names:
 
 # --- Vétérans ------------------------------------------------------------------------------------------------
 
+CAPTURE_SOURCE = "capture"   # vétérane saisie depuis une capture (roster/captures.py)
+
+
 def veteran_row(conn: sqlite3.Connection, account_id: int, trained_id: int) -> sqlite3.Row | None:
-    return conn.execute("SELECT * FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
-                        (account_id, trained_id)).fetchone()
+    """Vétéran du compte ; pour une saisie par capture, colonnes cap_* (date de capture, état, révision)."""
+    return conn.execute("SELECT v.*, c.captured_at AS cap_captured_at, c.state AS cap_state, "
+                        "c.checked_at AS cap_checked_at, c.revision AS cap_revision FROM roster_veterans v "
+                        "LEFT JOIN roster_veteran_captures c ON c.account_id = v.account_id "
+                        "AND c.trained_chara_id = v.trained_chara_id "
+                        "WHERE v.account_id = ? AND v.trained_chara_id = ?", (account_id, trained_id)).fetchone()
+
+
+def is_capture(row: sqlite3.Row) -> bool:
+    return row["source"] == CAPTURE_SOURCE
+
+
+def capture_mark(row: sqlite3.Row) -> dict[str, Any] | None:
+    """Marque d'une saisie par capture (date, état), None pour un vétéran importé."""
+    if not is_capture(row):
+        return None
+    return {"captured_at": row["cap_captured_at"], "state": row["cap_state"], "checked_at": row["cap_checked_at"],
+            "revision": row["cap_revision"], "label": f"saisie depuis une capture du {row['cap_captured_at']}"}
 
 
 def veteran_summary(row: sqlite3.Row, names: Names) -> dict[str, Any]:
     uma = names.uma(row["card_id"]) or {}
+    capture = is_capture(row)
     return {
         "id": row["trained_chara_id"], "card_id": row["card_id"], "name": uma.get("name"),
-        "title": uma.get("title"), "rank_score": row["rank_score"], "rank": row["rank"],
-        "scenario_id": row["scenario_id"],
+        "title": uma.get("title"), "rank_score": row["rank_score"], "rank": None if capture else row["rank"],
+        "scenario_id": (row["scenario_id"] or None) if capture else row["scenario_id"],
         "stats": {k: row[k] for k in STATS},
         "aptitudes": {k: letter(row[col]) for k, col in VETERAN_APT_COLUMNS.items()},
         "created_at": row["created_at"], "status": "left" if row["left_at"] else "in_game",
+        "provenance": "capture" if capture else "import", "capture": capture_mark(row),
     }
 
 

@@ -55,6 +55,8 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 011 | `011_users_web_epoch` | déconnexion de toutes les sessions de l'interface |
 | 012 | `012_core_refresh_replay` | détection du rejeu d'un jeton de rafraîchissement du connecteur |
 | 013 | `013_knowledge_doc_sources` | sources des textes de référence (adresses vérifiées périodiquement) |
+| 014 | `014_reserve_integration` | numéro réservé (branche v-capture) : à retirer quand une vraie 014 est fusionnée |
+| 015 | `015_roster_captures` | vétéranes saisies depuis une capture d'écran (`roster_veteran_captures`) |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -124,6 +126,8 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 |---|---|---|---|
 | `annotate_veteran` | roster | écriture | |
 | `roster_status` | roster | lecture | |
+| `capture_create`, `capture_update`, `capture_delete`, `capture_confirm` | roster | écriture | |
+| `capture_list` | roster | lecture | |
 | `request_upload` | roster | écriture | |
 | `calc` | calc | lecture | |
 | `doc_search`, `doc_sources`, `notes_for`, `notes_to_review` | knowledge | lecture | |
@@ -139,7 +143,8 @@ Kinds : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `sc
 `overview` renvoie le compte, chaque kind (portée, description, filtres, total, fraîcheur), les outils visibles du
 compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `reference_documents` : titre, version et
 date de dernière vérification de chaque texte de référence ; `watch` : veille activée, dernière version relevée,
-alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
+alertes ouvertes ; `veteran_captures` : nombre de vétéranes saisies par capture par état). Un bloc en erreur vaut
+`null`. L'interrupteur de l'instance (Administration)
 suspend le connecteur ; chaque appel est journalisé.
 
 ## Pont HTTP (`core/bridge.py`)
@@ -261,6 +266,21 @@ pour la vérification quotidienne, qui ne met jamais à jour) lance `deploy/upda
 `python -m paddock backup --suffix maj`, image `paddock:previous`, contrôle de santé sur `/api/health`, retour
 automatique avec restauration de la base si la nouvelle version l'a migrée (`PRAGMA user_version` et marque
 `.migration-en-cours` de `core/db.py`). Codes de sortie et marche à suivre : `docs/fr/installation.md`, section 8.
+
+## Vétéranes saisies par capture : modèle
+
+Une vétérane lue par Claude sur des captures d'écran (runs faites sur téléphone, entre deux exports du PC) est une
+ligne de `roster_veterans` du compte, `source = 'capture'`, d'identifiant négatif `-roster_veteran_captures.id`
+(compteur AUTOINCREMENT jamais réutilisé ; un identifiant du jeu est toujours positif : aucune collision). Choix
+retenu plutôt qu'une table séparée : `roster_veteran_notes` et `prep_run_veterans` (clé étrangère composée vers
+`roster_veterans`) la référencent sans changement, et toutes les lectures filtrent déjà sur le compte. Les colonnes
+que la capture ne montre pas valent 0 en base et sont lues `null` pour `source = 'capture'` ; ses tables filles
+(facteurs, lignée, victoires, deck) restent vides et sont lues `null`. `roster_veteran_captures` (migration 015)
+porte la date de capture, l'état du rapprochement et la révision ; supprimée en cascade avec la ligne.
+L'import ignore ces lignes pour ses différences (jamais « sorties du jeu ») et les rapproche dans sa transaction
+(`roster/captures.py`, détail dans `docs/fr/roster.md`) : un import qui échoue ne fusionne rien. La fusion touche
+`roster_veteran_notes`, `prep_run_veterans` et `prep_runs.parents_json` par du SQL simple, sans importer le domaine
+prep. `calc` refuse une saisie comme parent d'un calcul d'affinité (lignée inconnue).
 
 ## Données qui n'entrent jamais dans le dépôt
 

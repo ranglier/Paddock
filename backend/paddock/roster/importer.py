@@ -6,7 +6,12 @@
 Idempotent : réappliquer le même export ne modifie aucune ligne du roster (seul le journal reçoit une entrée, qui
 date la fraîcheur). Une famille absente de l'envoi n'est pas touchée. Umas et cartes absentes d'un export de leur
 famille sont retirées ; un vétéran absent est marqué sorti du jeu (left_at), jamais supprimé, et rétabli s'il
-réapparaît. Les annotations (roster_veteran_notes) ne sont jamais touchées.
+réapparaît. Les annotations (roster_veteran_notes) ne sont jamais touchées, sauf pour passer d'une vétérane saisie
+par capture à la vétérane importée qui la remplace (captures.py).
+
+Vétéranes saisies par capture (source = 'capture') : jamais comparées ni marquées sorties comme les vétérans
+importés ; rapprochées par signature exacte quand l'envoi contient le fichier des vétérans (bloc « captures » du
+résumé, absent si le compte n'en a aucune).
 """
 
 from __future__ import annotations
@@ -16,6 +21,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Any
 
+from paddock.roster import captures
 from paddock.roster.parser import (CARD_FILE, SUPPORT_FILE, TRAINED_FILE, OwnedSupport, OwnedUma, ParsedExport,
                                    Veteran)
 
@@ -38,6 +44,7 @@ class _Plan:
     veterans_write: list[Veteran]
     veterans_left: list[int]
     veterans_restored: list[int]
+    capture_plan: captures.CapturePlan | None = None
 
 
 def _uma_row(uma: OwnedUma) -> dict[str, Any]:
@@ -97,7 +104,8 @@ def _plan(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport) -> _P
         changes += len(write) + len(plan.supports_remove)
     if parsed.veterans is not None:
         current = {r["trained_chara_id"]: (r["fingerprint"], r["left_at"]) for r in conn.execute(
-            "SELECT trained_chara_id, fingerprint, left_at FROM roster_veterans WHERE account_id = ?", (account_id,))}
+            "SELECT trained_chara_id, fingerprint, left_at FROM roster_veterans WHERE account_id = ? AND source <> ?",
+            (account_id, captures.SOURCE))}
         incoming = {v.trained_chara_id: v for v in parsed.veterans}
         new = sorted(set(incoming) - set(current))
         left = sorted(i for i in set(current) - set(incoming) if current[i][1] is None)
@@ -110,6 +118,12 @@ def _plan(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport) -> _P
         summary["veterans"] = {"new": new, "changed": changed, "left": left, "restored": restored,
                                "total": len(incoming)}
         changes += len(new) + len(left) + len(set(restored) | set(changed))
+        plan.capture_plan = captures.plan(conn, account_id, parsed.veterans)
+        if plan.capture_plan is not None:
+            block = plan.capture_plan.summary
+            summary["captures"] = {**block, "message": captures.message(
+                len(block["replaced"]), len(block["unmatched"]), len(block["ambiguous"]), preview=True)}
+            changes += len(block["replaced"])
     summary["changes"] = changes
     summary["warnings"] = list(parsed.warnings)
     _name_summary(conn, account_id, parsed, summary)
@@ -146,7 +160,8 @@ def _name_summary(conn: sqlite3.Connection, account_id: int, parsed: ParsedExpor
         part = summary["veterans"]
         cards = {v.trained_chara_id: v.card_id for v in parsed.veterans or []}
         cards.update({r[0]: r[1] for r in conn.execute(
-            "SELECT trained_chara_id, card_id FROM roster_veterans WHERE account_id = ?", (account_id,))
+            "SELECT trained_chara_id, card_id FROM roster_veterans WHERE account_id = ? AND source <> ?",
+            (account_id, captures.SOURCE))
             if r[0] not in cards})
         part["names"] = {str(i): n for i in cited(part, "trained_chara_id")
                          if i in cards and (n := ref_name("ref_uma_cards", cards[i]))}
@@ -233,7 +248,11 @@ def apply(conn: sqlite3.Connection, account_id: int, parsed: ParsedExport, origi
     conn.executemany(f"UPDATE roster_veterans SET left_at = NULL, import_id = ?, updated_at = {NOW} "
                      "WHERE account_id = ? AND trained_chara_id = ?",
                      [(import_id, account_id, i) for i in plan.veterans_restored])
+    imported_at = conn.execute("SELECT imported_at FROM roster_imports WHERE id = ?", (import_id,)).fetchone()[0]
+    if plan.capture_plan is not None:
+        block = captures.apply_plan(conn, account_id, plan.capture_plan, import_id, imported_at)
+        plan.summary["captures"] = {**block, "message": captures.message(
+            len(block["replaced"]), len(block["unmatched"]), len(block["ambiguous"]), preview=False)}
     conn.execute("UPDATE roster_imports SET summary = ? WHERE id = ?",
                  (json.dumps(plan.summary, ensure_ascii=False), import_id))
-    imported_at = conn.execute("SELECT imported_at FROM roster_imports WHERE id = ?", (import_id,)).fetchone()[0]
     return {**plan.summary, "import_id": import_id, "imported_at": imported_at, "origin": origin}

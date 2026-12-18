@@ -7,9 +7,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_kind, register_tool, \
-    require_account
-from paddock.roster import depot, names, queries
+from paddock.core.toolkit import Kind, Tool, ToolContext, ToolError, clamp_limit, register_guide_section, \
+    register_kind, register_overview, register_tool, require_account
+from paddock.roster import captures, depot, names, queries
 
 
 def _list(kind: str, fn):
@@ -68,11 +68,14 @@ register_kind(Kind(
     name="veteran", scope="account",
     description="Vétérans (umas entraînées) du compte : stats, aptitudes, score, scénario, skills, facteurs, "
                 "lignée de six ancêtres avec leurs facteurs et victoires, deck de la run, annotation. "
-                "id = trained_chara_id. Un vétéran sorti du jeu reste visible avec status=left.",
+                "id = trained_chara_id. Un vétéran sorti du jeu reste visible avec status=left. Les vétéranes "
+                "saisies depuis une capture d'écran (provenance capture, id négatif, bloc capture avec la date) "
+                "en font partie : lignée, facteurs, deck, victoires et rang y valent null (inconnus, pas absents).",
     list=_list("veteran", queries.list_veterans), get=_get("veteran", queries.get_veteran),
     search=_search(queries.search_veterans),
     filters={
         "status": "in_game (défaut), left (sorti du jeu) ou all",
+        "provenance": "all (défaut), import (export du PC) ou capture (saisie provisoire depuis une capture)",
         "card_id": "identifiant de carte d'uma",
         "name": NAME_HELP,
         "min_score": "score d'évaluation minimal (rank_score)",
@@ -169,3 +172,147 @@ register_tool(Tool(
     },
     handler=_request_upload, write=True,
 ))
+
+
+# --- Vétéranes saisies depuis une capture d'écran ------------------------------------------------------------------
+
+def _account_tool(fn):
+    def handler(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+        account_id = require_account(ctx)
+        out = fn(ctx.conn, account_id, dict(args or {}))
+        return {**out, "freshness": queries.freshness(ctx.conn, account_id, "veterans")}
+    return handler
+
+
+def _item(fn):
+    def run(conn, account_id: int, args: dict[str, Any]) -> dict[str, Any]:
+        made = fn(conn, account_id, args)
+        full = names.one(conn, "veteran", queries.get_veteran(conn, account_id, made["id"]))
+        return {"item": full, "check": CHECK}
+    return run
+
+
+CHECK = ("Relire cette saisie champ par champ contre les captures (score, cinq stats, dix aptitudes, chaque skill "
+         "et son niveau doré ou blanc), puis dire au joueur ce qui reste inconnu : lignée, étincelles, deck, "
+         "victoires (et le scénario s'il n'a pas été donné).")
+
+
+def _list_captures(conn, account_id: int, args: dict[str, Any]) -> dict[str, Any]:
+    unknown = sorted(set(args) - {"state", "offset", "limit"})
+    if unknown:
+        raise ToolError(f"Argument(s) inconnu(s) : {', '.join(unknown)} (attendus : state, offset, limit)")
+    try:
+        offset = max(0, int(args.get("offset") or 0))
+    except (TypeError, ValueError):
+        raise ToolError("offset : entier attendu") from None
+    out = captures.list_captures(conn, account_id, args.get("state"), offset, clamp_limit(args.get("limit")))
+    decorate = names.Names(conn)
+    for item in out["items"]:
+        item.update({k: v for k, v in decorate.uma_card(item["card_id"]).items()})
+        item["skills"] = [{**s, **decorate.skill(s["skill_id"])} for s in item["skills"]]
+    out["reference"] = decorate.reference()
+    return out
+
+
+SKILL_ITEM = {"oneOf": [{"type": "integer"}, {"type": "object", "additionalProperties": False,
+                                               "required": ["skill_id"],
+                                               "properties": {"skill_id": {"type": "integer"},
+                                                              "level": {"type": "integer", "minimum": 1,
+                                                                        "maximum": captures.SKILL_LEVEL_MAX}}}]}
+LETTER = {"type": "string", "enum": list(captures.LETTERS)}
+CAPTURE_FIELDS = {
+    "card_id": {"type": "integer", "description": "carte d'uma (tenue) : kind uma, id"},
+    "rank_score": {"type": "integer", "minimum": 1, "description": "score d'évaluation affiché (pas le rang)"},
+    "stats": {"type": "object", "additionalProperties": False, "required": list(captures.STATS),
+              "properties": {k: {"type": "integer", "minimum": 1, "maximum": captures.STAT_MAX}
+                             for k in captures.STATS}},
+    "aptitudes": {"type": "object", "additionalProperties": False,
+                  "required": ["turf", "dirt", "short", "mile", "middle", "long", "front", "pace", "late", "end"],
+                  "properties": {k: LETTER for k in ("turf", "dirt", "short", "mile", "middle", "long", "front",
+                                                     "pace", "late", "end")}},
+    "skills": {"type": "array", "minItems": 1, "maxItems": captures.SKILLS_MAX, "items": SKILL_ITEM,
+               "description": "tous les skills de la fiche, unique compris : identifiants (kind skill) ; level "
+                              "facultatif (niveau de l'unique lu sur la capture)"},
+    "scenario_id": {"type": "integer", "description": "scénario (kind scenario), seulement s'il est connu"},
+    "captured_at": {"type": "string", "description": "date de la capture, AAAA-MM-JJ"},
+}
+CAPTURE_ID = {"type": "integer", "description": "id de la vétérane saisie par capture (négatif)"}
+REVISION = {"type": "integer", "description": "révision lue (capture.revision ou capture_list)"}
+
+register_tool(Tool(
+    name="capture_create",
+    description="Saisit une vétérane provisoire lue sur des captures d'écran du jeu (runs faites sur téléphone, "
+                "pas encore dans un export du PC). Obligatoire : card_id, rank_score, stats, aptitudes (dix "
+                "lettres), skills, captured_at ; scenario_id si connu. La lignée, les étincelles, le deck et "
+                "l'identifiant du jeu ne se voient pas sur une capture : ils restent inconnus. Refuse un doublon "
+                "exact. Au prochain import de l'export du PC, la vraie vétérane de même signature exacte la "
+                "remplace et reprend annotation et rattachements. Relire ensuite la saisie contre les captures.",
+    input_schema={"type": "object", "additionalProperties": False,
+                  "required": ["card_id", "rank_score", "stats", "aptitudes", "skills", "captured_at"],
+                  "properties": CAPTURE_FIELDS},
+    handler=_account_tool(_item(captures.create)), write=True,
+))
+
+register_tool(Tool(
+    name="capture_update",
+    description="Corrige une vétérane saisie par capture (erreur de lecture) : id, base_revision et seulement les "
+                "champs à changer (skills remplace la liste). La remet en attente du prochain import.",
+    input_schema={"type": "object", "additionalProperties": False, "required": ["id", "base_revision"],
+                  "properties": {"id": CAPTURE_ID, "base_revision": REVISION, **CAPTURE_FIELDS}},
+    handler=_account_tool(_item(captures.update)), write=True,
+))
+
+register_tool(Tool(
+    name="capture_delete",
+    description="Supprime une vétérane saisie par capture (jamais une vétérane importée), avec son annotation et "
+                "ses rattachements aux runs. Seulement à la demande du joueur.",
+    input_schema={"type": "object", "additionalProperties": False, "required": ["id", "base_revision"],
+                  "properties": {"id": CAPTURE_ID, "base_revision": REVISION}},
+    handler=_account_tool(captures.delete), write=True,
+))
+
+register_tool(Tool(
+    name="capture_list",
+    description="Vétéranes saisies par capture et leur état : pending (en attente du prochain import), unmatched "
+                "(non retrouvée dans l'export de checked_at), ambiguous (plusieurs vétéranes de même signature : "
+                "matches). Pour unmatched et ambiguous : candidates, vétéranes importées de la même carte avec "
+                "leurs écarts champ par champ (les moins différentes d'abord), pour que le joueur tranche.",
+    input_schema={"type": "object", "additionalProperties": False, "properties": {
+        "state": {"type": "string", "enum": list(captures.STATES)},
+        "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
+    handler=_account_tool(_list_captures),
+))
+
+register_tool(Tool(
+    name="capture_confirm",
+    description="Fusion décidée par le joueur : la vétérane saisie par capture id est la vétérane importée "
+                "veteran_id (même carte). Celle-ci reprend son annotation et ses rattachements, sans rien écraser "
+                "de ce qu'elle a déjà ; la saisie disparaît. Renvoie les écarts constatés. Seulement après accord "
+                "explicite du joueur.",
+    input_schema={"type": "object", "additionalProperties": False, "required": ["id", "veteran_id", "base_revision"],
+                  "properties": {"id": CAPTURE_ID, "veteran_id": {"type": "integer"}, "base_revision": REVISION}},
+    handler=_account_tool(captures.confirm), write=True,
+))
+
+register_overview("veteran_captures", lambda ctx: captures.counts(ctx.conn, require_account(ctx)))
+
+register_guide_section("Vétéranes saisies depuis des captures d'écran", f"""\
+Quand le joueur envoie des captures d'une vétérane entraînée sur téléphone (pas encore dans un export du PC) :
+1. Lire les captures : carte (tenue, retrouvée par search kind uma), score d'évaluation, cinq stats, dix \
+aptitudes (turf, dirt, short, mile, middle, long, front, pace, late, end : lettres G à S), tous les skills avec \
+l'unique (identifiants par search kind skill ; doré, blanc, simple, double et unique hérité sont des skills \
+distincts), date de la capture, scénario seulement s'il est visible.
+2. capture_create avec ces champs. Exemple : {{card_id, rank_score, captured_at: "AAAA-MM-JJ", \
+stats: {{speed, stamina, power, guts, wiz}}, aptitudes: {{turf: "A", dirt: "G", ...}}, \
+skills: [{{skill_id, level}} pour l'unique, puis les identifiants]}}.
+3. Relire la saisie renvoyée champ par champ contre les captures ; corriger par capture_update (id, base_revision).
+4. Dire au joueur ce qui reste inconnu : lignée, étincelles (facteurs), deck, victoires, fans, rang (et scénario).
+La saisie (id négatif, provenance capture) se lit, s'annote, se rattache à une run et se compare comme un \
+vétéran ; une condition sur les facteurs y donne « inconnu ». Pas de calcul d'affinité avec elle comme parent \
+(lignée inconnue : refusé).
+Au prochain import de l'export du PC, rapprochement par signature exacte (carte, score, stats, aptitudes, \
+ensemble des skills) : une seule correspondance la remplace (annotation et rattachements repris) ; aucune ou \
+plusieurs : elle reste, capture_list montre l'état et les vétéranes proches avec les écarts ; capture_confirm \
+(accord du joueur) ou capture_delete. Jamais de fusion sur une ressemblance : une erreur de lecture doit se voir. \
+{captures.MAX_CAPTURES} saisies au plus par compte. Pas de formulaire de saisie dans l'interface : la saisie \
+passe par Claude.""")
