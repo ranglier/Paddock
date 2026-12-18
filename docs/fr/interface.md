@@ -198,6 +198,14 @@ case mène à la fiche de la carte.
 Carte à emprunter (`borrowed` sur `<DeckTile>`, source `borrowed` d'une run) : vignette cernée de rose
 (`--borrow`) et mention « à emprunter », repère repris du jeu. C'est la seule exception à l'accent unique.
 
+### Contrôles du deck (`screens/Preps.jsx`, `DeckCheck`)
+
+Sur la fiche de run, sous le deck (même section), lus dans le bloc `deck_check` servi par `get`
+(docs/fr/preparations.md) : titre « Contrôles du deck », puis chaque fait `notice` dans un `notice warn` compact (point
+d'attention, texte du serveur, source en petit gris), ou « Aucun écart relevé. » en gris ; les faits `info` sont
+repliés derrière `MoreInfo` (« Autres constats (n) »), une ligne par fait avec sa source. Aucune couleur par fait,
+aucune pastille : le seul repère est le point de `notice warn`. Bloc absent si le serveur n'en sert pas.
+
 ### Équipe d'une préparation (`screens/Preps.jsx`, `TeamBlock`)
 
 Premier bloc de la fiche d'une préparation, avant la cible : section `Équipe` (`section.card.team`), lue dans le bloc

@@ -11,6 +11,8 @@
 - `run_compare` : à date de rattachement égale, ordre d'insertion (et non identifiant du vétéran).
 - `name` d'une uma ou d'une carte : nom complet du référentiel, tenue comprise.
 - `get` d'une préparation renvoie le bloc `team` : l'équipe déduite des rattachements (section « Bloc team »).
+- Chaque run détaillée porte le bloc `deck_check` : contrôles du deck faits de constats, en entier par `get` de
+  `run:<id>`, résumé dans `get` d'une préparation (section « Bloc deck_check »).
 
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
@@ -271,9 +273,111 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
   (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
   `{"available": false, "missing": [...]}` si un élément manque. Si des victoires manquent : `exact: false`,
   `value: null`, fourchette `min` / `max`, palier sûr `rank_certain` et palier possible `rank_possible_max`.
+- `deck_check` : contrôles du deck (section suivante) ; résumé dans `get` d'une préparation, absent d'une run réduite
+  (`detail: false`).
 - Noms (`name`, `title`, `type_label`, `factor_name`, `scenario`) : traduits par le référentiel s'il est chargé,
   sinon `null`. `name` est le nom complet du référentiel (pour une carte, il comprend la tenue, comme
   `[Dawn Test] Alpha Runner`), `title` la tenue seule.
+
+### Bloc `deck_check` (contrôles du deck d'une run)
+
+Origine : un deck choisi sur les seuls indices de skills écarte toujours les cartes Pal et Group (aucune n'a
+d'indice) et ne voit ni le niveau des cartes ni l'éveil de l'uma. Le bloc rassemble ces faits, déduits sans saisie
+nouvelle du deck saisi, du référentiel et du roster du compte (`backend/paddock/prep/deck_check.py`). Il dit
+« aucune carte Pal ou Group de ce scénario dans le deck », jamais « ajoutez-la ».
+
+```json
+{
+  "uma": {"card_id": 900101, "chara_id": 9001, "talent_level": 2},
+  "scenario_id": 1, "target_category": "medium", "notices": 3, "keep_skills_total": 2, "summary": false,
+  "facts": [
+    {"code": "deck_size", "level": "notice", "text": "5 cartes sur 6, dont 0 empruntée",
+     "source": "deck saisi dans la run (6 emplacements dans le jeu)", "count": 5, "expected": 6, "borrowed": 0},
+    {"code": "scenario_card", "level": "notice", "state": "absent", "scenario_id": 1,
+     "text": "Aucune carte Pal ou Group du scénario Test Scenario dans le deck ; reliée(s) : [Guide] Test Pal (…)",
+     "source": "référentiel : lien scénario-carte déduit de master.mdb (…)",
+     "cards": [{"support_card_id": 10901, "name": "[Guide] Test Pal", "type_label": "Pal", "in_deck": false,
+                "owned": {"level": 30, "max_level": 35, "limit_break_count": 2}}]},
+    {"code": "scenario_restricted", "level": "notice", "cards": [30902], "text": "…", "source": "…"},
+    {"code": "own_character", "level": "info", "cards": [], "checked": true, "text": "…", "source": "…"},
+    {"code": "same_character", "level": "info", "groups": [], "unknown": [], "text": "…", "source": "…"},
+    {"code": "card", "level": "notice", "support_card_id": 30904, "name": "[Test] Beta Comet",
+     "source_kind": "owned", "card_level": 1, "max_level": 50, "gap": 49, "limit_break_count": 4,
+     "unique_effect": {"unlock_level": 25, "unlocked": false},
+     "text": "[Test] Beta Comet : niveau 1 sur 50 (LB4), 49 niveaux sous le maximum ; effet unique verrouillé "
+             "jusqu'au niveau 25", "source": "roster du compte (…) ; master.mdb, support_card_unique_effect"},
+    {"code": "types", "level": "info", "counts": {"Speed": 3, "Wit": 2}, "text": "Types : Speed 3, Wit 2",
+     "source": "…"},
+    {"code": "keep_skill", "level": "notice", "skill_id": 290002, "name": "Pressure Wave",
+     "hint_cards": [30901], "own_skill": {"need_rank": 3, "available": false}, "text": "…", "source": "…"},
+    {"code": "locked_skills", "level": "notice", "talent_level": 2, "total": 1,
+     "skills": [{"skill_id": 290002, "name": "Pressure Wave", "need_rank": 3}], "text": "…", "source": "…"},
+    {"code": "borrowed_parent", "level": "info", "state": "match", "target_category": "medium",
+     "pink": [{"factor_id": 3301, "name": "Medium", "stars": 1, "distance": "medium"}],
+     "observed_at": "2026-02-01T20:00:00", "text": "…", "source": "…"}
+  ],
+  "rule": "Faits déduits du deck saisi, du référentiel et du roster du compte, … le joueur décide."
+}
+```
+
+Chaque fait porte `code`, `level`, `text` (phrase française prête à afficher), `source` et ses données. `level` vaut
+`info`, ou `notice` quand le fait s'écarte de l'attendu ; ce n'est jamais un jugement de qualité. `notices` : nombre
+de faits `notice`. Ordre : taille du deck, carte du scénario, carte interdite, personnages, une ligne par carte (ordre
+du deck), types, skills de la règle de conservation, skills propres verrouillés, parent emprunté.
+
+Les faits, avec leur cas `notice` et leur source :
+
+- `deck_size` : nombre de cartes (`count`, `expected` 6) et de cartes empruntées (`borrowed`, dit sans jugement).
+  `notice` si `count` diffère de 6. Source : deck saisi.
+- `scenario_card` : `state` vaut `present` (laquelle), `absent` (cartes reliées, possédées ou non, avec leur
+  niveau), `no_scenario`, `none_linked` (aucune carte reliée, comme TS Climax) ou `unknown` (lien absent du
+  référentiel) ; 6 cartes listées au plus. `notice` pour `absent` et `no_scenario`. Source : `ref_scenario_cards`
+  (règle dans `referentiel.md`, statut : relevé sur les données) ; niveaux : roster.
+- `scenario_restricted` : cartes du deck interdites dans ce scénario, toujours `notice` ; absent s'il n'y en a pas.
+  Source : `single_mode_restrict_support`.
+- `own_character` : cartes du même personnage que l'uma entraînée (`checked` faux si son personnage est inconnu).
+  `notice` dès une carte. Source : Reference Document, « Support Card Restrictions » (statut : document) ;
+  personnages : master.mdb.
+- `same_character` : personnages présents sur plusieurs cartes (`groups`), cartes au personnage inconnu (`unknown`).
+  `notice` dès un groupe. Source : même section (une carte d'un personnage déjà présent est refusée par le jeu).
+- `card` : une par carte, dans l'ordre du deck : `card_level`, `max_level` (plafond du limit break, export du jeu),
+  `gap`, `limit_break_count`, `unique_effect` (`unlock_level`, `unlocked`). Carte empruntée (`source_kind`
+  `borrowed`) : niveau non connu, `info`. `notice` si la carte est sous son maximum, si son effet unique est
+  verrouillé, ou si une carte déclarée possédée manque au roster. Source : roster ; `support_card_unique_effect.lv`.
+- `types` : `counts` par `type_label` (Speed, Stamina, Power, Guts, Wit, Pal, Group ; `inconnu` hors référentiel),
+  toujours `info`.
+- `keep_skill` : un par skill des conditions `skills_all` et `skills_count` de la règle de conservation (20 au plus ;
+  `keep_skills_total`) : cartes du deck qui le donnent en indice (`hint_cards`, identifiant exact du skill) et skill
+  propre de l'uma (`own_skill` : `need_rank`, `available`, `null` si l'éveil est inconnu ; `own_skill` `null` si ce
+  n'est pas un skill propre). `notice` si c'est un skill propre verrouillé par l'éveil actuel. Source :
+  `single_mode_hint_gain`, `available_skill_set.need_rank`, éveil du roster.
+- `locked_skills` : skills propres dont le rang requis dépasse l'éveil du compte (`talent_level` ; 10 listés au plus,
+  `total`) ; éveil inconnu si l'uma n'est pas dans le roster. `notice` dès un skill. Règle : disponible si
+  `need_rank` est au plus l'éveil, 0 d'emblée (statut : lecture des données).
+- `borrowed_parent` : étincelles roses propres du parent emprunté (`pink`, avec leur `distance`) et catégorie de la
+  cible ; `state` vaut `match`, `other`, `unknown` (parent absent de la lignée des vétérans du compte) ou
+  `unknown_target` ; absent sans parent emprunté. `notice` pour `other`. Source : lignée du vétéran du compte le plus
+  récent entraîné avec ce parent (filtre `card_id` s'il est donné) ; groupes de facteur 31 à 34 = Sprint, Mile,
+  Medium, Long (relevé sur les données).
+
+Règles :
+
+- Toute lecture filtre sur le compte du contexte (roster, éveil, lignée) ; l'identifiant du prêteur n'est pas répété
+  dans le bloc.
+- Catégorie de la cible : comme le bloc `team` (description libre, sinon course du CM ; déduite de la distance).
+- Bloc entier dans `get` de `run:<id>` (`summary` faux) : moins de 16 000 octets au pire cas mesuré par les tests
+  (6 cartes, 20 skills) ; 5 à 6 Ko pour un deck réel.
+- Dans `get` d'une préparation, chaque run détaillée porte un résumé, pour tenir le budget de la réponse :
+  `{"summary": true, "notices": 3, "notice_codes": {"scenario_card": 1, "card": 2}, "facts_total": 12,
+  "more": "contrôles du deck en entier : get (kind preparation, id run:77)"}`. Mesure sur les vrais fichiers
+  (`tests/test_sizes_real.py`, trois candidates chargées) : 48 300 octets, contre 64 200 avec les blocs entiers.
+- Sans référentiel, les faits qui en dépendent valent « inconnu » ; rien n'échoue.
+
+Ce que `deck_check` ne fait pas : il ne note pas le deck, ne propose aucune carte, ne compare pas deux decks, ne
+calcule ni gain d'entraînement ni Race Bonus, ne lit pas les effets des cartes au palier atteint (voir le kind
+`support_card`), ne contrôle pas les doublons de carte (refusés à la saisie) ni l'appartenance de l'uma à un groupe
+d'une carte de groupe (non documenté). Le relevé uma.moe d'un prêteur ne porte pas d'étincelles : un parent connu par
+lui seul reste « inconnu ».
 
 ### Résumé de vétéran
 

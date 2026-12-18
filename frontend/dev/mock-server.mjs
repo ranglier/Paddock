@@ -235,6 +235,55 @@ const RUN = {
       type_label: 'Stamina', owned: { level: 40, limit_break_count: 2 } },
     { support_card_id: 70003, source: 'borrowed', name: '[Pas de côté] Comète Tranquille', title: '[Pas de côté]',
       type_label: 'Wit', owned: null }],
+  // Contrôle de deck (docs/fr/preparations.md, « Bloc deck_check ») : déduit par le serveur ; ici écrit à la main,
+  // données inventées.
+  deck_check: {
+    uma: { card_id: 900301, chara_id: 1003, talent_level: 2 }, scenario_id: 1, target_category: 'medium',
+    notices: 5, keep_skills_total: 2, summary: false,
+    rule: 'Faits déduits du deck saisi, du référentiel et du roster (texte du serveur).',
+    facts: [
+      { code: 'deck_size', level: 'notice', text: '3 cartes sur 6, dont 1 empruntée', source: 'deck saisi dans la run',
+        count: 3, expected: 6, borrowed: 1 },
+      { code: 'scenario_card', level: 'notice', state: 'absent', scenario_id: 1,
+        text: 'Aucune carte Pal ou Group du scénario Scénario inventé dans le deck ; reliée(s) : [Lanterne verte] '
+          + 'Guide inventée (possédée, niveau 45 sur 50)',
+        source: 'référentiel : lien scénario-carte déduit de master.mdb (statut : relevé sur les données)',
+        cards: [{ support_card_id: 70009, name: '[Lanterne verte] Guide inventée', type_label: 'Pal', in_deck: false,
+          owned: { level: 45, max_level: 50, limit_break_count: 3 } }] },
+      { code: 'own_character', level: 'notice', cards: [70002], checked: true,
+        text: 'Carte du personnage de l\'uma entraînée (inutilisable avec elle) : [Carnet bleu] Perle des Dunes',
+        source: 'Reference Document, « Support Card Restrictions » (statut : document)' },
+      { code: 'same_character', level: 'info', groups: [], unknown: [], text: 'Aucun personnage en double dans le deck',
+        source: 'Reference Document, « Support Card Restrictions » (statut : document)' },
+      { code: 'card', level: 'info', support_card_id: 70001, source_kind: 'owned', card_level: 50, max_level: 50,
+        gap: 0, limit_break_count: 4, unique_effect: { unlock_level: 30, unlocked: true },
+        text: '[Thé du matin] Brume d\'Avril : niveau 50 sur 50 (LB4) ; effet unique débloqué (niveau 30)',
+        source: 'roster du compte ; master.mdb' },
+      { code: 'card', level: 'notice', support_card_id: 70002, source_kind: 'owned', card_level: 40, max_level: 45,
+        gap: 5, limit_break_count: 2, unique_effect: { unlock_level: 45, unlocked: false },
+        text: '[Carnet bleu] Perle des Dunes : niveau 40 sur 45 (LB2), 5 niveaux sous le maximum ; effet unique '
+          + 'verrouillé jusqu\'au niveau 45', source: 'roster du compte ; master.mdb' },
+      { code: 'card', level: 'info', support_card_id: 70003, source_kind: 'borrowed', card_level: null,
+        max_level: null, gap: null, limit_break_count: null, unique_effect: null,
+        text: '[Pas de côté] Comète Tranquille : empruntée, niveau non connu', source: 'deck saisi dans la run' },
+      { code: 'types', level: 'info', counts: { Speed: 1, Stamina: 1, Wit: 1 },
+        text: 'Types : Speed 1, Stamina 1, Wit 1',
+        source: 'référentiel : type des cartes' },
+      { code: 'keep_skill', level: 'info', skill_id: 80002, name: skillName(80002), hint_cards: [70001],
+        own_skill: null, text: `${skillName(80002)} : indice sur 1 carte du deck`, source: 'master.mdb, indices' },
+      { code: 'keep_skill', level: 'info', skill_id: 80001, name: skillName(80001), hint_cards: [],
+        own_skill: { need_rank: 0, available: true },
+        text: `${skillName(80001)} : indice sur 0 carte du deck ; skill propre de l'uma (rang 0), disponible à `
+          + 'l\'éveil 2',
+        source: 'master.mdb, indices et rangs des skills propres' },
+      { code: 'locked_skills', level: 'notice', talent_level: 2, total: 1,
+        skills: [{ skill_id: 80004, name: skillName(80004), need_rank: 4 }],
+        text: `Skills propres verrouillés à l'éveil actuel 2 : ${skillName(80004)} (rang 4)`,
+        source: 'master.mdb, rangs des skills propres ; éveil : roster du compte' },
+      { code: 'borrowed_parent', level: 'info', state: 'unknown', target_category: 'medium', pink: null,
+        observed_at: null, text: 'Étincelle rose du parent emprunté inconnue (aucun vétéran du compte entraîné avec '
+          + 'ce parent)', source: 'lignée des vétérans du compte' }],
+  },
   stat_targets: { speed: 1150, stamina: 750, power: 900, wiz: 600 },
   keep_rule: [
     { type: 'aptitude_min', aptitude: 'medium', min: 'A', label: 'Medium A' },
@@ -256,7 +305,17 @@ const RUN = {
 // Comme le serveur : get d'une préparation montre les 5 premiers rattachements par run (veterans_total,
 // veterans_more) ; get run:<id> rend la run entière.
 const PREVIEW = 5;
-const runOut = (run, preview) => ({ ...run, veterans: preview ? run.veterans.slice(0, PREVIEW) : run.veterans,
+// Comme le serveur : dans get d'une préparation, deck_check est réduit au nombre de faits notice par code.
+const deckSummary = (run) => {
+  const codes = {};
+  run.deck_check.facts.filter((f) => f.level === 'notice')
+    .forEach((f) => { codes[f.code] = (codes[f.code] || 0) + 1; });
+  return { summary: true, notices: run.deck_check.notices, notice_codes: codes,
+    facts_total: run.deck_check.facts.length,
+    more: `contrôles du deck en entier : get (kind preparation, id run:${run.id})` };
+};
+const runOut = (run, preview) => ({ ...run, deck_check: preview ? deckSummary(run) : run.deck_check,
+  veterans: preview ? run.veterans.slice(0, PREVIEW) : run.veterans,
   veterans_total: run.veterans.length, veterans_more: preview && run.veterans.length > PREVIEW
     ? `${PREVIEW} sur ${run.veterans.length} : liste entière par get (kind preparation, id run:${run.id})` : null });
 // Bloc team (docs/fr/preparations.md, « Bloc team ») : déduit par le serveur ; ici écrit à la main, données inventées.

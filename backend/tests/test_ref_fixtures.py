@@ -197,6 +197,11 @@ MASTER_DATA: dict[str, list[dict[str, Any]]] = {
         {"champions_id": 22, "round_id": 0, "race_instance_id": 600026, "race_condition_id": 26},
         {"champions_id": 22, "round_id": 1, "race_instance_id": 600026, "race_condition_id": 26},
     ],
+    # Lien scénario > carte (migration 019) : personnage 9901 sans carte d'uma, membre d'un groupe 30999 absent
+    # des cartes (la ligne reste lisible), carte interdite dans un scénario 9 absent.
+    "single_mode_special_chara": [{"id": 1, "scenario_id": 1, "chara_id": 9901}],
+    "support_card_group": [{"id": 1, "support_card_id": 30999, "chara_id": 9901, "outing_max": 1}],
+    "single_mode_restrict_support": [{"id": 1, "scenario_id": 9, "support_card_id": 30999}],
     "single_mode_scenario": [{"id": 1, "sort_id": 1, "start_date": T0, "end_date": 2524608000, "max_speed": 200,
                               "max_stamina": 200, "max_pow": 200, "max_guts": 200, "max_wiz": 200}],
 }

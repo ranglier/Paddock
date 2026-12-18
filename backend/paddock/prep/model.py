@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import Conflict, NotFound, SortChoice, ToolError, sql_order
-from paddock.prep import common, rules
+from paddock.prep import common, deck_check, rules
 from paddock.prep import team as prep_team
 from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
@@ -455,6 +455,7 @@ class Reader:
         self.conn = conn
         self.account_id = account_id
         self.names = common.Names(conn)
+        self._categories: dict[int, str | None] = {}
 
     def veteran(self, trained_id: int) -> dict[str, Any] | None:
         row = common.veteran_row(self.conn, self.account_id, trained_id)
@@ -479,6 +480,21 @@ class Reader:
                                 "AND support_card_id = ?", (self.account_id, card_id)).fetchone()
         return dict(row) if row is not None else None
 
+    def distance_category(self, prep_id: int) -> str | None:
+        """Catégorie de distance de la cible de la préparation (comme le bloc team), gardée pour l'appel."""
+        if prep_id not in self._categories:
+            prep = prep_row(self.conn, self.account_id, prep_id)
+            self._categories[prep_id] = prep_team.team_target(self.target(prep))["distance_category"]
+        return self._categories[prep_id]
+
+    def deck_check(self, row: sqlite3.Row, card_id: int | None, prep_id: int, preview: bool) -> dict[str, Any]:
+        """Contrôles du deck ; preview (lecture de la préparation) : faits notice seulement."""
+        stored = {"scenario_id": row["scenario_id"], "deck": json.loads(row["deck_json"]),
+                  "keep_rule": json.loads(row["keep_rule_json"]), "parents": json.loads(row["parents_json"]) or {}}
+        block = deck_check.DeckChecker(self.conn, self.account_id, self.names).check(
+            stored, card_id, self.distance_category(prep_id))
+        return deck_check.shorten(block, row["id"]) if preview else block
+
     def run(self, row: sqlite3.Row, candidate_card: int, prep_id: int, preview: bool = False) -> dict[str, Any]:
         """Run complète ; preview : ATTACHED_PREVIEW premiers rattachements seulement (lecture de la préparation)."""
         card_id = candidate_card if row["kind"] == "build" else row["card_id"]
@@ -500,7 +516,7 @@ class Reader:
             "id": row["id"], "candidate_id": row["candidate_id"], "preparation_id": prep_id,
             "kind": row["kind"], "label": row["label"], "card_id": card_id, "uma": self.names.uma(card_id),
             "scenario_id": row["scenario_id"], "scenario": {"name": scenario["name"]} if scenario else None,
-            "deck": deck,
+            "deck": deck, "deck_check": self.deck_check(row, card_id, prep_id, preview),
             "stat_targets": json.loads(row["stat_targets_json"]),
             "keep_rule": [rules.decorate(c, self.names) for c in json.loads(row["keep_rule_json"])],
             "purchases": purchases,

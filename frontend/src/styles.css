@@ -799,6 +799,15 @@ pre.log {
 .deck-borrowed .art { outline: 3px solid var(--borrow); outline-offset: 2px; }
 .deck-borrowed .row-meta { color: var(--borrow); }
 .deck-grid .badges { gap: 2px 8px; font-size: 13px; }
+/* Contrôles du deck : écarts en notices sobres, autres constats repliés ; source en petit gris. */
+.deck-check { margin-top: 20px; }
+.deck-check h3 { font-size: 15px; font-weight: 600; margin: 0 0 10px; }
+.deck-check .notice { margin-bottom: 8px; padding: 8px 12px; font-size: 14px; }
+.deck-check .notice p { margin: 0; overflow-wrap: anywhere; }
+.fact-source { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.deck-check .notice .fact-source { margin-left: 15px; }
+.deck-facts > li { padding: 8px 0; }
+.deck-facts li { display: block; font-size: 14px; color: var(--text); overflow-wrap: anywhere; }
 
 /* --- Réglages : sections repliables, champ et bouton sur une ligne -------------------------------------------- */
 .fold > summary {
