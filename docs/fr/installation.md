@@ -227,8 +227,8 @@ ce qui a changé) et `settings/` (réglages de l'administration et secrets : cl�
 volontairement hors de la sauvegarde, pour qu'aucun secret ne quitte la machine avec elle). Pour restaurer sur une
 autre machine, recopier aussi ces fichiers si possible ; à défaut, ressaisir dans Administration > Réglages la clé
 uma.moe, le jeton et l'adresse de notification, l'activation et l'intervalle de la veille, les plafonds uma.moe.
-Vérifié par l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes les
-données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
+Vérifié par l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes
+les données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
 (`paddock-AAAAMMJJ-HHMMSS.db`). Les sauvegardes faites avant une mise à jour (`paddock-…-maj.db`, section 8)
 tournent à part : les 3 plus récentes sont gardées.
 
