@@ -103,6 +103,7 @@ Clés lues mais non gardées : `viewer_id`, `owner_viewer_id` du vétéran (0 da
 | `roster_veterans` | vétérans, clé (compte, `trained_chara_id`) ; `left_at` : sorti du jeu |
 | `roster_veteran_skills`, `_factors`, `_ancestors`, `_saddles`, `_deck` | tables filles (position 0 : le vétéran) |
 | `roster_veteran_notes` | annotations : `keep_parent`, `candidate`, `reserve`, note ; `prep_id` obsolète (voir plus bas) |
+| `roster_veteran_captures` | migration 015 : vétéranes saisies par capture (voir plus bas) |
 
 Chaque ligne d'import porte `source` (`umadump`), `import_id` (dernier import qui l'a modifiée) et `updated_at`.
 
@@ -172,6 +173,70 @@ Rattachement d'un vétéran à une préparation : par les outils de préparation
 `prep_run_veterans`), qui font foi. La colonne `roster_veteran_notes.prep_id` est obsolète : ni lue ni écrite, gardée
 en base (pas de migration destructive). `annotate_veteran` refuse `prep_id` (il n'était pas vérifié comme
 appartenant au compte : revue de sécurité, B3).
+
+## Vétéranes saisies par capture
+
+Entre deux exports du PC, le joueur entraîne sur téléphone et n'a que des captures d'écran. Claude les lit et saisit
+une vétérane provisoire par le connecteur ; Paddock la reconnaît au prochain import et la remplace par la vraie. Pas
+de formulaire de saisie dans l'interface : la saisie passe par Claude, qui relit sa saisie contre les captures.
+
+Modèle : ligne de `roster_veterans`, `source = 'capture'`, identifiant négatif (voir `docs/fr/architecture.md`).
+Saisi : carte (`card_id`), score (`rank_score`), cinq stats, dix aptitudes (lettres G à S), skills (identifiants,
+niveau facultatif), scénario s'il est connu, date de la capture. Inconnus, affichés « inconnu (capture) » et lus
+`null`, jamais comme absents : lignée, étincelles (facteurs), deck, victoires, fans, rang, style retenu, rareté,
+éveil, verrou, niveau des skills non donné. Le connecteur donne `provenance` (`import` ou `capture`), le bloc
+`capture` (`captured_at`, `state`, `state_text`, `checked_at`, `revision`, `label`) et `unknown` (liste des champs
+inconnus). Filtre `provenance` du kind `veteran` : `all` (défaut), `import`, `capture`. Une saisie n'est pas un
+vétéran sorti du jeu (`status`) : elle est toujours `in_game`.
+
+Validation à la saisie (référentiel importé requis) : carte et skills présents dans le référentiel, score de 1 à
+1 000 000, stats de 1 à 3000, les dix aptitudes, pas deux niveaux du même skill (même `group_id`), date au format
+AAAA-MM-JJ et vraisemblable, scénario connu du référentiel ; doublon exact (même signature) d'une vétérane du
+compte, importée ou saisie, refusé avec son identifiant ; 50 saisies au plus par compte.
+
+Outils (compte du contexte, `write` sauf `capture_list`) :
+
+- `capture_create` (`card_id`, `rank_score`, `stats`, `aptitudes`, `skills`, `captured_at`, `scenario_id`
+  facultatif) : crée la saisie, renvoie la fiche et un rappel de relecture ;
+- `capture_update` (`id`, `base_revision`, champs à corriger) : corrige et remet l'état à `pending` ;
+- `capture_delete` (`id`, `base_revision`) : supprime une saisie (jamais une vétérane importée), son annotation et
+  ses rattachements ; refusé tant qu'elle est le parent possédé d'une run ;
+- `capture_list` (`state`, `offset`, `limit`) : saisies, état, correspondances (`matches`) et vétéranes proches
+  (`candidates`) ;
+- `capture_confirm` (`id`, `veteran_id`, `base_revision`) : fusion décidée par le joueur avec une vétérane importée
+  de la même carte ; renvoie les écarts.
+
+Annotation (`annotate_veteran`) et rattachement aux runs (`prep_attach_veteran`) s'appliquent à une saisie comme à un
+vétéran. Pont HTTP : mêmes outils par `POST /api/t/<outil>` ; écran Import (traitement manuel) et fiche du roster.
+
+### Rapprochement à l'import
+
+Seulement quand l'envoi contient `trained_chara_data.json`, et seulement si le compte a des saisies (sinon le résumé
+est exactement celui d'avant). Signature exacte : même carte, même score, mêmes cinq stats, mêmes dix aptitudes,
+même ensemble de skills (niveaux ignorés). Vérifié sur un export réel : (carte, score) suffit déjà à distinguer ses
+109 vétérans ; aucun n'y porte deux niveaux d'un même skill.
+
+- Une seule vétérane de l'export a cette signature (et aucune autre saisie ne la vise) : elle remplace la saisie et
+  hérite de son annotation (étiquettes, note) et de ses rattachements aux runs (étiquette, note, ordre) et du parent
+  possédé des runs ; la saisie disparaît. Si la vraie a déjà une annotation, ou un rattachement à la même run, rien
+  n'est écrasé : l'existant est gardé, la donnée de la saisie abandonnée, et le résumé le dit (`kept_existing`).
+- Aucune : la saisie reste, état `unmatched`, « non retrouvée dans l'export du <date> ».
+- Plusieurs (ou une vraie visée par deux saisies) : état `ambiguous`, `matches` liste les vétéranes ; aucune fusion.
+
+Jamais de fusion sur une ressemblance. Pour `unmatched` et `ambiguous`, `capture_list` donne jusqu'à cinq vétéranes
+importées de la même carte avec les écarts champ par champ (`differences`, `differing_fields`), les moins
+différentes d'abord : un ordre de proximité de saisie, pas une note. Le joueur confirme (`capture_confirm`) ou
+supprime. Chaque import du fichier des vétérans refait le rapprochement de toutes les saisies.
+
+Résumé de l'aperçu et de l'import : bloc `captures` {`total`, `replaced` [{`id`, `veteran_id`, `card_id`,
+`captured_at`, `inherited` {`annotation`, `attachments`, `owned_parent_of_runs`}, `kept_existing`}], `unmatched`,
+`ambiguous` [{…, `matches`}], `message`} (par exemple « 2 vétéranes saisies par capture remplacées, 1 non
+retrouvée »), gardé dans le journal ; `changes` compte les remplacements. `roster_status` ajoute `captures`
+(nombres par état, `last_check` : bilan du dernier rapprochement) ; ses compteurs `in_game` et `left` ne comptent
+que les vétérans importés. La fusion a lieu dans la transaction de l'import : un import qui échoue ne fusionne rien.
+
+Limites : une saisie ne sert pas de parent dans un calcul d'affinité (lignée inconnue, refusé) ; filtre `factor_id`
+jamais vérifié sur une saisie ; une erreur de lecture d'un seul point empêche la fusion automatique (voulu).
 
 ## Envoi des fichiers
 

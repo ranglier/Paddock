@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { formatDate, roster } from '../api.js';
 import { Back, Copy, ErrorBox, Loading, PageHead, useLoad } from '../ui.jsx';
+import { CaptureQueue, CaptureResult } from '../capture.jsx';
 
 const EXPORT_FILES = ['card_data.json', 'support_card_data.json', 'trained_chara_data.json'];
 const MASTER = 'master.mdb';
@@ -98,6 +99,7 @@ function Summary({ summary }) {
           </div>
         );
       })}
+      <CaptureResult block={summary.captures} />
       <ReferenceResult reference={summary.reference} />
       {summary.warnings?.length > 0 && <ul className="plain small warning">{summary.warnings.map((w) => (
         <li key={w}>{w}</li>))}</ul>}
@@ -105,7 +107,7 @@ function Summary({ summary }) {
   );
 }
 
-function Upload({ isAdmin }) {
+function Upload({ isAdmin, onImported }) {
   const [files, setFiles] = useState([]);
   const [refused, setRefused] = useState([]);
   const [step, setStep] = useState({ name: 'choose' });
@@ -121,6 +123,7 @@ function Upload({ isAdmin }) {
     setStep({ name: `${name}-busy` });
     try {
       setStep({ name, result: await action(files) });
+      if (name === 'upload') onImported?.();
     } catch (error) {
       setStep({ name: 'choose', error });
     }
@@ -233,11 +236,13 @@ function UploadToken() {
 }
 
 export default function Import({ user }) {
+  const [imports, setImports] = useState(0);
   return (
     <>
       <PageHead back={<Back href="#/plus" history>Plus</Back>} title="Import du roster"
         subtitle="Aperçu des différences, puis confirmation." />
-      <Upload isAdmin={user.role === 'admin'} />
+      <Upload isAdmin={user.role === 'admin'} onImported={() => setImports((n) => n + 1)} />
+      <CaptureQueue version={imports} />
       <UploadToken />
     </>
   );

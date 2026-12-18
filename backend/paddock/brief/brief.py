@@ -265,9 +265,13 @@ def veterans_section(conn: sqlite3.Connection, account_id: int, target: Target, 
     shown = (keys if target.style else keys + list(common.STYLES)) if applied else list(common.VETERAN_APT_COLUMNS)
     clause = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM roster_veterans v WHERE {clause}", params).fetchone()[0]
-    rows = conn.execute(f"""SELECT v.*, n.keep_parent, n.candidate, n.reserve FROM roster_veterans v
+    rows = conn.execute(f"""SELECT v.*, n.keep_parent, n.candidate, n.reserve, c.captured_at AS cap_captured_at,
+                                   c.state AS cap_state, c.checked_at AS cap_checked_at, c.revision AS cap_revision
+                            FROM roster_veterans v
                             LEFT JOIN roster_veteran_notes n ON n.account_id = v.account_id
                                  AND n.trained_chara_id = v.trained_chara_id
+                            LEFT JOIN roster_veteran_captures c ON c.account_id = v.account_id
+                                 AND c.trained_chara_id = v.trained_chara_id
                             WHERE {clause} ORDER BY v.trained_chara_id LIMIT ? OFFSET ?""",
                         [*params, limit, offset]).fetchall()
     items = []
@@ -281,14 +285,19 @@ def veterans_section(conn: sqlite3.Connection, account_id: int, target: Target, 
             "SELECT position_id, card_id FROM roster_veteran_ancestors WHERE account_id = ? AND trained_chara_id = ?",
             key)}
         uma = names.uma(row["card_id"]) or {}
+        capture = common.is_capture(row)
         items.append({
             "id": row["trained_chara_id"], "card_id": row["card_id"], "name": uma.get("name"),
             "title": uma.get("title"), "rank_score": row["rank_score"], "created_at": row["created_at"],
-            "scenario_id": row["scenario_id"], "stats": {k: row[k] for k in common.STATS},
+            "provenance": "capture" if capture else "import", "capture": common.capture_mark(row),
+            "scenario_id": (row["scenario_id"] or None) if capture else row["scenario_id"],
+            "stats": {k: row[k] for k in common.STATS},
             "aptitudes": {k: common.letter(row[common.VETERAN_APT_COLUMNS[k]]) for k in shown},
             "tags": [t for t in ("keep_parent", "candidate", "reserve") if row[t]],
-            "sparks": _sparks(factors.get(0, []), names),
-            "lineage": [{"position_id": p, "role": roster_queries.ANCESTOR_ROLES[p], "card_id": ancestors[p],
+            # Saisie par capture : étincelles et lignée inconnues (None), jamais « aucune ».
+            "sparks": None if capture else _sparks(factors.get(0, []), names),
+            "lineage": None if capture else [
+                        {"position_id": p, "role": roster_queries.ANCESTOR_ROLES[p], "card_id": ancestors[p],
                          "name": (names.uma(ancestors[p]) or {}).get("name"),
                          "sparks": _sparks(factors.get(p, []), names)}
                         for p in ANCESTORS if p in ancestors],

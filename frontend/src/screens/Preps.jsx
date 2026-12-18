@@ -356,6 +356,7 @@ function VeteranSummary({ v }) {
   return (
     <span className="small">
       {cardName(v, v.card_id, 'carte')} · score {v.rank_score}{v.status === 'left' ? ' · sorti du jeu' : ''}
+      {v.provenance === 'capture' ? ` · saisie par capture du ${formatDay(v.capture?.captured_at)}` : ''}
     </span>
   );
 }
@@ -582,6 +583,7 @@ function Compare({ prepId, runId }) {
                       <th key={it.veteran_id} scope="col">
                         <a href={`#/roster/veterans/${it.veteran_id}`}>{it.veteran_id}</a><br />
                         <span className="muted">{it.label_text || ATTACH_LABELS[it.label]}</span>
+                        {it.veteran?.provenance === 'capture' && <><br /><span className="muted">capture</span></>}
                       </th>
                     ))}
                   </tr>

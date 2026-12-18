@@ -7,6 +7,7 @@ import {
 } from '../ui.jsx';
 import { AptitudeList, CardTypeBadge, LimitBreak, RarityBadge, StatLine, UmaStars } from '../badges.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
+import { CaptureMark, CaptureNotice, Unknown, UNKNOWN_TEXT, isCapture } from '../capture.jsx';
 
 const PAGE = 50;
 const GROUPS = [['Surface', ['turf', 'dirt']], ['Distance', ['short', 'mile', 'middle', 'long']],
@@ -69,6 +70,7 @@ function VeteranList() {
                     <span className="apts">
                       <AptitudeList aptitudes={v.aptitudes} keys={['middle', 'long', 'pace', 'late']} />
                       {v.status === 'left' && <span className="tags">sorti du jeu</span>}
+                      <CaptureMark v={v} />
                       {v.annotation?.tags?.length > 0 && <span className="tags">{tagText(v.annotation.tags)}</span>}
                     </span>
                   </a>
@@ -185,13 +187,15 @@ function VeteranSheet({ id }) {
   return (
     <Loaded load={load}>{(v) => {
       const byPos = Object.fromEntries((v.ancestors || []).map((a) => [a.position_id, a]));
-      const presence = v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu';
+      const presence = isCapture(v) ? `saisie par capture du ${formatDay(v.capture?.captured_at)}`
+        : v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu';
       return (
         <>
           <PageHead back={<Back href="#/roster/veterans" history>Vétérans</Back>}
             title={nameOf(v, 'card_id', 'Carte')}
             subtitle={`Score ${v.rank_score}${v.rank ? ` · rang ${v.rank_name || v.rank}` : ''} · ${presence}`
               + `${v.locked ? ' · verrouillé' : ''}`} />
+          <CaptureNotice v={v} />
           <section className="card" aria-label="Stats et aptitudes">
             <StatLine stats={v.stats} large />
             <dl className="apt-table">
@@ -224,13 +228,12 @@ function VeteranSheet({ id }) {
               </ul>
             ) : <Empty>Aucun skill.</Empty>}
             <h3>Facteurs propres</h3>
-            <Factors factors={v.factors} />
-            <Wins item={v} />
+            {isCapture(v) ? <Unknown /> : <><Factors factors={v.factors} /><Wins item={v} /></>}
           </section>
 
           <section className="card">
             <h2>Deck de la run</h2>
-            {v.deck?.length ? (
+            {isCapture(v) ? <Unknown /> : v.deck?.length ? (
               <ol className="rows">
                 {v.deck.map((d) => (
                   <li key={d.slot} className="row-head">
@@ -244,7 +247,7 @@ function VeteranSheet({ id }) {
 
           <section className="card">
             <h2>Lignée</h2>
-            {v.ancestors?.length ? [10, 20].map((p) => (
+            {isCapture(v) ? <Unknown /> : v.ancestors?.length ? [10, 20].map((p) => (
               <div key={p} className="lineage">
                 <Ancestor a={byPos[p]} />
                 <div className="grand">
@@ -257,9 +260,11 @@ function VeteranSheet({ id }) {
 
           <section className="card minor">
             <dl className="kv">
-              <dt>Scénario</dt><dd>{v.scenario_name || `scénario ${v.scenario_id ?? '-'}`}</dd>
-              <dt>Run du</dt><dd>{formatDay(v.created_at)}</dd>
-              {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans?.toLocaleString('fr-FR')}</dd></>}
+              <dt>Scénario</dt><dd>{v.scenario_name || (v.scenario_id == null && isCapture(v) ? UNKNOWN_TEXT
+                : `scénario ${v.scenario_id ?? '-'}`)}</dd>
+              <dt>{isCapture(v) ? 'Capture du' : 'Run du'}</dt><dd>{formatDay(v.created_at)}</dd>
+              {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans === null ? UNKNOWN_TEXT
+                : v.fans?.toLocaleString('fr-FR')}</dd></>}
               <dt>Identifiant</dt><dd>{v.id}</dd>
             </dl>
             <Fresh label="Données" at={freshnessAt(v.freshness)} />
