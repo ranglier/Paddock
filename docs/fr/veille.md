@@ -101,12 +101,69 @@ du service brouille les identifiants internes mais pas les cartes ni les victoir
 leurre : c'est une raison de plus de limiter les appels. Une réponse de plus de 2 Mo (profil chargé de vétérans) est
 tronquée par le transport et donc ignorée.
 
+## CM Data de uma.moe (outil `cm_data`)
+
+Méta mesurée par uma.moe pour un Champions Meeting : des équipes sont relevées en Room Matches réglés aux conditions
+du CM, puis simulées entre elles (pas des résultats de CM réels, sans ligue, chaque joueur pesant le même poids).
+Paddock les lit côté serveur, avec la clé de l'instance, par le même client que la recherche de parents.
+
+Routes appelées (absentes de la définition d'API publique ; lues dans le code du site, dépôt `umamoe-frontend`,
+commit `6e3f8e3` du 18 décembre 2026, fichier `cm-data.ts`) :
+
+- `GET https://uma.moe/api/simdata/manifest` : liste des snapshots publiés (un par jour de capture et par CM) ;
+- `GET https://uma.moe/api/simdata/snapshots/{snapshot_id}/summary` : résumé d'un snapshot.
+
+Arguments de l'outil (lecture, `outbound`) :
+
+| Argument | Effet |
+|---|---|
+| aucun | liste des snapshots (`items`, dans l'ordre de la source, `offset`/`limit`, 30 par défaut, 100 au plus) et `cms` : le plus récent de chaque CM |
+| `snapshot_id` | détail : `meta` (piste, conditions, fenêtre, `captured_through`, échantillon, méthode `analysis_corpus`), `styles`, `umas` (paires uma × style), `compositions` |
+| `cm_id` | détail du snapshot le plus récent de ce CM (date de capture la plus grande), d'après la liste |
+| `style` (1 à 6), `card_id` | filtres des `umas` ; `offset`, `limit` (50 par défaut, 100 au plus) |
+| `refresh: true` | ignore le cache : un appel |
+| `diagnostic: true` | administrateurs seulement : un appel au manifest (ou au résumé avec `snapshot_id`) ; renvoie le code HTTP, le type de contenu, la taille, gzip ou non, `Retry-After`, les clés de premier niveau et la forme (types, longueurs de listes), jamais les valeurs ; rien n'est gardé |
+
+Champs : `field_share` (part du terrain simulé, `pop`), `win_share` (part des victoires), `win_rate` (taux de l'uma,
+neutre 11,1 %), `team_win_rate` (taux de l'équipe, coéquipières comprises, neutre 33,3 %), `*_ci` (intervalle de
+Wilson à 95 %), `owners`, `runners`. Styles d'analyse de uma.moe : 1 front, 2 pace, 3 late, 4 end, 5 runaway,
+6 debuffer. Aucun tri ni score de Paddock : ordre de la source.
+
+Garde-fous :
+
+- client et plafonds de la recherche de parents : un appel à la fois, aucune relance, plafonds horaire, par 24 h et
+  par minute, arrêt sur 429/503 jusqu'à `Retry-After` ; le journal note `/api/simdata/manifest` et
+  `/api/simdata/snapshots/{snapshot_id}/summary` (gabarit, sans identifiant), comptés dans les plafonds avec les
+  routes `/api/v3/` et `/api/v4/` ; clé et interrupteur : Administration > Réglages (section uma.moe) ;
+- cache `umamoe_cm_data`, **commun à l'instance** : agrégats publics identiques pour tous les comptes, sans rien du
+  compte appelant ; un même snapshot n'est donc lu qu'une fois pour toute l'instance. Durée : 12 h pour la liste et
+  pour le snapshot le plus récent d'un CM, 30 jours pour un snapshot remplacé par un plus récent ; 40 résumés au
+  plus. Chaque réponse dit `from_cache`, `fetched_at`, `expires_at` ; si un appel échoue alors qu'une copie existe,
+  la copie est servie avec `stale: true` et l'erreur (`fetch_error`) ;
+- réponse bornée à 4 Mo (transport borné des documents ; corps gzip décompressé au plus 16 Mo) ;
+- forme inattendue (structure absente, `snapshotId` différent de celui demandé) : erreur, rien n'est gardé ;
+  un champ absent vaut `null` ;
+- réponse vide ou incohérente (taux hors de [0, 1], parts qui ne somment pas à 1, doublons, plus de joueurs que
+  l'échantillon) : signalée dans `warnings` ; une réponse vide n'est pas gardée ;
+- toujours : source, adresse, date, statut `guide` et un avertissement « données simulées, Room Matches ».
+
+Coût : une consultation type (liste puis détail d'un CM) coûte deux appels, puis aucun pendant 12 h pour toute
+l'instance ; `cm_id` sans liste en cache coûte aussi deux appels.
+
+Non vérifié : aucun appel réel n'a été fait. Supposés : que le service réponde hors navigateur avec la clé, que la
+forme soit celle de la fixture de tests du site (CM20), qu'un snapshot publié ne change plus, qu'aucune limite propre
+au service simdata ne soit plus stricte. Premier appel réel : un administrateur lance `cm_data` avec
+`diagnostic: true`, puis avec `diagnostic: true` et un `snapshot_id` de la liste, et compare la forme rendue à
+celle décrite en tête de `paddock/umamoe/cm_data.py`. Le calendrier des CM (`banner_timeline`) n'est pas lu.
+
 ## Règles de bon usage de uma.moe
 
 uma.moe est un service communautaire tiers. Paddock s'impose :
 
 - de n'appeler que des routes documentées dans la définition d'API publique de uma.moe : `/api/ver`,
-  `/api/v3/search`, `/api/v3/count` et `/api/v4/user/profile/{account_id}` ;
+  `/api/v3/search`, `/api/v3/count` et `/api/v4/user/profile/{account_id}`, plus les deux routes des CM Data
+  (`/api/simdata/manifest`, `/api/simdata/snapshots/{snapshot_id}/summary`), non documentées, lues dans le code du
+  site ;
 - un en-tête `User-Agent` explicite : `Paddock/<version> (+https://github.com/ranglier/paddock)` ;
 - un délai d'attente court (10 secondes) et **aucune relance** : une erreur attend la prochaine échéance normale ;
 - sur un statut 429 ou 503, le respect de `Retry-After` : aucun appel avant la date indiquée (une heure si l'en-tête
@@ -116,7 +173,7 @@ uma.moe est un service communautaire tiers. Paddock s'impose :
   ne provoque pas d'appel supplémentaire ;
 - pour la version : relevé manuel (« Vérifier maintenant ») possible, mais pas deux à moins de dix minutes, et
   jamais avant la date d'un `Retry-After` ;
-- pour la recherche et l'essai de la clé (appels qui portent la clé) :
+- pour la recherche, les CM Data, le profil d'un prêteur et l'essai de la clé (appels qui portent la clé) :
   - uniquement à la demande (un appel d'outil, ou le bouton « Tester la clé ») ;
   - **un seul appel à la fois** pour l'instance : un second est refusé, pas mis en file ;
   - **30 requêtes par heure au plus** pour l'instance, dont 10 au plus pour un même compte (codés en dur, en
@@ -152,15 +209,16 @@ Voie normale : **Administration > Réglages**, avec un compte administrateur, sa
 | | jeton (`Authorization: Bearer`), en écriture seule | aucun | |
 | | bouton « Envoyer un essai » | | un essai par 30 secondes |
 | uma.moe | clé d'API, en écriture seule | aucune | |
-| | recherche de parents activée | activée (si une clé existe) | |
+| | appels avec la clé activés (recherche de parents, CM Data, prêteurs) | activés (si une clé existe) | |
 | | plafond par 24 h | 30 | 1 à 100 |
 | | plafond par minute | 2 | 1 à 5 |
 | | bouton « Tester la clé » | | un appel `/api/v3/search` d'un seul résultat, compté dans les plafonds |
 
-L'écran montre aussi le dernier succès, la dernière erreur et la version connue de la veille, et pour uma.moe le
-nombre d'appels avec la clé sur 24 h et sur 7 jours, les relevés de version sur 7 jours, l'attente demandée par
-uma.moe. Résultats de « Tester la clé » : clé acceptée, clé refusée (401/403), limite atteinte (429/503, avec la date),
-source injoignable, plafond de Paddock atteint, appel déjà en cours, autre statut.
+L'écran montre aussi le dernier succès, la dernière erreur et la version connue de la veille, et pour uma.moe le nombre
+d'appels avec la clé sur 24 h et sur 7 jours, les relevés de version sur 7 jours, l'attente demandée par uma.moe, et le
+nombre de jeux de CM Data en cache avec la date du dernier appel. Résultats de « Tester la clé » : clé acceptée, clé
+refusée (401/403), limite atteinte (429/503, avec la date), source injoignable, plafond de Paddock atteint, appel déjà
+en cours, autre statut.
 
 Prise d'effet : la boucle de la veille relit ses réglages à chaque réveil (chaque minute quand elle est coupée, au
 plus tard toutes les cinq minutes quand elle est activée) ; un nouvel intervalle replanifie l'échéance depuis le

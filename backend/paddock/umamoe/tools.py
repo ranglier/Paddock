@@ -14,10 +14,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from paddock.core.toolkit import Tool, ToolContext, ToolError, register_tool
+from paddock.core.toolkit import Tool, ToolContext, ToolError, register_guide_section, register_tool, require_account
 from paddock.core.vocab import STATUSES
 from paddock.settings import store
-from paddock.umamoe import client as umamoe
+from paddock.umamoe import client as umamoe, cm_data
 from paddock.watch import http
 
 log = logging.getLogger("paddock.umamoe")
@@ -193,3 +193,53 @@ PARENT_SEARCH = register_tool(Tool(
     input_schema=_schema(),
     handler=parent_search,
 ))
+
+
+def cm_data_tool(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
+    account = require_account(ctx)
+    db_path = Path(ctx.db_path) if ctx.db_path else store.data_dir_of(ctx.conn) / "paddock.db"
+    return cm_data.consult(db_path, account, args, is_admin=ctx.is_admin)
+
+
+CM_DATA = register_tool(Tool(
+    name="cm_data",
+    description="CM Data de uma.moe (serveur Global) : méta mesurée d'un Champions Meeting par simulation d'équipes "
+                "relevées en Room Matches. Sans argument : liste des snapshots publiés (CM, piste, date de capture, "
+                "échantillon). Avec snapshot_id (ou cm_id : snapshot le plus récent de ce CM) : par style et par uma "
+                "× style, part du terrain, part des victoires, taux de victoire et intervalles à 95 %, dans l'ordre "
+                "de la source ; filtres style et card_id. Cache commun à l'instance (12 h pour le dernier snapshot "
+                "d'un CM, 30 jours pour un snapshot remplacé) ; refresh: true force un appel. Chaque appel réel "
+                "compte dans les plafonds uma.moe de l'instance. Statut « guide » ; données simulées, pas des "
+                "résultats de CM. diagnostic: true (administrateurs) : un appel qui rend seulement la forme reçue.",
+    input_schema={
+        "type": "object", "additionalProperties": False,
+        "properties": {
+            "snapshot_id": {"type": "string", "description": "identifiant donné par la liste (cmNN-AAAA-MM-JJ)"},
+            "cm_id": {"type": "string", "description": "identifiant de CM donné par la liste (cmNN) : son snapshot "
+                                                       "le plus récent"},
+            "style": {"type": "integer", "minimum": 1, "maximum": 6,
+                      "description": "filtre des umas : 1 front, 2 pace, 3 late, 4 end, 5 runaway, 6 debuffer"},
+            "card_id": {"type": "integer", "minimum": 1, "description": "filtre des umas : carte (référentiel)"},
+            "offset": {"type": "integer", "minimum": 0},
+            "limit": {"type": "integer", "minimum": 1, "maximum": cm_data.UMAS_MAX,
+                      "description": f"liste : {cm_data.LIST_DEFAULT} par défaut ; umas du détail : "
+                                     f"{cm_data.UMAS_DEFAULT} par défaut"},
+            "refresh": {"type": "boolean", "description": "ignorer le cache (un appel compté dans les plafonds)"},
+            "diagnostic": {"type": "boolean", "description": "administrateurs : un appel, forme seule (manifest, "
+                                                             "ou résumé avec snapshot_id)"},
+        },
+    },
+    handler=cm_data_tool,
+    outbound=True,
+))
+
+register_guide_section("CM Data de uma.moe (cm_data)", (
+    "cm_data sans argument liste les snapshots (un par jour de capture et par CM) et, dans cms, le plus récent de "
+    "chaque CM. Le détail se demande avec snapshot_id, ou cm_id pour le plus récent d'un CM. styles : un par style "
+    "d'analyse de uma.moe (1 front, 2 pace, 3 late, 4 end, 5 runaway, 6 debuffer). umas : paires uma × style, "
+    "paginées (offset, limit), filtrables par style ou card_id. field_share : part du terrain simulé ; win_share : "
+    "part des victoires ; win_rate : taux de l'uma (neutre 11,1 %) ; team_win_rate : taux de l'équipe (neutre "
+    "33,3 %) ; *_ci : intervalle de Wilson à 95 %. Données simulées sur des équipes relevées en Room Matches, sans "
+    "ligue : statut « guide », à citer avec l'adresse et la date de source. Lire warnings (réponse vide ou "
+    "incohérente : possible leurre). Ne pas demander refresh sans raison : chaque appel réel compte dans les "
+    "plafonds de l'instance."))
