@@ -4,6 +4,7 @@
 // support_card_type, default_rarity.
 import { useEffect, useRef, useState } from 'react';
 import { bridge } from './api.js';
+import { EntityArt, hasArt } from './art.jsx';
 import { EntityBadges } from './badges.jsx';
 import { Icon } from './icons.jsx';
 import { EntityLink, PinButton } from './links.jsx';
@@ -43,7 +44,9 @@ function Results({ data, kinds, onPick }) {
         <ul className="rows gs-hit">
           {list.map((it) => (
             <li key={`${kind}-${it.id}`} className="item-row">
-              <EntityLink kind={kind} id={it.id} className="item-main" onClick={onPick}>
+              <EntityLink kind={kind} id={it.id} className={hasArt(kind) ? 'item-main art-row' : 'item-main'}
+                onClick={onPick}>
+                {hasArt(kind) && <EntityArt kind={kind} id={it.id} label={it.label} />}<span className="art-text">
                 <span className="row-head">
                   <strong>{it.label}</strong>
                   <EntityBadges kind={kind} item={it} />
@@ -51,6 +54,7 @@ function Results({ data, kinds, onPick }) {
                 {it.snippet && !String(it.label).includes(it.snippet) && (
                   <span className="muted small clamp">{it.snippet}</span>
                 )}
+                </span>
               </EntityLink>
               <PinButton kind={kind} id={it.id} label={it.label} />
             </li>
