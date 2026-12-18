@@ -8,7 +8,12 @@ import { FilterBar, useFilters } from '../filters.jsx';
 import { RowActions } from '../links.jsx';
 import { Back, PageHead } from '../ui.jsx';
 
-const DEMO_DEFAULTS = { q: '', family: '', grade: [], sort: 'recent' };
+const DEMO_DEFAULTS = { q: '', family: '', grade: [], sort: '', direction: '' };
+// Démonstration seulement : sur un écran réel, les tris viennent du serveur (useSorts).
+const DEMO_SORTS = [{ key: 'recent', label: 'Date', direction: 'desc', group: null },
+  { key: 'name', label: 'Nom', direction: 'asc', group: null },
+  { key: 'apt_a', label: 'Aptitude A', direction: 'desc', group: 'Aptitude' },
+  { key: 'apt_b', label: 'Aptitude B', direction: 'desc', group: 'Aptitude' }];
 
 function DemoFilters() {
   const state = useFilters('palette.demo', DEMO_DEFAULTS);
@@ -19,7 +24,7 @@ function DemoFilters() {
         { key: 'family', label: 'Famille', options: [['', 'Toutes'], ['a', 'Famille A'], ['b', 'Famille B']] },
         { key: 'grade', label: 'Lettre', options: ['S', 'A', 'B', 'C'].map((g) => [g, g]) },
       ]}
-      sort={{ key: 'sort', options: [['recent', 'Plus récents'], ['name', 'Nom']] }} />
+      sorts={DEMO_SORTS} />
   );
 }
 

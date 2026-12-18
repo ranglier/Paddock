@@ -6,7 +6,7 @@ import {
   freshnessAt, nameOf, useLoad,
 } from '../ui.jsx';
 import { AptitudeList, CardTypeBadge, LimitBreak, RarityBadge, StatLine, UmaStars } from '../badges.jsx';
-import { FilterBar, useFilters } from '../filters.jsx';
+import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 
 const PAGE = 50;
 const GROUPS = [['Surface', ['turf', 'dirt']], ['Distance', ['short', 'mile', 'middle', 'long']],
@@ -15,17 +15,10 @@ const GRADE_MIN = ['S', 'A', 'B', 'C', 'D', 'E'].map((g) => [g, `${g} ou mieux`]
 const DISTANCES = ['short', 'mile', 'middle', 'long'].map((k) => [k, APTITUDE_LABELS[k]]);
 const STYLES = ['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_LABELS[k]]);
 
-// Revient en tête de liste quand un filtre change.
-function useResetOffset(filters, setOffset) {
-  const key = JSON.stringify(filters);
-  const [last, setLast] = useState(key);
-  if (key !== last) { setLast(key); setOffset(0); }
-}
-
 // --- Vétérans --------------------------------------------------------------------------------------------------
 
 const VETERAN_DEFAULTS = { name: '', status: 'in_game', tag: '', distance: '', distance_min: 'A', style: '',
-  style_min: 'A' };
+  style_min: 'A', ...SORT_DEFAULTS };
 const VETERAN_FIELDS = [
   { key: 'status', label: 'Présence', options: [['in_game', 'En jeu'], ['left', 'Sortis du jeu'], ['all', 'Tous']],
     clearTo: 'in_game' },
@@ -52,13 +45,11 @@ function tagText(tags) {
 
 function VeteranList() {
   const state = useFilters('roster.veterans', VETERAN_DEFAULTS);
-  const [offset, setOffset] = useState(0);
-  useResetOffset(state.filters, setOffset);
-  const load = useLoad(() => bridge.list('veteran', bridgeFilters(state.filters), offset, PAGE),
-    [JSON.stringify(state.filters), offset]);
+  const { sorts, load } = useSortedList('veteran', state, bridgeFilters(state.filters), PAGE);
   return (
     <>
       <FilterBar id="vf" state={state} total={load.data?.total} unit="vétéran(s)" fields={VETERAN_FIELDS}
+        sorts={sorts} applied={load.data?.sort}
         search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }} />
       <Loaded load={load}>{(data) => (
         <>
@@ -85,7 +76,7 @@ function VeteranList() {
               ))}
             </ul>
           )}
-          <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Pager offset={state.offset} limit={PAGE} total={data.total} onChange={state.setOffset} />
           <Fresh label="Vétérans" at={freshnessAt(data.freshness)} />
         </>
       )}</Loaded>
@@ -281,15 +272,23 @@ function VeteranSheet({ id }) {
 
 // --- Umas et cartes possédées ----------------------------------------------------------------------------------
 
+const UMA_DEFAULTS = { name: '', min_rarity: '', min_talent_level: '', ...SORT_DEFAULTS };
+const UMA_FIELDS = [
+  { key: 'min_rarity', label: 'Étoiles', options: [3, 4, 5].map((n) => [String(n), `${n} ou plus`]),
+    chip: (v) => `${v} étoiles ou plus` },
+  { key: 'min_talent_level', label: 'Niveau d\'éveil', options: [2, 3, 4, 5].map((n) => [String(n), `${n} ou plus`]),
+    chip: (v) => `Éveil ${v} ou plus` },
+];
+
 function OwnedUmas() {
-  const state = useFilters('roster.umas', { name: '' });
-  const [offset, setOffset] = useState(0);
-  useResetOffset(state.filters, setOffset);
-  const load = useLoad(() => bridge.list('owned_uma', { name: state.filters.name }, offset, PAGE),
-    [offset, state.filters.name]);
+  const state = useFilters('roster.umas', UMA_DEFAULTS);
+  const { name, min_rarity: minRarity, min_talent_level: minTalent } = state.filters;
+  const { sorts, load } = useSortedList('owned_uma', state,
+    { name, min_rarity: minRarity, min_talent_level: minTalent }, PAGE);
   return (
     <>
-      <FilterBar id="uf" state={state} total={load.data?.total} unit="uma(s)"
+      <FilterBar id="uf" state={state} total={load.data?.total} unit="uma(s)" fields={UMA_FIELDS}
+        sorts={sorts} applied={load.data?.sort}
         search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }} />
       <Loaded load={load}>{(data) => (
         <>
@@ -306,7 +305,7 @@ function OwnedUmas() {
               ))}
             </ul>
           )}
-          <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Pager offset={state.offset} limit={PAGE} total={data.total} onChange={state.setOffset} />
           <Fresh label="Umas possédées" at={freshnessAt(data.freshness)} />
         </>
       )}</Loaded>
@@ -314,24 +313,35 @@ function OwnedUmas() {
   );
 }
 
-const SUPPORT_DEFAULTS = { name: '', min_limit_break: '', rarity: '', type: '' };
+const SUPPORT_DEFAULTS = { name: '', min_limit_break: '', rarity: '', type: '', min_level: '', max_level: '',
+  at_max_level: '', ...SORT_DEFAULTS };
+const LEVELS = [10, 20, 25, 30, 35, 40, 45, 50].map((n) => [String(n), String(n)]);
 const SUPPORT_FIELDS = [
   { key: 'rarity', label: 'Rareté', options: [['3', 'SSR'], ['2', 'SR'], ['1', 'R']] },
   { key: 'type', label: 'Type', options: [['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'],
     ['guts', 'Guts'], ['wit', 'Wit']] },
   { key: 'min_limit_break', label: 'Limit breaks', options: [1, 2, 3, 4].map((n) => [String(n), `${n} ou plus`]),
     chip: (v) => `LB ${v} ou plus` },
+  { key: 'at_max_level', label: 'Niveau maximal', options: [['yes', 'Atteint'], ['no', 'Pas encore']],
+    chip: (v) => (v === 'yes' ? 'Niveau max atteint' : 'Niveau max pas atteint') },
+  { key: 'min_level', label: 'Niveau minimal', options: [['', 'Aucun'], ...LEVELS], select: true,
+    chip: (v) => `Niveau ${v} ou plus` },
+  { key: 'max_level', label: 'Niveau maximal (borne)', options: [['', 'Aucun'], ...LEVELS], select: true,
+    chip: (v) => `Niveau ${v} ou moins` },
 ];
+
+function supportFilters(f) {
+  const { sort: _sort, direction: _direction, ...rest } = f;
+  return rest;
+}
 
 function OwnedSupports() {
   const state = useFilters('roster.supports', SUPPORT_DEFAULTS);
-  const [offset, setOffset] = useState(0);
-  useResetOffset(state.filters, setOffset);
-  const load = useLoad(() => bridge.list('owned_support', state.filters, offset, PAGE),
-    [offset, JSON.stringify(state.filters)]);
+  const { sorts, load } = useSortedList('owned_support', state, supportFilters(state.filters), PAGE);
   return (
     <>
       <FilterBar id="sf" state={state} total={load.data?.total} unit="carte(s)" fields={SUPPORT_FIELDS}
+        sorts={sorts} applied={load.data?.sort}
         search={{ key: 'name', label: 'Nom', placeholder: 'Carte ou personnage' }} />
       <Loaded load={load}>{(data) => (
         <>
@@ -352,7 +362,7 @@ function OwnedSupports() {
               ))}
             </ul>
           )}
-          <Pager offset={offset} limit={PAGE} total={data.total} onChange={setOffset} />
+          <Pager offset={state.offset} limit={PAGE} total={data.total} onChange={state.setOffset} />
           <Fresh label="Cartes support" at={freshnessAt(data.freshness)} />
         </>
       )}</Loaded>

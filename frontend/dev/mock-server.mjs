@@ -287,17 +287,87 @@ const readBody = (req) => new Promise((resolve) => {
   req.on('end', () => resolve(Buffer.concat(chunks)));
 });
 
+// Tris factices, même contrat que le serveur (Kind.sorts) : clé, libellé, sens par défaut, groupe ; valeur lue sur
+// l'objet. Valeurs absentes en dernier, égalités départagées par identifiant.
+const S = (key, label, direction, get, group = null) => ({ key, label, direction, group, get });
+const APT_KEYS = { turf: 'Gazon', dirt: 'Terre', short: 'Sprint', mile: 'Mile', middle: 'Medium', long: 'Long',
+  front: 'Front', pace: 'Pace', late: 'Late', end: 'End' };
+const GRADES = 'GFEDCBAS';
+const byName = (o) => (o.name || '').replace(/^\[[^\]]*\]\s*/, '').toLowerCase();
+const MOCK_SORTS = {
+  veteran: [S('rank_score', 'Score', 'desc', (v) => v.rank_score), S('created_at', 'Date de la run', 'desc',
+    (v) => v.created_at), S('name', 'Nom (personnage, puis tenue)', 'asc', byName),
+  ...['speed', 'stamina', 'power', 'guts', 'wiz'].map((k) => S(k, k === 'wiz' ? 'Wit' : k[0].toUpperCase()
+    + k.slice(1), 'desc', (v) => v.stats[k], 'Stat')),
+  ...Object.entries(APT_KEYS).map(([k, l]) => S(`apt_${k}`, `Aptitude ${l}`, 'desc',
+    (v) => GRADES.indexOf(v.aptitudes[k]), 'Aptitude'))],
+  owned_uma: [S('name', 'Nom (personnage, puis tenue)', 'asc', byName), S('rarity', 'Étoiles', 'desc', (u) => u.rarity),
+    S('talent_level', "Niveau d'éveil", 'desc', (u) => u.talent_level)],
+  owned_support: [S('name', 'Nom (personnage, puis tenue)', 'asc', byName),
+    S('limit_break', 'Limit breaks', 'desc', (c) => c.limit_break_count), S('level', 'Niveau', 'desc', (c) => c.level)],
+  skill: [S('name', 'Nom', 'asc', (s) => s.name.toLowerCase()), S('rarity', 'Rareté', 'desc', (s) => s.rarity),
+    S('cost', 'Coût en points de skill', 'asc', (s) => s.need_skill_point)],
+  uma: [S('name', 'Nom (personnage, puis tenue)', 'asc', byName)],
+  support_card: [S('name', 'Nom (personnage, puis tenue)', 'asc', byName),
+    S('rarity', 'Rareté', 'desc', (c) => c.rarity)],
+  note: [S('updated_at', 'Mise à jour', 'desc', (n) => n.updated_at), S('title', 'Titre', 'asc',
+    (n) => (n.title || n.text).toLowerCase())],
+  preparation: [S('updated_at', 'Modification', 'desc', (x) => x.updated_at),
+    S('title', 'Titre', 'asc', (x) => x.title.toLowerCase())],
+};
+
+function sorted(kind, items, url) {
+  const key = url.searchParams.get('sort');
+  if (!key) return { items, sort: null };
+  const spec = (MOCK_SORTS[kind] || []).find((x) => x.key === key);
+  if (!spec) return { error: `Tri inconnu pour ${kind} : '${key}'` };
+  const direction = url.searchParams.get('direction') || spec.direction;
+  const sign = direction === 'desc' ? -1 : 1;
+  const out = [...items].sort((a, b) => {
+    const [x, y] = [spec.get(a), spec.get(b)];
+    if (x == null || y == null) return (x == null) - (y == null) || a.id - b.id;
+    return (x < y ? -1 : x > y ? 1 : 0) * sign || a.id - b.id;
+  });
+  return { items: out, sort: { key, direction, label: spec.label } };
+}
+
 function listKind(kind, url) {
+  const result = listKindRaw(kind, url);
+  if (!result) return result;
+  const all = result.all || [];
+  const s = sorted(kind, all, url);
+  if (s.error) return { error: s.error };
+  return { ...page(s.items, url, result.extra), sort: s.sort };
+}
+
+const ownedUma = (id) => { const o = OWNED_UMAS.find((u) => u.card_id === id);
+  return o ? { rarity: o.rarity, talent_level: o.talent_level } : null; };
+const ownedCard = (id) => { const o = OWNED_SUPPORTS.find((c) => c.support_card_id === id);
+  return o ? { limit_break_count: o.limit_break_count, level: o.level, max_level: o.max_level } : null; };
+
+function listKindRaw(kind, url) {
   const f = Object.fromEntries(url.searchParams);
   const like = (s) => !f.name || String(s).toLowerCase().includes(f.name.toLowerCase());
+  const page = (all, _url, extra = {}) => ({ all, extra });
   switch (kind) {
-    case 'skill': return page(EMPTY ? [] : SKILLS.filter((s) => like(s.name)), url, { freshness: refFresh });
-    case 'uma': return page(EMPTY ? [] : UMAS.filter((s) => like(s.name)), url, { freshness: refFresh });
-    case 'support_card': return page(EMPTY ? [] : SUPPORTS.filter((s) => like(s.name)), url, { freshness: refFresh });
-    case 'owned_uma': return page(OWNED_UMAS.filter((u) => like(u.name)), url, { freshness: rosterFresh('umas') });
+    case 'skill': return page(EMPTY ? [] : SKILLS.filter((s) => like(s.name)
+      && (!f.rarity || s.rarity === Number(f.rarity))), url, { freshness: refFresh });
+    case 'uma': return page(EMPTY ? [] : UMAS.filter((s) => like(s.name))
+      .map((u) => ({ ...u, owned: ownedUma(u.id) })), url, { freshness: refFresh });
+    case 'support_card': return page(EMPTY ? [] : SUPPORTS.filter((s) => like(s.name)
+      && (!f.rarity || s.rarity === Number(f.rarity))).map((c) => ({ ...c, owned: ownedCard(c.id) })), url,
+    { freshness: refFresh });
+    case 'race': case 'cm': case 'scenario': case 'factor':
+      return page([], url, { freshness: refFresh });
+    case 'owned_uma': return page(OWNED_UMAS.filter((u) => like(u.name)
+      && (!f.min_rarity || u.rarity >= Number(f.min_rarity))
+      && (!f.min_talent_level || u.talent_level >= Number(f.min_talent_level))), url,
+    { freshness: rosterFresh('umas') });
     case 'owned_support': return page(OWNED_SUPPORTS.filter((c) => {
       const ref = SUPPORTS.find((x) => x.id === c.support_card_id) || {};
       return (!f.min_limit_break || c.limit_break_count >= Number(f.min_limit_break))
+        && (!f.min_level || c.level >= Number(f.min_level)) && (!f.max_level || c.level <= Number(f.max_level))
+        && (!f.at_max_level || (f.at_max_level === 'yes') === (c.level >= c.max_level))
         && (!f.support_card_id || c.support_card_id === Number(f.support_card_id))
         // Indices factices : chaque carte donne les quatre premiers skills (voir getKind support_card).
         && (!f.hint_skill_id || SKILLS.slice(0, 4).some((s) => s.id === Number(f.hint_skill_id)))
@@ -538,7 +608,6 @@ async function api(req, res, url) {
     client_id: null, tokens: [], log: [] });
   if (p === '/api/admin/users') return sendJson(res, 200, [{ ...user, active: true, last_login_at: ago(0) }]);
   if (p === '/api/admin/connector') return sendJson(res, 200, { enabled: true, tokens: [], log: [] });
-<<<<<<< HEAD
   if (p === '/api/admin/docs') return sendJson(res, 200, docsState());
   if (p === '/api/admin/docs/sources' && req.method === 'POST') {
     const data = JSON.parse((await readBody(req)).toString() || '{}');
@@ -579,7 +648,7 @@ async function api(req, res, url) {
       DOC_SOURCES.splice(DOC_SOURCES.indexOf(source), 1);
       return sendJson(res, 200, { deleted: true });
     }
-=======
+  }
   if (p === '/__mock/updater') {
     updaterInstalled = !updaterInstalled;
     return sendJson(res, 200, { updaterInstalled });
@@ -593,7 +662,6 @@ async function api(req, res, url) {
     pendingAction = action[1];
     pendingUntil = Date.now() + (pendingAction === 'update' ? 9000 : 5000);
     return sendJson(res, 202, { requested: pendingAction });
->>>>>>> m-maj
   }
   if (p === '/api/roster/token') {
     if (req.method === 'POST') {
@@ -621,7 +689,10 @@ async function api(req, res, url) {
     return sendJson(res, 200, out);
   }
   if (bridgeDown) return fail(res, 404, 'Not Found');
-  if (p === '/api/registry') return sendJson(res, 200, { kinds: [], tools: [] });
+  if (p === '/api/registry') {
+    return sendJson(res, 200, { tools: [], kinds: Object.entries(MOCK_SORTS).map(([name, sorts]) => ({ name,
+      sorts: sorts.map(({ key, label, direction, group }) => ({ key, label, direction, group })) })) });
+  }
   if (p === '/api/search') {
     const q = (url.searchParams.get('q') || '').toLowerCase();
     const kinds = (url.searchParams.get('kinds') || '').split(',');
@@ -647,6 +718,7 @@ async function api(req, res, url) {
   m = p.match(/^\/api\/k\/([a-z_]+)$/);
   if (m) {
     const out = listKind(m[1], url);
+    if (out?.error) return fail(res, 400, out.error);
     return out ? sendJson(res, 200, out) : fail(res, 404, `Kind inconnu : ${m[1]}`);
   }
   m = p.match(/^\/api\/t\/([a-z_]+)$/);

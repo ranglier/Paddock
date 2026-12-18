@@ -392,8 +392,7 @@ register_kind(Kind(
              "query": "mots à chercher"},
     freshness=lambda ctx: {"documents": documents(ctx.conn)},
     sorts=(Sort("updated_at", "Mise à jour", "desc"), Sort("title", "Titre"),
-           Sort("status", "Statut de la source (vérifié en jeu d'abord)"),
-           Sort("reviewed", "Dernière revue (la plus ancienne d'abord)")),
+           Sort("status", "Statut de la source"), Sort("reviewed", "Dernière revue")),
 ))
 register_tool(Tool(
     name="doc_search",
