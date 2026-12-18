@@ -59,6 +59,58 @@ victoires. Référentiel lu dans `ref_succession_relations`, `ref_succession_rel
 vétérans. Sans référentiel importé : erreur explicite. Vérifié sur les vrais fichiers : l'outil redonne exactement
 le calcul direct depuis master.mdb et l'export (test `tests/test_calc_loaders.py`, ignoré sans les fichiers).
 
+## Affinité avec un parent emprunté (`affinity`, argument `borrowed`)
+
+Le parent emprunté à un autre joueur n'est pas un vétéran du compte. L'outil accepte, à la place de `parent2_id` :
+
+```
+calc {"name": "affinity", "args": {"trainee_card_id": 100101, "parent1_id": 1234,
+      "borrowed": {"lender_id": "123456789012", "card_id": 100201}}}
+```
+
+`borrowed` : `lender_id` (identifiant du prêteur), `card_id` (carte du parent, obligatoire si le prêteur en a prêté
+plusieurs), `declared` (parent décrit), `refresh` (nouveau relevé uma.moe, sur demande seulement), `fetch: false`
+(aucun appel). Code : `backend/paddock/calc/borrowed.py`.
+
+### Résolution, dans cet ordre
+
+1. **Roster** (`source: roster`) : un vétéran du compte entraîné avec ce parent porte dans sa lignée l'ancêtre en
+   position 10 ou 20 avec `lender_viewer_id` = prêteur, ses deux parents en 11-12 ou 21-22, et les victoires des
+   trois (`roster_veteran_saddles`). Aucun appel réseau. Si le prêteur a changé de parent entre deux runs (versions
+   différentes pour la même carte), la plus récente (date de la run du vétéran) est retenue et signalée. Statut des
+   données : export du jeu. Date : celle de la run qui a utilisé le parent.
+2. **uma.moe** (`source: umamoe`, statut `guide`) : parent partagé actuel du prêteur, relevé sur son profil public
+   et gardé (`umamoe_lender_parents`) ; voir `docs/fr/veille.md`. Seul l'outil `calc` peut faire l'appel, une fois
+   par prêteur. Carte inconnue du référentiel, autre carte que `card_id`, réponse inexploitable : source écartée,
+   raison donnée dans `tried`.
+3. **Déclaration** (`source: declared`, « déclaré, non vérifié ») : `declared {card_id, wins, grandparents: [{card_id,
+   wins}, {card_id, wins}]}`, victoires en identifiants `win_saddle`. Champ omis : inconnu ; liste vide : aucune
+   victoire.
+
+La réponse porte `borrowed` (source, libellé, statut, date, cartes, notes, `tried` : sources essayées et raison de
+leur échec) et `missing` (éléments inconnus). Sans aucune source : erreur qui liste les essais.
+
+### Fourchette (`affinity_range`)
+
+Même formule, chaque élément inconnu étant borné :
+
+- lien de victoires G1 dont un côté est connu : de 0 au nombre de groupes G1 de ce côté (× 3) ;
+- lien entre deux côtés inconnus : de 0 au nombre de groupes G1 du référentiel (× 3), borne théorique ;
+- grand-parent au personnage inconnu : triplet de 0 au meilleur triplet possible avec un personnage du référentiel ;
+- paires : toujours exactes (personnages de l'uma et des deux parents obligatoires).
+
+`value` vaut le total seulement si tout est connu (identique à `affinity`). Sinon `value` est nulle et `detail` donne
+`total_min`, `total_max`, `rank_certain` (palier atteint à coup sûr, celui du minimum), `rank_possible_max`,
+`rank_uncertain` et `unknown`. Ne jamais présenter le minimum comme le total. Statut : celui de la formule (vérifié
+en jeu) ; les bornes sont arithmétiques.
+
+Contrôle sur les vrais fichiers (test `RealBorrowedTest`, local) : pour chaque vétéran entraîné avec un parent
+emprunté dont le parent possédé est retrouvé dans le roster, la voie du roster redonne exactement le calcul fait sur
+la lignée complète du vétéran.
+
+Mêmes calculs, sans appel réseau, dans `cm_brief` (rubrique `affinities`), la fiche de run (`parents.affinity`) et
+`parent_search` (`affinity_with`).
+
 ## Gain d'un skill de vitesse (`speed_skill_gain`) : document
 
 ```

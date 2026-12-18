@@ -21,11 +21,11 @@ from paddock.ref import conditions
 from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
 
-SECTIONS = ("target", "umas", "supports", "veterans", "knowledge")
+SECTIONS = ("target", "umas", "supports", "veterans", "knowledge", "affinities")
 # Rubrique -> (taille de page par défaut, maximum). Intégration C2 : sur un roster réel (43 umas, 218 cartes, 66
 # vétérans), les anciens défauts donnaient environ 79 400 octets, au ras du plafond du connecteur (RESULT_MAX,
 # 80 000 caractères). Un élément pèse environ 1,3 ko (uma), 0,4 ko (carte), 2,1 ko (vétéran et sa lignée).
-PAGES = {"umas": (10, 30), "supports": (20, 60), "veterans": (6, 15), "knowledge": (10, 30)}
+PAGES = {"umas": (10, 30), "supports": (20, 60), "veterans": (6, 15), "knowledge": (10, 30), "affinities": (10, 30)}
 # Budget de la réponse entière, en octets UTF-8 (au moins autant que de caractères) : au-delà, les rubriques les plus
 # lourdes sont raccourcies (size_trimmed) et next_offset reprend au premier élément retiré. Sûr par construction,
 # quelles que soient les pages demandées.
@@ -347,6 +347,49 @@ def knowledge_section(conn: sqlite3.Connection, account_id: int, target: Target,
                   objects_total=len(objects), objects_truncated=len(objects) > OBJECTS_SHOWN)
 
 
+# --- Affinités des runs préparées pour ce CM ---------------------------------------------------------------------
+
+AFFINITIES_RULE = ("Runs des préparations rattachées à ce CM qui ont au moins un parent renseigné : affinité du trio "
+                   "(uma de la run, parent possédé, parent emprunté), source du parent emprunté et ce qui manque. "
+                   "Lignée du roster ou relevé uma.moe déjà gardé seulement : aucun appel réseau ici.")
+
+
+def affinities_section(conn: sqlite3.Connection, account_id: int, target: Target,
+                       page: tuple[int, int]) -> dict[str, Any]:
+    from paddock.prep import model as prep_model
+
+    offset, limit = page
+    cm_id = (target.cm or {}).get("id")
+    if cm_id is None:
+        return _paged([], 0, offset, limit, rule=AFFINITIES_RULE,
+                      note="Cible libre : seules les préparations rattachées à un CM (cm_id) sont reprises.")
+    rows = conn.execute("""SELECT r.id AS run_id, r.kind, r.label, r.card_id AS run_card, r.parents_json,
+                                  c.id AS candidate_id, c.card_id AS candidate_card, p.id AS preparation_id, p.title
+                             FROM prep_runs r
+                             JOIN prep_candidates c ON c.id = r.candidate_id AND c.account_id = r.account_id
+                             JOIN prep_preparations p ON p.id = c.preparation_id AND p.account_id = r.account_id
+                            WHERE r.account_id = ? AND p.cm_id = ?
+                            ORDER BY p.id, c.position, c.id, r.position, r.id""", (account_id, cm_id)).fetchall()
+    runs = []
+    for row in rows:
+        parents = json.loads(row["parents_json"] or "{}") or {}
+        if parents.get("owned") or parents.get("borrowed"):
+            runs.append((row, parents))
+    reader = prep_model.Reader(conn, account_id)
+    items = []
+    for row, parents in runs[offset:offset + limit]:
+        card = row["candidate_card"] if row["kind"] == "build" else row["run_card"]
+        lent = parents.get("borrowed") or None
+        items.append({
+            "preparation_id": row["preparation_id"], "preparation_title": row["title"],
+            "candidate_id": row["candidate_id"], "run_id": row["run_id"], "kind": row["kind"], "label": row["label"],
+            "card_id": card, "owned_veteran_id": (parents.get("owned") or {}).get("veteran_id"),
+            "borrowed": {k: lent.get(k) for k in ("lender_id", "card_id")} if lent else None,
+            "affinity": reader.parents_affinity(card, parents),
+        })
+    return _paged(items, len(runs), offset, limit, rule=AFFINITIES_RULE)
+
+
 def _size(value: Any) -> int:
     return len(json.dumps(value, ensure_ascii=False, default=str).encode())
 
@@ -405,6 +448,8 @@ def cm_brief(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) ->
         out["veterans"] = veterans_section(conn, account_id, target, names, minimum, _page(args, "veterans"))
     if "knowledge" in sections:
         out["knowledge"] = knowledge_section(conn, account_id, target, _page(args, "knowledge"))
+    if "affinities" in sections:
+        out["affinities"] = affinities_section(conn, account_id, target, _page(args, "affinities"))
     reference = ref_queries.last_import(conn) or {"imported_at": None, "source": "master.mdb",
                                                   "note": "référentiel jamais importé"}
     out["freshness"] = {"reference": reference,

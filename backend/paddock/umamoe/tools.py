@@ -29,7 +29,12 @@ INHERITANCE_FIELDS = (
     "inheritance_id", "main_parent_id", "parent_left_id", "parent_right_id", "parent_rank", "parent_rarity",
     "blue_sparks", "pink_sparks", "green_sparks", "white_sparks", "win_count", "white_count", "main_blue_factors",
     "main_pink_factors", "main_green_factors", "main_white_factors", "main_white_count", "affinity_score",
+    # Renvoyés d'après le code du service, absents du schéma OpenAPI (non documentés) ; souvent vides.
+    "main_win_saddles", "left_win_saddles", "right_win_saddles",
 )
+AFFINITY_NOTE = ("affinity : affinité du trio (uma affinity_with.trainee_card_id, vétéran affinity_with.parent_id, "
+                 "parent partagé du résultat), calculée sans autre appel ; victoires lues dans des champs non "
+                 "documentés et souvent vides (inconnues) : fourchette dans ce cas (min, max, rank_certain).")
 SUPPORT_FIELDS = ("support_card_id", "limit_break_count", "experience")
 NOT_CONFIGURED = ("Recherche de parents non configurée : l'administrateur du serveur doit fournir la clé API uma.moe "
                   "(PADDOCK_UMAMOE_API_KEY_FILE ou PADDOCK_UMAMOE_API_KEY).")
@@ -47,6 +52,12 @@ def _schema() -> dict[str, Any]:
             properties[name] = {"type": "array", "items": {"type": item}, "maxItems": umamoe.LIST_MAX}
         else:
             properties[name] = {"type": {"int": "integer", "bool": "boolean", "str": "string"}[kind]}
+    properties["affinity_with"] = {
+        "type": "object", "additionalProperties": False, "required": ["trainee_card_id", "parent_id"],
+        "description": "facultatif : affinité de chaque résultat avec cette uma et ce parent possédé (sans appel "
+                       "supplémentaire)",
+        "properties": {"trainee_card_id": {"type": "integer"}, "parent_id": {"type": "integer",
+                                                                             "description": "vétéran du compte"}}}
     properties["limit"] = {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS,
                            "description": f"résultats par page, {DEFAULT_RESULTS} par défaut"}
     return {"type": "object", "properties": properties, "additionalProperties": False}
@@ -85,10 +96,38 @@ def _item(record: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _affinity_with(ctx: ToolContext, value: Any) -> tuple[int, int] | None:
+    """(carte de l'uma, vétéran possédé) validés avant tout appel."""
+    if value is None:
+        return None
+    if not isinstance(value, dict) or set(value) - {"trainee_card_id", "parent_id"}:
+        raise ToolError("affinity_with : objet {trainee_card_id, parent_id} attendu")
+    try:
+        card, parent = int(value["trainee_card_id"]), int(value["parent_id"])
+    except (KeyError, TypeError, ValueError):
+        raise ToolError("affinity_with : trainee_card_id et parent_id entiers obligatoires") from None
+    if ctx.account_id is None or ctx.conn.execute(
+            "SELECT 1 FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
+            (ctx.account_id, parent)).fetchone() is None:
+        raise ToolError(f"affinity_with.parent_id : vétéran {parent} introuvable dans ce compte")
+    return card, parent
+
+
+def _affinity(ctx: ToolContext, record: Any, trio: tuple[int, int], requested_at: str) -> dict[str, Any]:
+    from paddock.calc import borrowed
+    resolved = borrowed.from_search_record(ctx.conn, record, requested_at)
+    if isinstance(resolved, str):
+        return borrowed.unavailable([resolved])
+    assert ctx.account_id is not None
+    return borrowed.trio_with(ctx.conn, ctx.account_id, trio[0], trio[1], *resolved)
+
+
 def parent_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     refused = sorted(set(args) & (EXCLUDED - {"limit"}))
     if refused:
         raise ToolError(f"Filtre non proposé par Paddock : {', '.join(refused)}")
+    args = dict(args)
+    trio = _affinity_with(ctx, args.pop("affinity_with", None))
     key = umamoe.load_api_key()
     if not key:
         return {"configured": False, "message": NOT_CONFIGURED}
@@ -111,6 +150,11 @@ def parent_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
         raise ToolError(str(exc)) from None
     records = [r for r in data.get("items", []) if isinstance(r, dict)]
     items = [_item(r) for r in records[:limit]]
+    extra: dict[str, Any] = {}
+    if trio is not None:
+        for item, record in zip(items, records, strict=False):
+            item["affinity"] = _affinity(ctx, record, trio, http.iso(requested_at))
+        extra["affinity_note"] = AFFINITY_NOTE
     return {
         "configured": True,
         "requested_at": http.iso(requested_at),
@@ -128,6 +172,7 @@ def parent_search(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
                   "max_per_account_per_hour": umamoe.MAX_CALLS_PER_ACCOUNT_PER_HOUR,
                   "remaining": umamoe.QUOTA.remaining(datetime.now(timezone.utc), ctx.account_id)},
         "note": "trainer_id : identifiant de joueur du prêteur sur uma.moe, à saisir dans le jeu pour l'ajouter.",
+        **extra,
     }
 
 

@@ -1,0 +1,128 @@
+"""Affinité avec le parent emprunté là où elle sert : fiche de run, dossier de CM, recherche de parents.
+
+Aucun appel réseau n'est permis dans ces trois lectures (faux transport vide) ; données factices.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from unittest import mock
+
+from paddock.brief import brief
+from paddock.brief import tools as brief_tools  # noqa: F401  (déclare cm_brief)
+from paddock.core import db
+from paddock.core.toolkit import TOOLS, ToolContext, ToolError
+from paddock.umamoe import client as umamoe_client
+from paddock.umamoe import lender
+from paddock.umamoe import tools as umamoe_tools
+from paddock.watch.http import Response
+from tests.test_prep_support import PrepTestCase
+from tests.test_roster_support import LENDER_A
+from tests.test_watch_versions import FakeTransport
+
+KEY = "cle-factice-0123456789"
+
+
+class RunSheetAffinityTest(PrepTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.transport = FakeTransport()
+        patcher = mock.patch.object(lender, "TRANSPORT", self.transport)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_run_parents_carry_affinity_source_and_missing(self) -> None:
+        ids = self.build_tree()
+        build, parent_run = self.get(ids["prep"])["candidates"][0]["runs"]
+        block = build["parents"]["affinity"]
+        self.assertTrue(block["available"])
+        self.assertTrue(block["exact"])
+        self.assertEqual(block["borrowed_source"]["source"], "roster")
+        self.assertEqual(block["status"], "verified_in_game")
+        self.assertEqual(block["missing"], [])
+        self.assertIsNone(parent_run["parents"]["affinity"])
+        self.assertEqual(self.transport.requests, [])
+
+    def test_unknown_lender_says_what_is_missing(self) -> None:
+        ids = self.build_tree()
+        run = self.get(f"run:{ids['run']}")["item"]
+        self.tool("prep_update", {"node": "run", "id": ids["run"], "base_revision": run["revision"], "changes": {
+            "parents": {"owned": {"veteran_id": 5002},
+                        "borrowed": {"lender_id": "618204773951", "card_id": 900201}}}})
+        run = self.get(f"run:{ids['run']}")["item"]
+        self.assertEqual(run["parents"]["borrowed"]["card_id"], 900201)
+        block = run["parents"]["affinity"]
+        self.assertFalse(block["available"])
+        self.assertTrue(block["missing"])
+        self.assertEqual(self.transport.requests, [])
+
+    def test_borrowed_card_id_validated(self) -> None:
+        ids = self.build_tree()
+        run = self.get(f"run:{ids['run']}")["item"]
+        with self.assertRaisesRegex(ToolError, "card_id"):
+            self.tool("prep_update", {"node": "run", "id": ids["run"], "base_revision": run["revision"],
+                                      "changes": {"parents": {"borrowed": {"lender_id": "1", "card_id": "x"}}}})
+
+    def test_brief_affinities_for_the_cm_preparations(self) -> None:
+        ids = self.build_tree()
+        out = self.tool("cm_brief", {"cm_id": 22, "sections": ["affinities"]})
+        section = out["affinities"]
+        self.assertEqual(section["total"], 1)
+        item = section["items"][0]
+        self.assertEqual((item["preparation_id"], item["candidate_id"], item["run_id"]),
+                         (ids["prep"], ids["candidate"], ids["run"]))
+        self.assertEqual(item["owned_veteran_id"], 5002)
+        self.assertEqual(item["borrowed"]["lender_id"], str(LENDER_A))
+        self.assertTrue(item["affinity"]["available"])
+        free = self.tool("cm_brief", {"target": {"surface": "turf", "distance": 2000}, "sections": ["affinities"]})
+        self.assertEqual(free["affinities"]["total"], 0)
+        self.assertEqual(self.tool("cm_brief", {"cm_id": 22, "sections": ["affinities"]}, self.other_id)
+                         ["affinities"]["total"], 0)
+        self.assertIn("affinities", brief.PAGES)
+        self.assertEqual(self.transport.requests, [])
+
+
+def search_answer() -> Response:
+    inheritance = {"inheritance_id": 1, "account_id": "618204773951", "main_parent_id": 900201,
+                   "parent_left_id": 900101, "parent_right_id": 0, "parent_rank": 1, "parent_rarity": 3,
+                   "blue_sparks": [], "pink_sparks": [], "green_sparks": [], "white_sparks": [], "win_count": 1,
+                   "white_count": 0, "main_blue_factors": 0, "main_pink_factors": 0, "main_green_factors": 0,
+                   "main_white_factors": [], "main_white_count": 0, "affinity_score": None,
+                   "main_win_saddles": [1], "left_win_saddles": [], "right_win_saddles": []}
+    broken = {**inheritance, "main_parent_id": "x"}
+    items = [{"account_id": "618204773951", "trainer_name": "P", "inheritance": inheritance},
+             {"account_id": "618204773952", "trainer_name": "Q", "inheritance": broken}]
+    return Response(200, {}, json.dumps({"items": items, "total": "2", "page": 0, "limit": 10,
+                                         "total_pages": 1}).encode())
+
+
+class ParentSearchAffinityTest(PrepTestCase):
+    def call(self, args: dict, transport) -> dict:
+        umamoe_client.QUOTA.reset()
+        self.addCleanup(umamoe_client.QUOTA.reset)
+        with mock.patch.dict(os.environ, {"PADDOCK_UMAMOE_API_KEY": KEY}), \
+                mock.patch.object(umamoe_tools, "TRANSPORT", transport):
+            with db.transaction(self.db_path, write=False) as conn:
+                return TOOLS["parent_search"].handler(ToolContext(conn, self.account_id, db_path=self.db_path), args)
+
+    def test_affinity_per_result_without_extra_call(self) -> None:
+        transport = FakeTransport(search_answer())
+        out = self.call({"main_parent_id": [900201], "affinity_with": {"trainee_card_id": 900101,
+                                                                       "parent_id": 5002}}, transport)
+        self.assertEqual(len(transport.requests), 1)
+        self.assertNotIn("affinity_with", transport.requests[0]["url"])
+        first, second = out["items"]
+        self.assertEqual(first["inheritance"]["main_win_saddles"], [1])
+        block = first["affinity"]
+        self.assertTrue(block["available"])
+        self.assertFalse(block["exact"])   # victoires des grands-parents inconnues (listes vides)
+        self.assertEqual(block["borrowed_source"]["source"], "umamoe")
+        self.assertFalse(second["affinity"]["available"])
+        self.assertTrue(out["affinity_note"])
+
+    def test_affinity_with_validated_before_any_call(self) -> None:
+        transport = FakeTransport()
+        with self.assertRaisesRegex(ToolError, "parent_id"):
+            self.call({"affinity_with": {"trainee_card_id": 900101, "parent_id": 999}}, transport)
+        self.assertEqual(transport.requests, [])

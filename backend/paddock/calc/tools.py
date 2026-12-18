@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from paddock.calc import affinity, aptitude, borrowed, loaders, speed
-from paddock.core.toolkit import Tool, ToolContext, ToolError, register_tool
+from paddock.core.toolkit import Tool, ToolContext, ToolError, register_guide_section, register_tool
 
 CATALOG = [
     {"name": "affinity", "status": "verified_in_game",
@@ -92,3 +92,19 @@ register_tool(Tool(
         "args": {"type": "object"}}},
     handler=calc,
 ))
+
+
+register_guide_section("Affinité avec un parent emprunté", """\
+calc {"name": "affinity", "args": {"trainee_card_id": <carte de l'uma>, "parent1_id": <vétéran possédé>, \
+"borrowed": {"lender_id": "<identifiant du prêteur>", "card_id": <carte du parent emprunté>}}}
+- card_id est facultatif, obligatoire si le prêteur a prêté plusieurs parents différents (l'erreur liste les cartes).
+- Résolution dans l'ordre : lignée d'un vétéran du compte déjà entraîné avec ce parent (source roster, aucun appel) ; \
+relevé uma.moe du profil du prêteur (source umamoe, statut guide, un appel au plus par prêteur, gardé ; champs de \
+victoires non documentés) ; borrowed.declared {card_id, wins: [identifiants win_saddle], grandparents: [{card_id, \
+wins}, {card_id, wins}]} (source declared, non vérifié). Champ omis = inconnu ; liste vide = aucune victoire.
+- refresh: true redemande uma.moe (seulement si le joueur le demande) ; fetch: false interdit tout appel.
+- Réponse : borrowed (source, date, statut, cartes, notes, tried : sources essayées), missing (ce qui manque). Si \
+des éléments manquent, value est nulle : citer detail.total_min et detail.total_max, le palier sûr \
+(rank_certain) et le palier possible (rank_possible_max) ; ne jamais présenter la fourchette comme un total exact.
+- cm_brief (rubrique affinities), la fiche de run (parents.affinity) et parent_search (affinity_with) donnent la \
+même affinité sans appel réseau.""")

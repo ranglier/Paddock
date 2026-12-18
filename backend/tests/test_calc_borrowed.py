@@ -7,6 +7,9 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
+import unittest
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 from urllib.parse import urlsplit
@@ -339,3 +342,85 @@ class TrioSummaryTest(BorrowedTestBase):
         self.assertFalse(unknown["available"])
         self.assertTrue(unknown["missing"])
         self.assertEqual(self.transport.requests, [])
+
+
+MASTER = os.environ.get("PADDOCK_TEST_MASTER_MDB", "")
+EXPORT = os.environ.get("PADDOCK_TEST_EXPORT_DIR", "")
+
+
+@unittest.skipUnless(MASTER and EXPORT, "PADDOCK_TEST_MASTER_MDB et PADDOCK_TEST_EXPORT_DIR requis")
+class RealBorrowedTest(DbTestCase):
+    """Vrais fichiers (local seulement) : pour chaque vétéran entraîné avec un parent emprunté, le trio qui l'a
+    produit (son uma, son parent possédé retrouvé dans le roster, le parent du prêteur) est recalculé par la voie du
+    roster et comparé au calcul fait directement sur la lignée complète du vétéran."""
+
+    def test_roster_path_matches_full_lineage(self) -> None:
+        from pathlib import Path
+
+        from paddock.roster import upload
+        import_master(self.db_path, Path(MASTER))
+        files = {name: (Path(EXPORT) / name).read_bytes()
+                 for name in ("card_data.json", "support_card_data.json", "trained_chara_data.json")}
+        with db.transaction(self.db_path) as conn:
+            upload.receive_upload(conn, self.account_id, files, "sync")
+        with closing(sqlite3.connect(f"file:{MASTER}?mode=ro&immutable=1", uri=True)) as mdb:
+            ref = master_reference(mdb)
+        vets = json.loads(files["trained_chara_data.json"])
+
+        def chara(card):
+            return card // 100
+
+        def lineage_parent(anc, pos):
+            return {"chara_id": chara(anc[pos]["card_id"]), "wins": anc[pos]["win_saddle_id_array"],
+                    "grandparents": [{"chara_id": chara(anc[p]["card_id"]), "wins": anc[p]["win_saddle_id_array"]}
+                                     for p in (pos + 1, pos + 2) if p in anc]}
+
+        owned_index: dict[tuple, int] = {}
+        for vet in vets:
+            anc = {a["position_id"]: a for a in vet["succession_chara_array"]}
+            key = (vet["card_id"], tuple(sorted(vet["win_saddle_id_array"])),
+                   tuple((anc[p]["card_id"], tuple(sorted(anc[p]["win_saddle_id_array"]))) for p in (10, 20)
+                         if p in anc))
+            owned_index.setdefault(key, vet["trained_chara_id"])
+        compared = mismatched = 0
+        for vet in vets:
+            anc = {a["position_id"]: a for a in vet["succession_chara_array"]}
+            for lent, own in ((20, 10), (10, 20)):
+                if lent not in anc or own not in anc or anc[lent]["owner_viewer_id"] in (0, vet["viewer_id"]):
+                    continue
+                key = (anc[own]["card_id"], tuple(sorted(anc[own]["win_saddle_id_array"])),
+                       tuple((anc[p]["card_id"], tuple(sorted(anc[p]["win_saddle_id_array"])))
+                             for p in (own + 1, own + 2) if p in anc))
+                owned = owned_index.get(key)
+                if owned is None:
+                    continue
+                args = {"trainee_card_id": vet["card_id"], "parent1_id": owned,
+                        "borrowed": {"lender_id": anc[lent]["owner_viewer_id"], "card_id": anc[lent]["card_id"],
+                                     "fetch": False}}
+                with db.transaction(self.db_path, write=False) as conn:
+                    got = toolkit.TOOLS["calc"].handler(ToolContext(conn, self.account_id),
+                                                        {"name": "affinity", "args": args})
+                if vet["trained_chara_id"] not in got["borrowed"]["from_veterans"]:
+                    continue   # le prêteur a changé ce parent depuis : une version plus récente est retenue
+                expected = affinity.affinity(chara(vet["card_id"]), lineage_parent(anc, own),
+                                             lineage_parent(anc, lent), **ref)
+                compared += 1
+                if got["value"] != expected["value"]:
+                    mismatched += 1
+        print(f"\nTrios avec parent emprunté recalculés par la lignée du roster : {compared}, écarts : {mismatched}")
+        self.assertGreater(compared, 0)
+        self.assertEqual(mismatched, 0)
+
+
+
+def master_reference(mdb: sqlite3.Connection) -> dict:
+    """Référentiel de l'affinité lu directement dans master.mdb (indépendant de l'import de Paddock)."""
+    members: dict[int, set[int]] = {}
+    for relation, chara in mdb.execute("SELECT relation_type, chara_id FROM succession_relation_member"):
+        members.setdefault(chara, set()).add(relation)
+    return {"relation_points": dict(mdb.execute("SELECT relation_type, relation_point FROM succession_relation")),
+            "relation_members": members,
+            "g1_groups": dict(mdb.execute("SELECT id, group_id FROM single_mode_wins_saddle "
+                                          "WHERE win_saddle_type = 3")),
+            "ranks": [{"rank": r, "min": lo, "max": hi} for r, lo, hi in mdb.execute(
+                "SELECT relation_rank, rank_value_min, rank_value_max FROM succession_relation_rank")]}

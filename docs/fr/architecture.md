@@ -55,6 +55,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 011 | `011_users_web_epoch` | déconnexion de toutes les sessions de l'interface |
 | 012 | `012_core_refresh_replay` | détection du rejeu d'un jeton de rafraîchissement du connecteur |
 | 013 | `013_knowledge_doc_sources` | sources des textes de référence (adresses vérifiées périodiquement) |
+| 014 | `014_umamoe_lender_parents` | parent partagé d'un prêteur relevé sur uma.moe (à renuméroter à la fusion) |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 

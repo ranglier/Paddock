@@ -348,3 +348,35 @@ def trio(conn: sqlite3.Connection, account_id: int, trainee_card_id: int, owned_
     result = affinity.affinity_range(data.pop("trainee"), data.pop("parent1"), data.pop("parent2"), **data)
     return summary(result, provenance)
 
+
+
+def trio_with(conn: sqlite3.Connection, account_id: int, trainee_card_id: int, owned_veteran_id: int,
+              parent: dict[str, Any], provenance: dict[str, Any]) -> dict[str, Any]:
+    """Affinité courte avec un parent emprunté déjà résolu (résultat de recherche uma.moe), sans appel réseau."""
+    from paddock.calc import affinity, loaders
+    from paddock.ref import queries as ref_queries
+    if ref_queries.last_import(conn) is None:
+        return unavailable(["référentiel jamais importé"])
+    try:
+        owned = loaders.owned_parent(conn, account_id, owned_veteran_id, "parent_id")
+        result = affinity.affinity_range(loaders.chara_of_card(conn, trainee_card_id), owned, parent,
+                                         **loaders.affinity_reference(conn))
+    except (LookupError, ValueError) as exc:
+        return unavailable([str(exc)])
+    return summary(result, provenance)
+
+
+def from_search_record(conn: sqlite3.Connection, record: Any, requested_at: str) -> tuple[dict, dict] | str:
+    """Parent partagé d'un résultat de /api/v3/search (même schéma Inheritance que le profil)."""
+    if not isinstance(record, dict):
+        return "résultat de forme inattendue"
+    lender = str(record.get("account_id") or "")
+    try:
+        parsed = remote.parse_inheritance(record.get("inheritance"), lender or None)
+    except remote.ShapeError as exc:
+        return f"résultat de forme inattendue ({exc})"
+    outcome = from_umamoe(conn, {"lender_id": lender, "outcome": "ok", "fetched_at": requested_at, **parsed}, None)
+    if isinstance(outcome, tuple):
+        outcome[1]["url"] = None
+        outcome[1]["date_meaning"] = "date de la recherche sur uma.moe"
+    return outcome
