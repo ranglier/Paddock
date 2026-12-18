@@ -136,3 +136,127 @@ def affinity(trainee: int, parent1: Mapping[str, Any], parent2: Mapping[str, Any
         warnings.append("Total hors des paliers fournis.")
     return result(total, detail=detail, formula=FORMULA, source=SOURCE, status="verified_in_game",
                   limits=LIMITS, warnings=warnings)
+
+
+# --- Éléments inconnus : fourchette ----------------------------------------------------------------------------
+
+RANGE_LIMITS = [
+    "Fourchette : bornes arithmétiques de la même formule quand des éléments manquent (parent emprunté décrit "
+    "en partie). Minimum : aucune victoire G1 commune sur un lien inconnu, triplet nul pour un grand-parent "
+    "inconnu. Maximum : un lien avec un côté connu partage au plus les groupes G1 de ce côté, un lien entre deux "
+    "inconnus au plus tous les groupes G1 du référentiel (borne théorique, jamais atteinte en pratique) ; un "
+    "grand-parent inconnu donne au plus le meilleur triplet possible avec un personnage du référentiel.",
+]
+
+
+def _rank_symbol(rank: int | None) -> str | None:
+    return SYMBOLS.get(rank) if rank is not None else None
+
+
+def _optional_chara(entry: Any, label: str) -> int | None:
+    if not isinstance(entry, Mapping):
+        raise ValueError(f"{label} : objet attendu")
+    if entry.get("chara_id") is None:
+        return None
+    return _chara(entry, label)
+
+
+def _optional_wins(entry: Mapping[str, Any], g1_groups: Mapping[int, int]) -> set[int] | None:
+    wins = entry.get("wins")
+    return None if wins is None else g1_set(wins, g1_groups)
+
+
+def affinity_range(trainee: int, parent1: Mapping[str, Any], parent2: Mapping[str, Any], *,
+                   relation_points: Mapping[int, int], relation_members: Members, g1_groups: Mapping[int, int],
+                   ranks: Iterable[Mapping[str, int]]) -> dict[str, Any]:
+    """Affinité du trio quand des éléments peuvent manquer : "wins": None (victoires inconnues), grand-parent
+    {"chara_id": None} (personnage inconnu). Rend le total minimal et maximal, le palier atteint à coup sûr et le
+    palier le plus haut possible ; value n'est renseignée que si tout est connu (alors égale à affinity()).
+    Un grand-parent absent de la liste (lignée incomplète d'un vétéran) garde la règle d'affinity() : sauté et
+    signalé. Les personnages de l'uma et des deux parents sont obligatoires."""
+    trainee = int(trainee)
+    parents = {"parent1": parent1, "parent2": parent2}
+    charas = {name: _chara(p, name) for name, p in parents.items()}
+    pts, mem = relation_points, relation_members
+    all_groups = len(set(g1_groups.values()))
+    warnings: list[str] = []
+    unknown: list[str] = []
+    grandparents: dict[str, list[tuple[str, int | None, set[int] | None]]] = {}
+    for name, p in parents.items():
+        found = []
+        for index, gp in enumerate(list(p.get("grandparents") or [])[:2], 1):
+            label = f"{name}.grandparent{index}"
+            gchara = _optional_chara(gp, label)
+            gwins = _optional_wins(gp, g1_groups)
+            if gchara is None:
+                unknown.append(f"{label}.chara")
+            if gwins is None:
+                unknown.append(f"{label}.wins")
+            found.append((label, gchara, gwins))
+        if len(found) < 2:
+            warnings.append(f"{name} : {2 - len(found)} grand-parent(s) absent(s), triplets et liens de victoires "
+                            "correspondants non comptés.")
+        grandparents[name] = found
+    wins: dict[str, set[int] | None] = {}
+    for name, p in parents.items():
+        wins[name] = _optional_wins(p, g1_groups)
+        if wins[name] is None:
+            unknown.insert(0, f"{name}.wins")
+
+    pairs = [
+        {"between": ["trainee", "parent1"], "points": pair(trainee, charas["parent1"], pts, mem)},
+        {"between": ["trainee", "parent2"], "points": pair(trainee, charas["parent2"], pts, mem)},
+        {"between": ["parent1", "parent2"], "points": pair(charas["parent1"], charas["parent2"], pts, mem)},
+    ]
+    triples = []
+    for name in parents:
+        for label, gchara, _ in grandparents[name]:
+            between = ["trainee", name, label]
+            if gchara is not None:
+                triples.append({"between": between, "points": triple(trainee, charas[name], gchara, pts, mem)})
+                continue
+            best = max((triple(trainee, charas[name], other, pts, mem) for other in mem), default=0)
+            triples.append({"between": between, "points": None, "points_min": 0, "points_max": best})
+
+    def link(between: list[str], a: set[int] | None, b: set[int] | None) -> dict[str, Any]:
+        if a is not None and b is not None:
+            common = len(a & b)
+            return {"between": between, "common_g1": common, "points": G1_POINTS * common}
+        bound = len(a) if a is not None else len(b) if b is not None else all_groups
+        if bound == 0:
+            return {"between": between, "common_g1": 0, "points": 0}
+        return {"between": between, "common_g1": None, "points": None, "points_min": 0,
+                "points_max": G1_POINTS * bound}
+
+    links = [link(["parent1", "parent2"], wins["parent1"], wins["parent2"])]
+    links += [link([name, label], wins[name], gwins)
+              for name in parents for label, _, gwins in grandparents[name]]
+
+    def low(item: dict[str, Any]) -> int:
+        return item["points"] if item["points"] is not None else item["points_min"]
+
+    def high(item: dict[str, Any]) -> int:
+        return item["points"] if item["points"] is not None else item["points_max"]
+
+    pairs_total = sum(p["points"] for p in pairs)
+    total_min = pairs_total + sum(low(t) for t in triples) + sum(low(x) for x in links)
+    total_max = pairs_total + sum(high(t) for t in triples) + sum(high(x) for x in links)
+    exact = total_min == total_max and all(t["points"] is not None for t in triples) \
+        and all(x["points"] is not None for x in links)
+    rank_min, rank_max = rank_of(total_min, ranks), rank_of(total_max, ranks)
+    detail: dict[str, Any] = {
+        "charas": {"trainee": trainee, **charas,
+                   **{label: c for name in parents for label, c, _ in grandparents[name]}},
+        "pairs": pairs, "pairs_total": pairs_total, "triples": triples, "g1_links": links,
+        "exact": exact, "total_min": total_min, "total_max": total_max, "unknown": unknown,
+        "rank_certain": rank_min, "symbol_certain": _rank_symbol(rank_min),
+        "rank_possible_max": rank_max, "symbol_possible_max": _rank_symbol(rank_max),
+        "rank_uncertain": rank_min != rank_max,
+    }
+    if exact:
+        detail.update(triples_total=sum(t["points"] for t in triples), g1_bonus=sum(x["points"] for x in links),
+                      rank=rank_min, symbol=_rank_symbol(rank_min))
+    if rank_min is None or rank_max is None:
+        warnings.append("Total hors des paliers fournis.")
+    return result(total_min if exact else None, detail=detail, formula=FORMULA, source=SOURCE,
+                  status="verified_in_game", limits=LIMITS + ([] if exact else RANGE_LIMITS), warnings=warnings)

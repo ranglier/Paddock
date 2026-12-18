@@ -4,14 +4,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from paddock.calc import affinity, aptitude, loaders, speed
+from paddock.calc import affinity, aptitude, borrowed, loaders, speed
 from paddock.core.toolkit import Tool, ToolContext, ToolError, register_tool
 
 CATALOG = [
     {"name": "affinity", "status": "verified_in_game",
-     "args": "trainee_card_id (carte d'uma) ou trainee_chara_id, parent1_id, parent2_id (trained_chara_id de deux "
-             "vétérans du compte)",
-     "description": "Affinité d'un trio uma - parent 1 - parent 2 et palier (cercle, double cercle)."},
+     "args": "trainee_card_id (carte d'uma) ou trainee_chara_id, parent1_id, et parent2_id (trained_chara_id de "
+             "deux vétérans du compte) ou borrowed {lender_id, card_id, declared, refresh, fetch} (parent emprunté)",
+     "description": "Affinité d'un trio uma - parent 1 - parent 2 et palier (cercle, double cercle) ; avec un "
+                    "parent emprunté : source de chaque élément, ce qui manque, fourchette si des victoires "
+                    "manquent."},
     {"name": "speed_skill_gain", "status": "document",
      "args": "speed_mps, base_duration_s, course_length_m",
      "description": "Gain en mètres d'un skill de vitesse actif toute sa durée."},
@@ -26,9 +28,22 @@ def _affinity(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     if loader is None:
         raise ToolError("Calcul d'affinité indisponible : le chargement du référentiel et des vétérans n'est pas "
                         "encore branché")
-    data = dict(loader(ctx.conn, ctx.account_id, args))
+    fetched = None
+    if args.get("borrowed") is not None and ctx.account_id is not None:
+        fetched = borrowed.prefetch(ctx.conn, ctx.account_id, args["borrowed"], ctx.db_path)
+    token = borrowed.FETCHED.set(fetched)
+    try:
+        data = dict(loader(ctx.conn, ctx.account_id, args))
+    finally:
+        borrowed.FETCHED.reset(token)
     freshness = data.pop("freshness", None)
-    out = affinity.affinity(data.pop("trainee"), data.pop("parent1"), data.pop("parent2"), **data)
+    provenance = data.pop("borrowed", None)
+    if provenance is None:
+        out = affinity.affinity(data.pop("trainee"), data.pop("parent1"), data.pop("parent2"), **data)
+    else:
+        out = affinity.affinity_range(data.pop("trainee"), data.pop("parent1"), data.pop("parent2"), **data)
+        out["borrowed"] = provenance
+        out["missing"] = provenance.get("missing", [])
     if freshness is not None:
         out["freshness"] = freshness
     return out
@@ -68,7 +83,10 @@ register_tool(Tool(
     name="calc",
     description="Calcul déterministe avec valeur, détail, formule en clair, source et statut (vérifié en jeu, "
                 "document…) et limites. name : affinity, speed_skill_gain, aptitude_effect, ou list pour le "
-                "catalogue. Citer la source et le statut du résultat.",
+                "catalogue. Citer la source et le statut du résultat. affinity avec un parent emprunté : args "
+                "{trainee_card_id, parent1_id, borrowed: {lender_id, card_id}} ; résolu par la lignée des vétérans, "
+                "puis uma.moe (un appel au plus par prêteur, gardé), puis borrowed.declared ; value nulle et "
+                "fourchette (detail.total_min, total_max, rank_certain) si des victoires manquent.",
     input_schema={"type": "object", "required": ["name"], "properties": {
         "name": {"type": "string", "enum": ["list", *HANDLERS]},
         "args": {"type": "object"}}},

@@ -77,8 +77,9 @@ def _parent(conn: sqlite3.Connection, account_id: int, trained_id: int, label: s
 
 def load_affinity(conn: sqlite3.Connection, account_id: int | None, args: dict[str, Any]) -> dict[str, Any]:
     """Données du calcul d'affinité. args : trainee_card_id (carte d'uma) ou trainee_chara_id (personnage) ;
-    parent1_id et parent2_id : trained_chara_id de deux vétérans du compte. Lignée et victoires lues dans le roster
-    (positions 10 et 20 du vétéran : ses parents) ; groupes de relation, victoires G1 simples et paliers lus dans
+    parent1_id et parent2_id : trained_chara_id de deux vétérans du compte, ou parent1_id et borrowed (parent
+    emprunté, paddock.calc.borrowed : clé « borrowed » ajoutée au résultat, avec la provenance). Lignée et victoires
+    lues dans le roster (positions 10 et 20 du vétéran : ses parents) ; groupes de relation, victoires G1 simples et paliers lus dans
     le référentiel."""
     from paddock.ref import queries as ref_queries
     from paddock.roster import queries as roster_queries
@@ -92,22 +93,35 @@ def load_affinity(conn: sqlite3.Connection, account_id: int | None, args: dict[s
     if card is None and chara is None:
         raise ValueError("trainee_card_id (carte d'uma) ou trainee_chara_id (personnage) obligatoire")
     trainee = chara if chara is not None else chara_of_card(conn, card)
+    borrowed_spec = args.get("borrowed")
+    names = ("parent1_id",) if borrowed_spec is not None else ("parent1_id", "parent2_id")
+    if borrowed_spec is not None and _int_arg(args, "parent2_id") is not None:
+        raise ValueError("parent2_id et borrowed : l'un ou l'autre (borrowed remplace le parent 2)")
     ids = []
-    for name in ("parent1_id", "parent2_id"):
+    for name in names:
         value = _int_arg(args, name)
         if value is None:
             raise ValueError(f"{name} obligatoire (trained_chara_id d'un vétéran du compte)")
         ids.append(value)
-    if ids[0] == ids[1]:
+    if len(ids) == 2 and ids[0] == ids[1]:
         raise ValueError("parent1_id et parent2_id doivent désigner deux vétérans différents")
     members: dict[int, set[int]] = {}
     for relation, member in conn.execute("SELECT relation_type, chara_id FROM ref_succession_relation_members "
                                          "WHERE retired_at IS NULL"):
         members.setdefault(member, set()).add(relation)
+    extra: dict[str, Any] = {}
+    if borrowed_spec is not None:
+        from paddock.calc import borrowed
+        resolved = borrowed.resolve(conn, account_id, borrowed_spec, fetched=borrowed.FETCHED.get())
+        parent2 = resolved["parent"]
+        extra["borrowed"] = resolved["provenance"]
+    else:
+        parent2 = _parent(conn, account_id, ids[1], "parent2_id")
     return {
+        **extra,
         "trainee": trainee,
         "parent1": _parent(conn, account_id, ids[0], "parent1_id"),
-        "parent2": _parent(conn, account_id, ids[1], "parent2_id"),
+        "parent2": parent2,
         "relation_points": dict(conn.execute("SELECT relation_type, relation_point FROM ref_succession_relations "
                                              "WHERE retired_at IS NULL").fetchall()),
         "relation_members": members,

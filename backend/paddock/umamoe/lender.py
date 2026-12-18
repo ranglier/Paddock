@@ -1,0 +1,182 @@
+"""Parent partagé d'un prêteur relevé sur uma.moe : lecture validée du profil public, gardée par compte.
+
+Route : GET /api/v4/user/profile/{account_id} (documentée, openapi.yaml, operationId getProfile). Le schéma
+Inheritance documenté donne la carte du parent partagé (main_parent_id) et celles de ses deux parents
+(parent_left_id, parent_right_id) ; les victoires des trois (main_win_saddles, left_win_saddles, right_win_saddles)
+sont sérialisées par le service d'après son code (modèle Inheritance, commit cca2aad du 17 décembre 2026) mais ne
+figurent pas dans le schéma : champs non documentés, susceptibles de changer. Correspondance déduite du code du
+site : left = position 10, right = position 20 de la lignée du parent partagé ; identifiants = card_id.
+
+Sobriété : un appel par prêteur et par compte au plus ; la réponse (conforme ou non) est gardée ; nouvel appel
+seulement sur demande explicite (refresh). Plafonds et garde-fous : ceux du client (paddock.umamoe.client).
+Une liste de victoires vide ou absente est traitée comme inconnue : le service la renvoie vide quand sa base de
+secours répond (code de la recherche) ou pour un enregistrement ancien.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sqlite3
+from collections.abc import Callable
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from paddock.core import db
+from paddock.umamoe import client as umamoe
+from paddock.watch import http
+
+log = logging.getLogger("paddock.umamoe")
+
+TRANSPORT: http.Transport = http.urllib_transport
+SOURCE_LABEL = "uma.moe, profil public du prêteur (données communautaires, à citer)"
+STATUS = "guide"
+FRESH_FOR = timedelta(days=7)
+RETRY_AFTER_FAILURE = timedelta(days=1)
+UNDOCUMENTED = ("Victoires lues dans des champs non documentés (inheritance.main_win_saddles, left_win_saddles, "
+                "right_win_saddles) de la route documentée GET /api/v4/user/profile/{account_id} : peuvent "
+                "changer sans préavis.")
+CARD_MAX = 10_000_000
+SADDLE_MAX = 1_000_000
+WINS_MAX = 200
+WIN_KEYS = {"main": "main_win_saddles", "left": "left_win_saddles", "right": "right_win_saddles"}
+# Statuts gardés comme « inexploitable » : réponse reçue et définitive pour ce prêteur. Les autres (429, 5xx, 401,
+# 403, réseau) ne sont pas gardés : ils tiennent au service ou à la clé, pas au prêteur.
+KEPT_FAILURES = (200, 404)
+
+
+class ShapeError(ValueError):
+    """Réponse de forme inattendue : rien n'en est retenu."""
+
+
+def _int(value: Any, name: str, minimum: int, maximum: int) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or not minimum <= value < maximum:
+        raise ShapeError(f"{name} : entier attendu")
+    return value
+
+
+def _wins(inheritance: dict[str, Any], key: str) -> list[int] | None:
+    raw = inheritance.get(key)
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or len(raw) > WINS_MAX:
+        raise ShapeError(f"{key} : liste attendue")
+    values = [_int(v, key, 1, SADDLE_MAX) for v in raw]
+    return list(dict.fromkeys(values)) or None
+
+
+def parse_inheritance(inheritance: Any, account: str | None = None) -> dict[str, Any]:
+    """Parent partagé d'un enregistrement Inheritance (profil ou recherche) : cartes et victoires (None si
+    inconnues). Lève ShapeError à la moindre valeur hors forme."""
+    if not isinstance(inheritance, dict):
+        raise ShapeError("inheritance : objet attendu")
+    if account is not None and "account_id" in inheritance and str(inheritance["account_id"]) != account:
+        raise ShapeError("inheritance.account_id : autre joueur que celui demandé")
+    card = _int(inheritance.get("main_parent_id"), "main_parent_id", 1, CARD_MAX)
+    left = _int(inheritance.get("parent_left_id", 0), "parent_left_id", 0, CARD_MAX)
+    right = _int(inheritance.get("parent_right_id", 0), "parent_right_id", 0, CARD_MAX)
+    return {"card_id": card, "left_card_id": left or None, "right_card_id": right or None,
+            "wins": {name: _wins(inheritance, key) for name, key in WIN_KEYS.items()}}
+
+
+def parse_profile(data: Any, lender: str) -> dict[str, Any] | None:
+    """Parent partagé d'une réponse ProfileResponse ; None si le profil n'en montre aucun (absent ou masqué)."""
+    if not isinstance(data, dict) or not isinstance(data.get("trainer"), dict):
+        raise ShapeError("trainer : objet attendu")
+    if str(data["trainer"].get("account_id")) != lender:
+        raise ShapeError("trainer.account_id : autre joueur que celui demandé")
+    if data.get("inheritance") is None:
+        return None
+    return parse_inheritance(data["inheritance"], lender)
+
+
+def remote_enabled() -> bool:
+    """Recherche uma.moe utilisable : clé présente. Point de branchement du réglage d'administration (activation de
+    la recherche uma.moe), posé à l'intégration."""
+    return umamoe.load_api_key() is not None
+
+
+def _record(row: sqlite3.Row) -> dict[str, Any]:
+    return {"lender_id": row["lender_id"], "outcome": row["outcome"], "card_id": row["card_id"],
+            "left_card_id": row["left_card_id"], "right_card_id": row["right_card_id"],
+            "wins": json.loads(row["wins_json"] or "{}"), "message": row["message"], "route": row["route"],
+            "http_status": row["http_status"], "fetched_at": row["fetched_at"]}
+
+
+def read_cached(conn: sqlite3.Connection, account_id: int, lender: str) -> dict[str, Any] | None:
+    row = conn.execute("SELECT * FROM umamoe_lender_parents WHERE account_id = ? AND lender_id = ?",
+                       (account_id, lender)).fetchone()
+    return _record(row) if row is not None else None
+
+
+def is_stale(record: dict[str, Any], now: datetime | None = None) -> bool:
+    fetched = http.parse_iso(record.get("fetched_at"))
+    return fetched is None or (now or datetime.now(timezone.utc)) - fetched > FRESH_FOR
+
+
+def retry_allowed(record: dict[str, Any], now: datetime | None = None) -> bool:
+    """Un relevé inexploitable bloque un nouvel appel automatique pendant RETRY_AFTER_FAILURE ; un relevé conforme
+    ne déclenche jamais de nouvel appel automatique."""
+    if record["outcome"] == "ok":
+        return False
+    fetched = http.parse_iso(record.get("fetched_at"))
+    return fetched is None or (now or datetime.now(timezone.utc)) - fetched > RETRY_AFTER_FAILURE
+
+
+def _store(db_path: Path, account_id: int, record: dict[str, Any]) -> None:
+    with db.transaction(db_path) as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO umamoe_lender_parents (account_id, lender_id, outcome, card_id, left_card_id, "
+            "right_card_id, wins_json, message, route, http_status, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
+            "?, ?)", (account_id, record["lender_id"], record["outcome"], record["card_id"], record["left_card_id"],
+                      record["right_card_id"], json.dumps(record["wins"]), record["message"], record["route"],
+                      record["http_status"], record["fetched_at"]))
+
+
+def _journal(db_path: Path) -> umamoe.Journal:
+    def journal(service: str, route: str, status: int | None, duration_ms: int, error: str | None) -> None:
+        try:
+            with db.transaction(db_path) as conn:
+                http.log_call(conn, service, route, status, duration_ms, datetime.now(timezone.utc), error)
+        except sqlite3.Error:
+            log.warning("Journal des appels sortants indisponible")
+
+    return journal
+
+
+def fetch(db_path: Path, account_id: int, lender: str, *, transport: http.Transport | None = None,
+          quota: umamoe.HourlyQuota | None = None, clock: Callable[[], datetime] | None = None) -> dict[str, Any]:
+    """Un appel au profil du prêteur, réponse validée et gardée. Lève UmamoeError sans rien garder si l'appel n'a
+    pas lieu (clé absente, plafond) ou si l'échec ne tient pas au prêteur (réseau, 429, 5xx, clé refusée)."""
+    key = umamoe.load_api_key()
+    if not key:
+        raise umamoe.UmamoeError("Recherche uma.moe non configurée (clé absente)")
+    now = (clock or (lambda: datetime.now(timezone.utc)))()
+    try:
+        api = umamoe.UmamoeClient(key, transport or TRANSPORT, quota or umamoe.QUOTA, journal=_journal(db_path),
+                                  clock=clock, account_id=account_id)
+    except ValueError:
+        raise umamoe.UmamoeError("Clé API uma.moe mal formée dans la configuration du serveur") from None
+    record: dict[str, Any] = {"lender_id": lender, "outcome": "unavailable", "card_id": None, "left_card_id": None,
+                              "right_card_id": None, "wins": {}, "message": "", "route": umamoe.PROFILE_ROUTE,
+                              "http_status": 200, "fetched_at": http.iso(now)}
+    try:
+        data = api.profile(lender)
+    except umamoe.UmamoeError as exc:
+        if exc.status not in KEPT_FAILURES:
+            raise
+        record.update(http_status=exc.status, message="profil introuvable sur uma.moe" if exc.status == 404
+                      else "réponse illisible")
+    else:
+        try:
+            parsed = parse_profile(data, lender)
+        except ShapeError as exc:
+            record["message"] = f"réponse de forme inattendue ({exc}) : ignorée"
+        else:
+            if parsed is None:
+                record["message"] = "aucun parent partagé visible sur le profil (absent ou masqué)"
+            else:
+                record.update(parsed, outcome="ok")
+    _store(db_path, account_id, record)
+    return record
