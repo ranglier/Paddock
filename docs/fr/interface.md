@@ -115,14 +115,14 @@ composants : c'est la page à ouvrir pour valider ou ajuster les teintes.
   largeur), `icon-button`, `quick` (action d'une ligne, 44 px) ; `a.button` pour un lien présenté en bouton.
 - `hide-phone` : masqué sous 720 px.
 - Illustrations : `art`, `art-sm`, `art-md`, `art-lg`, `art-empty` (repli), `art-row` et `art-text` (ligne avec
-  vignette à gauche).
+  vignette à gauche), `ph-art` (fiche), `deck-grid`, `deck-name`, `deck-title` (deck en grille).
 
 ## Composants
 
 ### Gabarit (`ui.jsx`)
 
-- `<PageHead title subtitle action back>` : en-tête de tout écran : `back` (`<Back …>`), titre, sous-titre d'une ligne,
-  UNE action
+- `<PageHead title subtitle action back art>` : en-tête de tout écran : `back` (`<Back …>`), titre, sous-titre d'une
+  ligne, UNE action ; `art` : illustration d'une fiche, à droite du titre
 - `<MoreInfo label>` : détail replié derrière « En savoir plus »
 
 Autres briques : `useLoad`, `Loaded`, `Loading`, `ErrorBox`, `Empty`, `Fresh`, `freshnessAt`, `nameOf`, `Stars`,
@@ -167,8 +167,28 @@ droite, sans autre changement de la ligne :
   <span className="art-text"><span className="row-head">…</span><p className="row-meta">…</p></span></a>
 ```
 
-Pose sur une fiche : `<UmaArt cardId={card.id} name={card.name} size="lg" />` (ou `SupportArt`) juste sous
-`PageHead`, avant le contenu utile en jeu. Une seule illustration par fiche ; pas de vignette dans les tableaux.
+Où elles sont posées : Roster (vétérans, umas, cartes), Référentiel (onglets Umas et Cartes, listes « Unique de »,
+« Skill propre de », « Indice donné par » d'une fiche de skill), recherche globale et épinglés de l'Accueil (umas,
+cartes, vétérans), runs de la préparation en cours (Accueil), candidates d'une préparation, vétérans rattachés et
+parent possédé d'une run, lignée d'un vétéran. Jamais pour un skill, un facteur, une course, un scénario ou une
+note : une liste mêlée (épinglés) garde ces lignes sans vignette ni place réservée.
+
+- `<EntityArt kind id label>` : vignette d'un résultat de recherche ou d'une épingle (`{ kind, id, label }`) ;
+  `hasArt(kind)` dit si la famille en a une. Un vétéran n'y a que son libellé : la carte est lue dans
+  « (carte n) », repli par l'initiale sinon.
+- Dans une ligne `rows links` ou `item-main`, la classe `art-row` sur le lien et `art-text` autour du contenu
+  habituel suffisent (lignes empilées comme sans vignette). Dans `rows compact`, `li.art-row`.
+
+Pose sur une fiche (uma, carte, vétéran) : `PageHead` reçoit l'illustration en `art`
+(`art={<UmaArt cardId={card.id} name={card.name} size="lg" />}`) et la place à droite du titre : 112 x 136 px sur
+téléphone, 168 x 184 px dès 720 px, image entière (`contain`). Les stats restent dans le premier écran du téléphone
+(vérifié à 390 x 844). Image absente : rien, le titre reprend la largeur. Une seule illustration par fiche ; pas de
+vignette dans les tableaux.
+
+Deck (fiche de vétéran, fiche de run) : grille `deck-grid` de `<DeckTile id name>` (liste ordonnée ou non) : trois
+colonnes sur téléphone, six dès 720 px ; vignette `md`, nom du personnage sur deux lignes réservées, tenue en gris
+sur une ligne (le nom « [Tenue] Nom » est coupé), puis ce que l'écran passe en enfants (LB, niveau, type). Chaque
+case mène à la fiche de la carte.
 
 ### Liens croisés et actions rapides (`links.jsx`)
 

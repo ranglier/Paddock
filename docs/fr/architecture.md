@@ -18,6 +18,7 @@ backend/paddock/
   watch/        veille des changements du jeu
   umamoe/       recherche de parents sur uma.moe, à la demande
   art/          illustrations des umas et des cartes support, cache dans le volume (docs/fr/images.md)
+  settings/     réglages de l'instance (Administration > Réglages) : valeurs et secrets hors de la base
 backend/tests/  tests unittest
 frontend/       interface React, construite par esbuild (docs/fr/interface.md)
 deploy/         déploiement générique : mise à jour (update.sh, paddock-updater.sh, install-updater.sh, systemd/),
@@ -57,6 +58,8 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 012 | `012_core_refresh_replay` | détection du rejeu d'un jeton de rafraîchissement du connecteur |
 | 013 | `013_knowledge_doc_sources` | sources des textes de référence (adresses vérifiées périodiquement) |
 | 014 | `014_art` | état du cache des illustrations (absences, échecs, plafonds, interrupteur) |
+| 015 | `015_roster_captures` | vétéranes saisies depuis une capture d'écran (`roster_veteran_captures`) |
+| 016 | `016_umamoe_lender_parents` | parent partagé d'un prêteur relevé sur uma.moe, gardé avec sa date |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -135,6 +138,8 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 |---|---|---|---|
 | `annotate_veteran` | roster | écriture | |
 | `roster_status` | roster | lecture | |
+| `capture_create`, `capture_update`, `capture_delete`, `capture_confirm` | roster | écriture | |
+| `capture_list` | roster | lecture | |
 | `request_upload` | roster | écriture | |
 | `calc` | calc | lecture | |
 | `doc_search`, `doc_sources`, `notes_for`, `notes_to_review` | knowledge | lecture | |
@@ -153,7 +158,8 @@ tris de chaque kind avec leur libellé et leur sens par défaut.
 `overview` renvoie le compte, chaque kind (portée, description, filtres, clés de tri, total, fraîcheur), les outils
 visibles du compte et les blocs d'état (`notes_to_review` : nombre de notes à revoir ; `reference_documents` :
 titre, version et date de dernière vérification de chaque texte de référence ; `watch` : veille activée, dernière
-version relevée, alertes ouvertes). Un bloc en erreur vaut `null`. L'interrupteur de l'instance (Administration)
+version relevée, alertes ouvertes ; `veteran_captures` : nombre de vétéranes saisies par capture par état). Un bloc
+en erreur vaut `null`. L'interrupteur de l'instance (Administration)
 suspend le connecteur ; chaque appel est journalisé.
 
 ## Pont HTTP (`core/bridge.py`)
@@ -252,10 +258,34 @@ La déconnexion ne coupe donc ni Claude ni le script de synchronisation : ils se
 rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée jusqu'à son échéance, et son rejeu
 (jeton copié) révoque tous les jetons du client de ce compte : Claude doit alors être autorisé de nouveau.
 
+## Réglages de l'instance (`settings/`)
+
+Valeurs ordinaires et secrets réglés par un administrateur, hors de la base, dans `<données>/settings/` (dossier
+0700) : `instance.json` (veille, intervalle, adresse de notification, recherche uma.moe, plafonds) et un fichier par
+secret (`umamoe_api_key`, `notify_token`), en 0600, écrits par renommage atomique, effacés par suppression. Hors de
+la base, donc hors de la sauvegarde ; aucune migration. `settings.store.resolve` donne la valeur effective et son
+origine : la configuration du serveur (variable d'environnement, secret Docker) prime et fixe le réglage, sauf une
+valeur vide ou égale au défaut. Lus à chaque usage : `watch.settings.load(db_path)`, `umamoe.tools.usage_guard`,
+`store.read_secret` (seul accès à la valeur d'un secret, réservé à l'envoi au service).
+
+Routes, réservées aux administrateurs (session et contrôle d'origine comme toute route modifiante) :
+
+| Route | Effet |
+|---|---|
+| `GET /api/admin/settings` | sections `watch`, `notify`, `umamoe` : chaque réglage (`value`, `source`, `locked`, `env`, limites), état des secrets sans leur valeur (`defined`, `set_at`, `locked`), état de la veille, compteurs d'appels uma.moe |
+| `PATCH /api/admin/settings` | réglages ordinaires ; 400 hors limites (rien n'est écrit), 409 si fixé par la configuration |
+| `PUT`, `DELETE /api/admin/settings/secrets/{umamoe_api_key,notify_token}` | remplace ou efface un secret ; la réponse ne le contient jamais |
+| `POST /api/admin/settings/watch/check` | relevé manuel (`versions.check_now`) |
+| `POST /api/admin/settings/notify/test` | notification d'essai (`notify.send_test`) |
+| `POST /api/admin/settings/umamoe/test` | un appel d'essai de la clé (`UmamoeClient.test_key`) |
+
+Aucun outil du connecteur ni du pont ne lit ou ne change un réglage.
+
 ## Tâches de fond
 
-Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu, sans effet tant
-que `PADDOCK_WATCH_ENABLED` n'est pas activé), `knowledge.fetch.run_forever` (vérification des sources de textes
+Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu ; relit son
+réglage à chaque réveil, chaque minute quand la veille est coupée, au plus tard toutes les cinq minutes sinon : activer
+ou couper la veille ne demande aucun redémarrage) et `knowledge.fetch.run_forever` (vérification des sources de textes
 de référence activées ; sans source, une lecture de la base par quart d'heure) et `art.images.run_preload`
 (préchargement lent des illustrations, sans effet avec `PADDOCK_ART_PRELOAD=false`), les garde dans
 `app.state.background_tasks` et les annule à l'arrêt.
@@ -283,6 +313,21 @@ pour la vérification quotidienne, qui ne met jamais à jour) lance `deploy/upda
 `python -m paddock backup --suffix maj`, image `paddock:previous`, contrôle de santé sur `/api/health`, retour
 automatique avec restauration de la base si la nouvelle version l'a migrée (`PRAGMA user_version` et marque
 `.migration-en-cours` de `core/db.py`). Codes de sortie et marche à suivre : `docs/fr/installation.md`, section 8.
+
+## Vétéranes saisies par capture : modèle
+
+Une vétérane lue par Claude sur des captures d'écran (runs faites sur téléphone, entre deux exports du PC) est une
+ligne de `roster_veterans` du compte, `source = 'capture'`, d'identifiant négatif `-roster_veteran_captures.id`
+(compteur AUTOINCREMENT jamais réutilisé ; un identifiant du jeu est toujours positif : aucune collision). Choix
+retenu plutôt qu'une table séparée : `roster_veteran_notes` et `prep_run_veterans` (clé étrangère composée vers
+`roster_veterans`) la référencent sans changement, et toutes les lectures filtrent déjà sur le compte. Les colonnes
+que la capture ne montre pas valent 0 en base et sont lues `null` pour `source = 'capture'` ; ses tables filles
+(facteurs, lignée, victoires, deck) restent vides et sont lues `null`. `roster_veteran_captures` (migration 015)
+porte la date de capture, l'état du rapprochement et la révision ; supprimée en cascade avec la ligne.
+L'import ignore ces lignes pour ses différences (jamais « sorties du jeu ») et les rapproche dans sa transaction
+(`roster/captures.py`, détail dans `docs/fr/roster.md`) : un import qui échoue ne fusionne rien. La fusion touche
+`roster_veteran_notes`, `prep_run_veterans` et `prep_runs.parents_json` par du SQL simple, sans importer le domaine
+prep. `calc` refuse une saisie comme parent d'un calcul d'affinité (lignée inconnue).
 
 ## Données qui n'entrent jamais dans le dépôt
 

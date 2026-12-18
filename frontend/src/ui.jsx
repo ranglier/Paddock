@@ -110,16 +110,18 @@ export function Segments({ base, items, current, label }) {
 
 // Gabarit d'écran commun : retour éventuel, titre (police à empattement), sous-titre d'une ligne, UNE action
 // principale à droite (dessous sur téléphone). Le contenu suit.
-export function PageHead({ title, subtitle, action, back }) {
+// art : illustration d'une fiche (UmaArt ou SupportArt en lg), posée à droite du titre.
+export function PageHead({ title, subtitle, action, back, art }) {
   return (
     <header className="page-head">
       {back}
-      <div className="ph-row">
+      <div className={art ? 'ph-row with-art' : 'ph-row'}>
         <div className="ph-text">
           <h1>{title}</h1>
           {subtitle && <p className="ph-sub">{subtitle}</p>}
         </div>
         {action && <div className="ph-action">{action}</div>}
+        {art && <div className="ph-art">{art}</div>}
       </div>
     </header>
   );

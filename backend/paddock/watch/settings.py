@@ -1,12 +1,14 @@
-"""Réglages de la veille, lus dans l'environnement du serveur."""
+"""Réglages de la veille : environnement du serveur (from_env), ou réglages de l'administration avec priorité de
+l'environnement (load, paddock.settings.store)."""
 
 from __future__ import annotations
 
 import logging
 import math
 import os
-from dataclasses import dataclass
 from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
 
 log = logging.getLogger("paddock.watch")
 
@@ -34,6 +36,8 @@ class WatchSettings:
     jitter_minutes: float = DEFAULT_JITTER_MINUTES
     notify_url: str = ""
     notify_token_file: str = ""
+    # Origine de « enabled » : env (configuration du serveur), admin (Administration > Réglages) ou default.
+    source: str = "default"
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "interval_hours", effective_interval(self.interval_hours))
@@ -55,3 +59,24 @@ class WatchSettings:
             notify_url=env.get("PADDOCK_NOTIFY_URL", "").strip(),
             notify_token_file=env.get("PADDOCK_NOTIFY_TOKEN_FILE", "").strip(),
         )
+
+
+def load(db_path: Path, env: Mapping[str, str] | None = None) -> WatchSettings:
+    """Réglages effectifs, relus à chaque appel (aucun redémarrage) : la configuration du serveur prime, sinon
+    Administration > Réglages. Le jeton de notification est désigné par le chemin de son fichier."""
+    from paddock.settings import store
+    data_dir = Path(db_path).parent
+    values = store.resolve(data_dir, env)
+    return WatchSettings(
+        enabled=bool(values["watch_enabled"]["value"]),
+        interval_hours=float(values["watch_interval_hours"]["value"]),
+        notify_url=values["notify_url"]["value"],
+        notify_token_file=store.secret_file(data_dir, "notify_token", env),
+        source=values["watch_enabled"]["source"],
+    )
+
+
+def load_for(conn, env: Mapping[str, str] | None = None) -> WatchSettings:
+    """load() pour le dossier de données d'une connexion à la base."""
+    from paddock.settings import store
+    return load(store.data_dir_of(conn) / "paddock.db", env)

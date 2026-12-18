@@ -10,6 +10,7 @@ import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
 } from './prepModel.js';
 import { CardTypeBadge, StatLine, StatPill } from '../badges.jsx';
+import { DeckTile, UmaArt } from '../art.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
@@ -194,11 +195,14 @@ function PrepTree({ id }) {
             {!p.candidates?.length && <Empty>Aucune candidate pour l'instant.</Empty>}
             {p.candidates?.map((c) => (
               <div key={c.id} className="candidate">
+                <div className="art-row cand-head"><UmaArt cardId={c.card_id} name={cardName(c.uma, c.card_id)} />
+                <div className="art-text">
                 <h3>{cardName(c.uma, c.card_id, 'uma')}</h3>
                 <p className="muted small">
                   {[c.role, c.style && APTITUDE_LABELS[c.style], c.owned === false ? 'non possédée' : null]
                     .filter(Boolean).join(' · ')}
                 </p>
+                </div></div>
                 {c.runs?.length ? (
                   <ul className="rows links">
                     {c.runs.map((r) => (
@@ -331,16 +335,15 @@ function DeckAndStats({ run }) {
       <section className="card">
         <h2>Deck</h2>
         {run.deck?.length ? (
-          <ul className="rows">
+          <ul className="deck-grid">
             {run.deck.map((d) => (
-              <li key={d.support_card_id}>
-                <a href={`#/ref/support_card/${d.support_card_id}`}>{cardName(d, d.support_card_id)}</a>
+              <DeckTile key={d.support_card_id} id={d.support_card_id} name={cardName(d, d.support_card_id)}>
                 <div className="badges">
                   {d.type_label && <CardTypeBadge typeLabel={d.type_label} />}
                   <span className="row-meta">{d.source === 'borrowed' ? 'empruntée'
                     : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</span>
                 </div>
-              </li>
+              </DeckTile>
             ))}
           </ul>
         ) : <p className="muted">Deck non renseigné.</p>}
@@ -356,6 +359,7 @@ function VeteranSummary({ v }) {
   return (
     <span className="small">
       {cardName(v, v.card_id, 'carte')} · score {v.rank_score}{v.status === 'left' ? ' · sorti du jeu' : ''}
+      {v.provenance === 'capture' ? ` · saisie par capture du ${formatDay(v.capture?.captured_at)}` : ''}
     </span>
   );
 }
@@ -388,10 +392,11 @@ function Attachment({ a, onChanged }) {
   const idBase = `att-${a.run_id}-${a.veteran_id}`;
   return (
     <li>
-      <p><a href={`#/roster/veterans/${a.veteran_id}`}>Vétéran {a.veteran_id}</a>{' '}
+      <p className="art-row"><UmaArt cardId={a.veteran?.card_id} name={cardName(a.veteran, a.veteran?.card_id)} />
+        <span className="art-text"><a href={`#/roster/veterans/${a.veteran_id}`}>Vétéran {a.veteran_id}</a>{' '}
         <span className="chip">
           {a.label_text || ATTACH_LABELS[a.label] || a.label}</span><br />
-        <VeteranSummary v={a.veteran} /></p>
+        <VeteranSummary v={a.veteran} /></span></p>
       <div className="pair">
         <div>
           <label htmlFor={`${idBase}-label`}>Étiquette</label>
@@ -478,9 +483,12 @@ function Parents({ run }) {
       <h2>Parents</h2>
       <h3>Parent possédé</h3>
       {p.owned ? (
-        <p>
+        <p className="art-row">
+          <UmaArt cardId={p.owned.veteran?.card_id} name={cardName(p.owned.veteran, p.owned.veteran?.card_id)} />
+          <span className="art-text">
           <a href={`#/roster/veterans/${p.owned.veteran_id}`}>Vétéran {p.owned.veteran_id}</a><br />
           <VeteranSummary v={p.owned.veteran} />
+          </span>
         </p>
       ) : <p className="muted small">Non renseigné.</p>}
       {p.owned?.veteran?.aptitudes && (
@@ -490,9 +498,41 @@ function Parents({ run }) {
       <h3>Parent emprunté</h3>
       {p.borrowed ? (
         <p>{p.borrowed.description || <span className="muted">sans description</span>}
-          {p.borrowed.lender_id && <><br /><span className="muted small">Prêteur {p.borrowed.lender_id}</span></>}</p>
+          {p.borrowed.lender_id && <><br /><span className="muted small">Prêteur {p.borrowed.lender_id}
+            {p.borrowed.card_id ? ` · carte ${p.borrowed.card_id}` : ''}</span></>}</p>
       ) : <p className="muted small">Non renseigné.</p>}
+      {p.affinity && <Affinity a={p.affinity} />}
     </section>
+  );
+}
+
+const BORROWED_SOURCES = { roster: 'lignée d\'un vétéran du roster', umamoe: 'uma.moe', declared: 'déclaré' };
+
+// Affinité du trio de la run : valeur exacte, ou fourchette avec le palier sûr ; source du parent emprunté et
+// ce qui manque (servis par l'API, rien n'est déduit ici).
+function Affinity({ a }) {
+  const src = a.borrowed_source;
+  return (
+    <>
+      <h3>Affinité</h3>
+      {a.available ? (
+        <p>
+          {a.exact
+            ? <strong>{a.value} · {a.symbol_certain || 'palier inconnu'}</strong>
+            : <strong>{a.min} à {a.max} · au moins {a.symbol_certain || 'palier inconnu'}
+              {a.rank_possible_max !== a.rank_certain && a.symbol_possible_max
+                ? `, peut-être ${a.symbol_possible_max}` : ''}</strong>}
+          <br /><span className="muted small">{a.status_label}{a.exact ? '' : ' · fourchette : éléments manquants'}
+          </span>
+          {src && <><br /><span className="muted small">Parent emprunté : {BORROWED_SOURCES[src.source] || src.source}
+            {src.date ? ` · ${String(src.date).slice(0, 10)}` : ''}{src.status_label ? ` · ${src.status_label}` : ''}
+          </span></>}
+        </p>
+      ) : <p className="muted small">Non calculée.</p>}
+      {a.missing?.length > 0 && (
+        <ul className="small muted">{a.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+      )}
+    </>
   );
 }
 
@@ -582,6 +622,7 @@ function Compare({ prepId, runId }) {
                       <th key={it.veteran_id} scope="col">
                         <a href={`#/roster/veterans/${it.veteran_id}`}>{it.veteran_id}</a><br />
                         <span className="muted">{it.label_text || ATTACH_LABELS[it.label]}</span>
+                        {it.veteran?.provenance === 'capture' && <><br /><span className="muted">capture</span></>}
                       </th>
                     ))}
                   </tr>

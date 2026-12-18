@@ -29,10 +29,10 @@ services:
       # PADDOCK_SECRET_KEY_FILE: /run/secrets/paddock_secret_key
       # Envoi de master.mdb (référentiel commun) : admin (défaut) ou any (tout compte).
       PADDOCK_REF_UPLOAD: ${PADDOCK_REF_UPLOAD:-admin}
-      # Veille de la version du jeu (un relevé par jour sur uma.moe) : désactivée par défaut.
-      PADDOCK_WATCH_ENABLED: ${PADDOCK_WATCH_ENABLED:-false}
-      PADDOCK_WATCH_INTERVAL_HOURS: ${PADDOCK_WATCH_INTERVAL_HOURS:-24}
-      # Notification des alertes (facultative) : adresse et, s'il en faut un, fichier du jeton (secret Docker).
+      # Veille, notification et clé uma.moe : à régler dans Administration > Réglages. Ces variables, facultatives,
+      # priment sur l'écran quand elles sont fournies (vides : rien n'est fixé).
+      PADDOCK_WATCH_ENABLED: ${PADDOCK_WATCH_ENABLED:-}
+      PADDOCK_WATCH_INTERVAL_HOURS: ${PADDOCK_WATCH_INTERVAL_HOURS:-}
       PADDOCK_NOTIFY_URL: ${PADDOCK_NOTIFY_URL:-}
       # PADDOCK_NOTIFY_TOKEN_FILE: /run/secrets/paddock_notify_token
       # Documents de référence : hôtes autorisés en plus de docs.google.com (liste séparée par des virgules).
@@ -40,7 +40,7 @@ services:
       # Illustrations des umas et des cartes (uma.moe), gardées dans le volume : false coupe toute récupération.
       PADDOCK_ART_ENABLED: ${PADDOCK_ART_ENABLED:-true}
       PADDOCK_ART_PRELOAD: ${PADDOCK_ART_PRELOAD:-true}
-      # Recherche de parents sur uma.moe (outil parent_search) : clé API par un secret Docker.
+      # Recherche de parents sur uma.moe : clé API saisie dans l'administration, ou par un secret Docker (prime).
       # PADDOCK_UMAMOE_API_KEY_FILE: /run/secrets/paddock_umamoe_api_key
       # Mise à jour depuis l'administration (service paddock-updater de l'hôte, deploy/install-updater.sh) : le
       # conteneur dépose sa demande dans /control et lit l'état publié par l'hôte dans /status, en lecture seule. Il

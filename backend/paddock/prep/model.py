@@ -170,7 +170,7 @@ def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> d
         out["owned"] = {"veteran_id": common.require_veteran(conn, account_id, owned.get("veteran_id"))}
     borrowed = value.get("borrowed")
     if borrowed is not None:
-        _known(borrowed, ("lender_id", "description"), "parents.borrowed")
+        _known(borrowed, ("lender_id", "description", "card_id"), "parents.borrowed")
         lender = borrowed.get("lender_id")
         lender = "" if lender is None else str(lender).strip()
         if lender and not (lender.isdigit() and len(lender) <= 20):
@@ -178,6 +178,9 @@ def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> d
         out["borrowed"] = {"lender_id": lender or None,
                            "description": common.text(borrowed.get("description"), "parents.borrowed.description",
                                                       NOTE)}
+        if borrowed.get("card_id") is not None:
+            # Carte du parent emprunté : désigne le bon parent quand le prêteur en a partagé plusieurs.
+            out["borrowed"]["card_id"] = common.integer(borrowed["card_id"], "parents.borrowed.card_id", 1)
     return out
 
 
@@ -500,11 +503,30 @@ class Reader:
             "stat_targets": json.loads(row["stat_targets_json"]),
             "keep_rule": [rules.decorate(c, self.names) for c in json.loads(row["keep_rule_json"])],
             "purchases": purchases,
-            "parents": {"owned": owned, "borrowed": parents.get("borrowed")},
+            "parents": {"owned": owned, "borrowed": parents.get("borrowed"),
+                        "affinity": self.parents_affinity(card_id, parents)},
             "reasons": row["reasons"], "position": row["position"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"], "detail": True,
             **self._veterans_block(row["id"], preview),
         }
+
+    def parents_affinity(self, card_id: int | None, parents: dict[str, Any]) -> dict[str, Any] | None:
+        """Affinité du trio de la run (paddock.calc.borrowed.trio), sans appel réseau ; None sans aucun parent."""
+        owned, lent = parents.get("owned"), parents.get("borrowed")
+        if not owned and not lent:
+            return None
+        from paddock.calc import borrowed
+        missing = []
+        if not owned:
+            missing.append("parent possédé non renseigné")
+        if not lent or not lent.get("lender_id"):
+            missing.append("identifiant du prêteur du parent emprunté non renseigné")
+        if card_id is None:
+            missing.append("uma de la run inconnue")
+        if missing:
+            return borrowed.unavailable(missing)
+        spec = {"lender_id": lent["lender_id"], "card_id": lent.get("card_id")}
+        return borrowed.trio(self.conn, self.account_id, card_id, owned["veteran_id"], spec)
 
     def _veterans_block(self, run_id: int, preview: bool) -> dict[str, Any]:
         veterans, total = self.attachments(run_id, ATTACHED_PREVIEW if preview else None)

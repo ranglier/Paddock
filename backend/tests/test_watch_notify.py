@@ -114,3 +114,38 @@ class NotifyTest(DbTestCase):
         create_alert(conn, "reference_changed", {})
         self.assertEqual(notify.notify_pending(conn, WatchSettings(), FakeTransport()), 0)
         self.assertIsNone(conn.execute("SELECT notified_at FROM watch_alerts").fetchone()[0])
+
+
+class SettingsNotifyTest(DbTestCase):
+    """Notification réglée dans l'administration : essai lisible, adresse et jeton relus sans redémarrage."""
+
+    def test_send_test_outcomes(self):
+        token_file = self.data_dir / "jeton"
+        token_file.write_text("jeton-factice-55\n", encoding="utf-8")
+        settings = WatchSettings(notify_url=URL, notify_token_file=str(token_file))
+        transport = FakeTransport(Response(200))
+        result = notify.send_test(settings, transport, self.conn())
+        self.assertEqual(result["outcome"], "ok")
+        self.assertEqual(transport.requests[0]["headers"]["Authorization"], "Bearer jeton-factice-55")
+        self.assertIn("essai", transport.requests[0]["body"].decode("utf-8"))
+        cases = [
+            (WatchSettings(), None, "no_url", "Aucune adresse"),
+            (settings, Response(401), "refused", "401"),
+            (settings, Response(500), "error", "500"),
+            (settings, TransportError("x"), "unreachable", "injoignable"),
+            (WatchSettings(notify_url=URL, notify_token_file=str(self.data_dir / "absent")), None, "token", "Jeton"),
+        ]
+        for current, answer, outcome, words in cases:
+            with self.subTest(outcome=outcome):
+                result = notify.send_test(current, FakeTransport(*([answer] if answer else [])), self.conn())
+                self.assertEqual(result["outcome"], outcome)
+                self.assertIn(words, result["message"])
+                self.assertNotIn("jeton-factice-55", json.dumps(result))
+                self.assertNotIn(URL, result["message"])
+
+    def test_reference_import_uses_admin_settings(self):
+        from paddock.settings import store
+        from paddock.watch import settings as watch_settings
+        store.update(self.data_dir, {"notify_url": URL}, env={})
+        loaded = watch_settings.load_for(self.conn(), env={})
+        self.assertEqual(loaded.notify_url, URL)

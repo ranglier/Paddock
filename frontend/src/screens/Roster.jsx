@@ -7,6 +7,8 @@ import {
 } from '../ui.jsx';
 import { AptitudeList, CardTypeBadge, LimitBreak, RarityBadge, StatLine, UmaStars } from '../badges.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
+import { CaptureMark, CaptureNotice, Unknown, UNKNOWN_TEXT, isCapture } from '../capture.jsx';
+import { DeckTile, SupportArt, UmaArt } from '../art.jsx';
 
 const PAGE = 50;
 const GROUPS = [['Surface', ['turf', 'dirt']], ['Distance', ['short', 'mile', 'middle', 'long']],
@@ -60,7 +62,8 @@ function VeteranList() {
             <ul className="rows links">
               {data.items.map((v) => (
                 <li key={v.id}>
-                  <a href={`#/roster/veterans/${v.id}`}>
+                  <a href={`#/roster/veterans/${v.id}`} className="art-row">
+                    <UmaArt cardId={v.card_id} name={nameOf(v, 'card_id')} /><span className="art-text">
                     <span className="row-head">
                       <strong>{nameOf(v, 'card_id', 'Carte')}</strong>
                       <span className="row-side">score {v.rank_score}</span>
@@ -69,7 +72,9 @@ function VeteranList() {
                     <span className="apts">
                       <AptitudeList aptitudes={v.aptitudes} keys={['middle', 'long', 'pace', 'late']} />
                       {v.status === 'left' && <span className="tags">sorti du jeu</span>}
+                      <CaptureMark v={v} />
                       {v.annotation?.tags?.length > 0 && <span className="tags">{tagText(v.annotation.tags)}</span>}
+                    </span>
                     </span>
                   </a>
                 </li>
@@ -127,7 +132,9 @@ function Ancestor({ a }) {
   if (!a) return null;
   return (
     <div className="ancestor">
-      <p><strong>{nameOf(a, 'card_id', 'Carte')}</strong> <span className="muted small">{a.role}</span></p>
+      <p className="art-row"><UmaArt cardId={a.card_id} name={nameOf(a, 'card_id')} />
+        <span className="art-text"><strong>{nameOf(a, 'card_id', 'Carte')}</strong>
+          {' '}<span className="muted small">{a.role}</span></span></p>
       <Factors factors={a.factors} />
       <Wins item={a} compact />
       {a.lender_viewer_id && <p className="muted small">Emprunté (prêteur {a.lender_viewer_id})</p>}
@@ -185,13 +192,16 @@ function VeteranSheet({ id }) {
   return (
     <Loaded load={load}>{(v) => {
       const byPos = Object.fromEntries((v.ancestors || []).map((a) => [a.position_id, a]));
-      const presence = v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu';
+      const presence = isCapture(v) ? `saisie par capture du ${formatDay(v.capture?.captured_at)}`
+        : v.status === 'left' ? `sorti du jeu le ${formatDay(v.left_at)}` : 'en jeu';
       return (
         <>
           <PageHead back={<Back href="#/roster/veterans" history>Vétérans</Back>}
             title={nameOf(v, 'card_id', 'Carte')}
+            art={<UmaArt cardId={v.card_id} name={nameOf(v, 'card_id')} size="lg" />}
             subtitle={`Score ${v.rank_score}${v.rank ? ` · rang ${v.rank_name || v.rank}` : ''} · ${presence}`
               + `${v.locked ? ' · verrouillé' : ''}`} />
+          <CaptureNotice v={v} />
           <section className="card" aria-label="Stats et aptitudes">
             <StatLine stats={v.stats} large />
             <dl className="apt-table">
@@ -224,19 +234,17 @@ function VeteranSheet({ id }) {
               </ul>
             ) : <Empty>Aucun skill.</Empty>}
             <h3>Facteurs propres</h3>
-            <Factors factors={v.factors} />
-            <Wins item={v} />
+            {isCapture(v) ? <Unknown /> : <><Factors factors={v.factors} /><Wins item={v} /></>}
           </section>
 
           <section className="card">
             <h2>Deck de la run</h2>
-            {v.deck?.length ? (
-              <ol className="rows">
+            {isCapture(v) ? <Unknown /> : v.deck?.length ? (
+              <ol className="deck-grid">
                 {v.deck.map((d) => (
-                  <li key={d.slot} className="row-head">
-                    <a href={`#/ref/support_card/${d.support_card_id}`}>{nameOf(d, 'support_card_id', 'carte')}</a>
-                    <span className="row-side">LB {d.limit_break_count}</span>
-                  </li>
+                  <DeckTile key={d.slot} id={d.support_card_id} name={nameOf(d, 'support_card_id', 'carte')}>
+                    <span className="row-meta">LB {d.limit_break_count}</span>
+                  </DeckTile>
                 ))}
               </ol>
             ) : <Empty>Deck non enregistré.</Empty>}
@@ -244,7 +252,7 @@ function VeteranSheet({ id }) {
 
           <section className="card">
             <h2>Lignée</h2>
-            {v.ancestors?.length ? [10, 20].map((p) => (
+            {isCapture(v) ? <Unknown /> : v.ancestors?.length ? [10, 20].map((p) => (
               <div key={p} className="lineage">
                 <Ancestor a={byPos[p]} />
                 <div className="grand">
@@ -257,9 +265,11 @@ function VeteranSheet({ id }) {
 
           <section className="card minor">
             <dl className="kv">
-              <dt>Scénario</dt><dd>{v.scenario_name || `scénario ${v.scenario_id ?? '-'}`}</dd>
-              <dt>Run du</dt><dd>{formatDay(v.created_at)}</dd>
-              {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans?.toLocaleString('fr-FR')}</dd></>}
+              <dt>Scénario</dt><dd>{v.scenario_name || (v.scenario_id == null && isCapture(v) ? UNKNOWN_TEXT
+                : `scénario ${v.scenario_id ?? '-'}`)}</dd>
+              <dt>{isCapture(v) ? 'Capture du' : 'Run du'}</dt><dd>{formatDay(v.created_at)}</dd>
+              {v.fans !== undefined && <><dt>Fans</dt><dd>{v.fans === null ? UNKNOWN_TEXT
+                : v.fans?.toLocaleString('fr-FR')}</dd></>}
               <dt>Identifiant</dt><dd>{v.id}</dd>
             </dl>
             <Fresh label="Données" at={freshnessAt(v.freshness)} />
@@ -296,10 +306,12 @@ function OwnedUmas() {
             <ul className="rows links">
               {data.items.map((u) => (
                 <li key={u.id}>
-                  <a href={`#/ref/uma/${u.card_id}`}>
+                  <a href={`#/ref/uma/${u.card_id}`} className="art-row">
+                    <UmaArt cardId={u.card_id} name={nameOf(u, 'card_id')} /><span className="art-text">
                     <span className="row-head"><strong>{nameOf(u, 'card_id', 'carte')}</strong>
                       <span className="row-side"><UmaStars count={u.rarity} /></span></span>
                     <span className="row-meta">éveil {u.talent_level} · obtenue le {formatDay(u.obtained_at)}</span>
+                    </span>
                   </a>
                 </li>
               ))}
@@ -349,13 +361,15 @@ function OwnedSupports() {
             <ul className="rows links">
               {data.items.map((c) => (
                 <li key={c.id}>
-                  <a href={`#/ref/support_card/${c.support_card_id}`}>
+                  <a href={`#/ref/support_card/${c.support_card_id}`} className="art-row">
+                    <SupportArt id={c.support_card_id} name={nameOf(c, 'support_card_id')} /><span className="art-text">
                     <span className="row-head"><strong>{nameOf(c, 'support_card_id', 'carte')}</strong></span>
                     <span className="badges">
                       <RarityBadge rarity={c.card_rarity} /><CardTypeBadge typeLabel={c.type_label} />
                       <span className="row-meta">niv. {c.level}/{c.max_level}</span>
                       <LimitBreak count={c.limit_break_count} />
                       {c.favorite ? <span className="row-meta">favori</span> : null}
+                    </span>
                     </span>
                   </a>
                 </li>

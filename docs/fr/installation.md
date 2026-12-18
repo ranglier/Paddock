@@ -62,21 +62,22 @@ l'en-tête `Host` de chaque requête. `PADDOCK_TEST_MODE=1` lève cette exigence
 | `PADDOCK_STATIC_DIR` | dossier de l'interface construite | `/app/static` dans l'image |
 | `PADDOCK_DB_WRITE_THREADS`, `PADDOCK_DB_READ_THREADS` | fils réservés à SQLite (écritures, lectures) | 5, 11 |
 | `PADDOCK_REF_UPLOAD` | qui peut envoyer `master.mdb` : `admin` ou `any` (tout compte) | `admin` |
-| `PADDOCK_WATCH_ENABLED` | active la veille de la version du jeu (`true`, `1`, `oui`…) | désactivée |
-| `PADDOCK_WATCH_INTERVAL_HOURS` | intervalle entre deux relevés de version, plancher 1 | 24 |
-| `PADDOCK_NOTIFY_URL` | adresse de notification des alertes (POST de texte, type ntfy) | aucune |
-| `PADDOCK_NOTIFY_TOKEN_FILE` | fichier du jeton de notification (`Authorization: Bearer`) | aucun |
+| `PADDOCK_WATCH_ENABLED` | facultatif : fixe l'activation de la veille (sinon Administration > Réglages) | non fixé |
+| `PADDOCK_WATCH_INTERVAL_HOURS` | facultatif : fixe l'intervalle de la veille, plancher 1 | non fixé |
+| `PADDOCK_NOTIFY_URL` | facultatif : fixe l'adresse de notification (POST de texte, type ntfy) | non fixée |
+| `PADDOCK_NOTIFY_TOKEN_FILE` | facultatif : fichier du jeton de notification (`Authorization: Bearer`) | non fixé |
 | `PADDOCK_DOC_HOSTS` | hôtes autorisés pour les documents de référence, en plus de `docs.google.com` (virgules) | aucun |
-| `PADDOCK_UMAMOE_API_KEY_FILE` ou `PADDOCK_UMAMOE_API_KEY` | clé API uma.moe (outil `parent_search`) | aucune |
+| `PADDOCK_UMAMOE_API_KEY_FILE` ou `PADDOCK_UMAMOE_API_KEY` | facultatif : fixe la clé API uma.moe | non fixée |
 | `PADDOCK_ART_ENABLED` | récupération des illustrations (`false` : aucun appel, cache servi) | `true` |
 | `PADDOCK_ART_PRELOAD` | préchargement lent des illustrations en tâche de fond | `true` |
 | `PADDOCK_ART_PRELOAD_INTERVAL` | secondes entre deux images préchargées, plancher 5 | 20 |
 | `PADDOCK_ART_PER_MINUTE`, `PADDOCK_ART_PER_DAY` | plafonds de téléchargement d'illustrations | 20, 1000 |
 | `PADDOCK_ART_HOSTS` | hôtes permis pour les illustrations, en plus de `assets.uma.moe` (virgules) | aucun |
 
-Toute variable `PADDOCK_X` secrète peut être lue dans un fichier avec `PADDOCK_X_FILE` (secret Docker). Les
-variables de la veille, de la notification, de uma.moe et de `PADDOCK_REF_UPLOAD` sont passées par l'exemple
-compose ; les secrets (jeton de notification, clé uma.moe) se montent comme la clé de session.
+Toute variable `PADDOCK_X` secrète peut être lue dans un fichier avec `PADDOCK_X_FILE` (secret Docker). La veille, la
+notification et la clé uma.moe se règlent normalement dans **Administration > Réglages** (section 6) ; leurs
+variables, facultatives, priment sur l'écran quand elles sont fournies (le réglage s'y affiche alors « fixé par la
+configuration du serveur »). Une variable vide ou égale au défaut (`false`, `24`) ne fixe rien.
 
 ## 2. Créer le premier compte
 
@@ -185,19 +186,20 @@ docker compose exec paddock python -m paddock doc-source check [--id <n°>]
 et, pour un fichier déjà présent dans le conteneur, `python -m paddock import-doc <fichier> --title … --version …
 [--date AAAA-MM-JJ] [--url …]`.
 
-## 6. Activation de la veille
+## 6. Veille, notification et uma.moe
 
-La veille relève une fois par jour la version publiée du jeu (serveur Global) sur la route publique de uma.moe et
-crée une alerte quand elle change. Désactivée par défaut ; pour l'activer, dans `.env` :
+Tout se règle dans l'interface, avec un compte administrateur, sans redémarrage : **Plus > Administration >
+Réglages** (ou le lien « L'activer » de l'Accueil quand la veille est coupée).
 
-```sh
-PADDOCK_WATCH_ENABLED=true
-# Facultatif : notification des alertes (service de type ntfy).
-# PADDOCK_NOTIFY_URL=https://notifications.example.org/<sujet>
-```
+1. **Veille du jeu** : cocher « Relever la version du jeu », puis « Vérifier maintenant » pour un premier relevé ;
+   le résultat s'affiche sous le bouton (version relevée, ou erreur lisible).
+2. **Notification** (facultative) : adresse du service (type ntfy), jeton s'il en faut un, puis « Envoyer un essai ».
+3. **uma.moe** : coller la clé d'API, « Enregistrer », puis « Tester la clé » (un seul appel, compté dans les
+   plafonds). La recherche de parents (outil `parent_search` de Claude) fonctionne dès qu'une clé est acceptée.
 
-puis `docker compose up -d`. Le relevé tourne dans le serveur (jamais plus d'une fois par heure, plancher codé en
-dur) ; l'outil `watch_status` et le bloc `watch` de `overview` en donnent l'état. Détail : `docs/fr/veille.md`.
+Le serveur doit pouvoir joindre `uma.moe` en HTTPS (port 443), et le service de notification s'il y en a un. Les
+secrets ne sont jamais réaffichés ; ils se remplacent ou s'effacent. Plafonds, règles de bon usage et variables
+d'environnement facultatives : `docs/fr/veille.md`.
 
 ## 7. Sauvegarde
 
@@ -226,10 +228,13 @@ Toutes les sessions et les autorisations de Claude postérieures à la sauvegard
 
 La sauvegarde ne contient que la base (comptes, rosters, préparations, connaissance, référentiel importé). Restent
 à part, dans le volume : `.secret_key` (clé des cookies ; perdue, toutes les sessions de l'interface sont fermées,
-rien d'autre) et `reference/master.mdb` (copie du dernier import ; perdue, le prochain import ne peut pas signaler
-ce qui a changé). Pour restaurer sur une autre machine, recopier aussi ces deux fichiers si possible. Vérifié par
-l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes les
-données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
+rien d'autre), `reference/master.mdb` (copie du dernier import ; perdue, le prochain import ne peut pas signaler
+ce qui a changé) et `settings/` (réglages de l'administration et secrets : clé uma.moe, jeton de notification ;
+volontairement hors de la sauvegarde, pour qu'aucun secret ne quitte la machine avec elle). Pour restaurer sur une
+autre machine, recopier aussi ces fichiers si possible ; à défaut, ressaisir dans Administration > Réglages la clé
+uma.moe, le jeton et l'adresse de notification, l'activation et l'intervalle de la veille, les plafonds uma.moe.
+Vérifié par l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes
+les données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
 (`paddock-AAAAMMJJ-HHMMSS.db`). Les sauvegardes faites avant une mise à jour (`paddock-…-maj.db`, section 8)
 tournent à part : les 3 plus récentes sont gardées.
 

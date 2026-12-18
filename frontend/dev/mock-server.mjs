@@ -2,7 +2,8 @@
 // avec des données FACTICES inventées (aucun nom ni donnée du jeu, aucune donnée personnelle).
 // Usage : node dev/mock-server.mjs [port]   ; MOCK_EMPTY=1 : compte et référentiel vides.
 // Routes de test : GET /__mock/expire (la session expire), GET /__mock/offline (le pont répond 404),
-// GET /__mock/updater (service de mise à jour installé ou non ; MOCK_UPDATE_FAIL=1 : la mise à jour est annulée).
+// GET /__mock/updater (service de mise à jour installé ou non ; MOCK_UPDATE_FAIL=1 : la mise à jour est annulée),
+// GET /__mock/settings-env (réglages fixés ou non par la configuration du serveur).
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -97,8 +98,22 @@ const VETERANS = EMPTY ? [] : [
   veteran(102, 900301, 13950, 'S', { annotation: { tags: ['candidate'], note: '', updated_at: ago(1) } }),
   veteran(103, 900201, 12020, 'B'),
   veteran(104, 900101, 11880, 'A', { status: 'left', left_at: ago(20) }),
+  // Vétérane saisie par Claude depuis une capture d'écran (roster/captures.py) : id négatif, champs inconnus à null.
+  veteran(-1, 900101, 14250, 'A', { provenance: 'capture', rank: null, running_style: null, scenario_id: null,
+    scenario_name: null, created_at: '2026-12-18', capture: { captured_at: '2026-12-18', state: 'unmatched',
+      state_text: "non retrouvée dans l'export du 2026-12-18", checked_at: ago(0), revision: 1,
+      label: 'saisie depuis une capture du 2026-12-18' },
+    unknown: ['ancestors', 'factors', 'win_saddles', 'deck', 'fans', 'wins', 'rank', 'running_style',
+      'scenario_id'] }),
 ];
+VETERANS.forEach((v) => { v.provenance = v.provenance || 'import'; });
 function veteranDetail(v) {
+  if (v.provenance === 'capture') {
+    return { ...v, chara_grade: null, rarity: null, talent_level: null, fans: null, wins: null, locked: null,
+      skills: [{ skill_id: 80005, name: skillName(80005), level: 3 }, { skill_id: 80001, name: skillName(80001),
+        level: null }], factors: null, saddles: null, win_saddles: null, ancestors: null, deck: null,
+      first_seen_at: ago(0), source: 'capture', updated_at: ago(0), freshness: rosterFresh('veterans') };
+  }
   return {
     ...v, chara_grade: 1, rarity: 3, talent_level: 3, fans: 182000, locked: true, wins: 7,
     win_saddles: [{ saddle_id: 5001, name: 'Couronne inventée', win_saddle_type: 1 },
@@ -380,6 +395,7 @@ function listKindRaw(kind, url) {
         && (status === 'all' || v.status === status)), url, { freshness: rosterFresh('veterans') });
       const order = 'GFEDCBAS';
       const items = VETERANS.filter((v) => (status === 'all' || v.status === status) && like(v.name)
+        && (!f.provenance || f.provenance === 'all' || v.provenance === f.provenance)
         && (!f.tag || v.annotation.tags.includes(f.tag))
         && (!f.distance || order.indexOf(v.aptitudes[f.distance]) >= order.indexOf(f.distance_min || 'A'))
         && (!f.style || order.indexOf(v.aptitudes[f.style]) >= order.indexOf(f.style_min || 'A')));
@@ -440,6 +456,8 @@ function tool(name, args) {
       supports: { ...rosterFresh('supports'), count: OWNED_SUPPORTS.length },
       veterans: { ...rosterFresh('veterans'), in_game: VETERANS.filter((v) => v.status === 'in_game').length,
         left: VETERANS.filter((v) => v.status === 'left').length },
+      captures: { count: VETERANS.filter((v) => v.provenance === 'capture').length, pending: 0,
+        unmatched: VETERANS.filter((v) => v.provenance === 'capture').length, ambiguous: 0, last_check: null },
       imports: EMPTY ? 0 : 4,
       last_import: EMPTY ? null : { id: 4, imported_at: ago(1), origin: 'sync', changes: 3 },
     };
@@ -461,12 +479,37 @@ function tool(name, args) {
     case 'doc_search': return { results: SECTIONS, documents: docDocuments(), note: 'Extraits bornés.' };
     case 'doc_sources': return { sources: DOC_SOURCES, documents: docDocuments(), note: '' };
     case 'watch_status': return {
-      enabled: true, version: { region: 'global', app_version: '9.9.9', resource_version: 'demo-42',
+      enabled: settingsState().watch.enabled.value,
+      version: { region: 'global', app_version: '9.9.9', resource_version: 'demo-42',
         observed_at: ago(3), last_seen_at: ago(0) }, version_source: 'https://example.invalid/api/ver',
       schedule: {}, alerts: { items: EMPTY ? [] : [{ id: 7, kind: 'reference_changed', label: 'Référentiel modifié',
         created_at: ago(2), state: 'new', detail: { message: 'Référentiel modifié : vérifier les connaissances qui '
           + 'citent ces objets.', objects_count: { skill: 3, support_card: 1 } } }], total: EMPTY ? 0 : 1 },
       announcements_url: 'https://umamusume.com/news/', note: '' };
+    case 'capture_list': {
+      const items = VETERANS.filter((v) => v.provenance === 'capture').map((v) => ({
+        id: v.id, card_id: v.card_id, name: v.name, provenance: 'capture', captured_at: v.capture.captured_at,
+        state: v.capture.state, state_text: v.capture.state_text, checked_at: v.capture.checked_at,
+        revision: v.capture.revision, rank_score: v.rank_score, stats: v.stats, aptitudes: v.aptitudes,
+        skills: [], scenario_id: null, unknown: v.unknown, annotated: false, attached_runs: [], matches: [],
+        candidates: [
+          { veteran_id: 101, created_at: ago(1), rank_score: 14210, status: 'in_game', differing_fields: 2,
+            differences: { rank_score: { capture: 14250, veteran: 14210, gap: -40 },
+              stats: { speed: { capture: 1112, veteran: 1111, gap: -1 } } } },
+          { veteran_id: 104, created_at: ago(20), rank_score: 11880, status: 'left', differing_fields: 9,
+            differences: { rank_score: { capture: 14250, veteran: 11880, gap: -2370 } } }] }));
+      return { items, total: items.length, offset: 0, limit: 50,
+        counts: { count: items.length, pending: 0, unmatched: items.length, ambiguous: 0 } };
+    }
+    case 'capture_confirm':
+    case 'capture_delete': {
+      const i = VETERANS.findIndex((v) => v.id === args.id && v.provenance === 'capture');
+      if (i < 0) throw Object.assign(new Error('Vétérane saisie par capture introuvable'), { status: 404 });
+      VETERANS.splice(i, 1);
+      return name === 'capture_delete' ? { deleted: args.id, detached_from_runs: [] }
+        : { id: args.id, veteran_id: args.veteran_id, inherited: { annotation: false, attachments: [],
+          owned_parent_of_runs: [] }, kept_existing: [], differences: {}, differing_fields: 0 };
+    }
     case 'annotate_veteran': {
       const v = VETERANS.find((x) => x.id === args.id);
       if (!v) throw new Error('Vétéran introuvable dans ce compte');
@@ -548,7 +591,110 @@ const SUMMARY = {
     after: { limit_break_count: 2, level: 40 } }], removed: [], updated_quietly: 1, total: 3,
     names: { 70002: supportName(70002) } },
   veterans: { new: [105], changed: [], left: [], restored: [], total: 5, names: { 105: umaName(900101) } },
+  captures: { total: 2, replaced: [{ id: -2, card_id: 900101, captured_at: '2026-12-16', veteran_id: 105,
+    inherited: { annotation: true, attachments: [77], owned_parent_of_runs: [] }, kept_existing: [] }],
+  unmatched: [{ id: -1, card_id: 900101, captured_at: '2026-12-18' }], ambiguous: [],
+  message: '1 vétérane saisie par capture remplacée, 1 non retrouvée' },
 };
+
+// --- Réglages de l'instance (Administration > Réglages) : aucun secret n'est jamais renvoyé ---
+const FIELD_SPEC = {
+  watch_enabled: { label: 'Veille de la version du jeu', def: false, env: 'PADDOCK_WATCH_ENABLED' },
+  watch_interval_hours: { label: 'Intervalle de la veille (heures)', def: 24, min: 1, max: 720,
+    env: 'PADDOCK_WATCH_INTERVAL_HOURS' },
+  notify_url: { label: 'Adresse de notification', def: '', env: 'PADDOCK_NOTIFY_URL' },
+  umamoe_search_enabled: { label: 'Recherche de parents sur uma.moe', def: true },
+  umamoe_max_per_day: { label: "Plafond d'appels uma.moe par 24 h", def: 30, min: 1, max: 100 },
+  umamoe_max_per_minute: { label: "Plafond d'appels uma.moe par minute", def: 2, min: 1, max: 5 },
+};
+const mockSettings = { values: {}, secrets: {}, envLocked: false, calls: 0, lastError: null, lastSuccess: null,
+  watchChecked: null };
+function field(key) {
+  const spec = FIELD_SPEC[key];
+  if (mockSettings.envLocked && key === 'watch_enabled') {
+    return { value: true, source: 'env', locked: true, updated_at: null, label: spec.label, env: spec.env };
+  }
+  const has = key in mockSettings.values;
+  return { value: has ? mockSettings.values[key] : spec.def, source: has ? 'admin' : 'default', locked: false,
+    updated_at: has ? ago(0) : null, label: spec.label, env: null,
+    ...(spec.min !== undefined ? { min: spec.min, max: spec.max } : {}) };
+}
+function secret(name, label, env) {
+  if (mockSettings.envLocked && name === 'umamoe_api_key') {
+    return { defined: true, source: 'env', locked: true, set_at: null, env, label };
+  }
+  const at = mockSettings.secrets[name];
+  return { defined: Boolean(at), source: at ? 'admin' : null, locked: false, set_at: at || null, env: null, label };
+}
+function settingsState() {
+  const day = field('umamoe_max_per_day').value;
+  return {
+    sections: ['watch', 'notify', 'umamoe'],
+    watch: { enabled: field('watch_enabled'), interval_hours: field('watch_interval_hours'),
+      status: { last_attempt_at: mockSettings.watchChecked, last_success_at: mockSettings.watchChecked,
+        next_due_at: null, last_error: null, retry_after_until: null,
+        version: { app_version: '9.9.9', resource_version: 'demo-42', observed_at: ago(3), last_seen_at: ago(0) } },
+      source: 'https://example.invalid/api/ver', manual_spacing_minutes: 10 },
+    notify: { url: field('notify_url'), token: secret('notify_token', 'Jeton de notification') },
+    umamoe: { api_key: secret('umamoe_api_key', "Clé d'API uma.moe", 'PADDOCK_UMAMOE_API_KEY_FILE'),
+      search_enabled: field('umamoe_search_enabled'), max_per_day: field('umamoe_max_per_day'),
+      max_per_minute: field('umamoe_max_per_minute'), max_per_hour: 30,
+      usage: { last_24h: mockSettings.calls, last_7d: mockSettings.calls + 4, version_7d: 7, max_per_day: day,
+        max_per_minute: field('umamoe_max_per_minute').value, remaining_today: Math.max(0, day - mockSettings.calls) },
+      status: { last_attempt_at: mockSettings.lastSuccess, last_success_at: mockSettings.lastSuccess,
+        last_error: mockSettings.lastError, retry_after_until: null } },
+  };
+}
+async function settingsRoute(req, res, p) {
+  const body = async () => {
+    try { return JSON.parse((await readBody(req)).toString() || '{}'); } catch { return {}; }
+  };
+  if (p === '/api/admin/settings' && req.method === 'GET') return sendJson(res, 200, settingsState());
+  if (p === '/api/admin/settings' && req.method === 'PATCH') {
+    const changes = await body();
+    for (const [key, value] of Object.entries(changes)) {
+      const spec = FIELD_SPEC[key];
+      if (!spec) return fail(res, 400, `Réglage inconnu : ${key}`);
+      if (spec.min !== undefined && !(value >= spec.min && value <= spec.max)) {
+        return fail(res, 400, `${spec.label} : entre ${spec.min} et ${spec.max}`);
+      }
+      if (value === '') delete mockSettings.values[key]; else mockSettings.values[key] = value;
+    }
+    return sendJson(res, 200, settingsState());
+  }
+  const sec = p.match(/^\/api\/admin\/settings\/secrets\/(umamoe_api_key|notify_token)$/);
+  if (sec && req.method === 'PUT') {
+    const { value } = await body();
+    if (!value || /\s/.test(value)) return fail(res, 400, 'Valeur mal formée : caractères ASCII visibles, sans espace');
+    mockSettings.secrets[sec[1]] = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    return sendJson(res, 200, settingsState());
+  }
+  if (sec && req.method === 'DELETE') {
+    delete mockSettings.secrets[sec[1]];
+    return sendJson(res, 200, settingsState());
+  }
+  if (p === '/api/admin/settings/watch/check') {
+    const now = new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    if (mockSettings.watchChecked) {
+      return sendJson(res, 200, { check: { status: 'deferred', message: 'Relevé fait il y a moins de 10 minutes : '
+        + 'réessayer plus tard', alert_id: null }, ...settingsState() });
+    }
+    mockSettings.watchChecked = now;
+    return sendJson(res, 200, { check: { status: 'ok', alert_id: null, message: null }, ...settingsState() });
+  }
+  if (p === '/api/admin/settings/notify/test') {
+    return sendJson(res, 200, { test: { outcome: 'ok', message: 'Notification d\'essai acceptée par le service '
+      + '(statut 200).', status: 200 } });
+  }
+  if (p === '/api/admin/settings/umamoe/test') {
+    mockSettings.calls += 1;
+    mockSettings.lastError = 'http_401';
+    return sendJson(res, 200, { test: { outcome: 'refused', message: 'uma.moe a refusé la clé (401) : la vérifier '
+      + 'dans Administration > Réglages (ou dans la configuration du serveur si elle y est fixée)', status: 401 },
+    ...settingsState() });
+  }
+  return null;
+}
 
 // --- Mise à jour depuis l'administration (service paddock-updater simulé) ---
 let updaterInstalled = !EMPTY;
@@ -653,6 +799,11 @@ async function api(req, res, url) {
     updaterInstalled = !updaterInstalled;
     return sendJson(res, 200, { updaterInstalled });
   }
+  if (p === '/__mock/settings-env') {
+    mockSettings.envLocked = !mockSettings.envLocked;
+    return sendJson(res, 200, { envLocked: mockSettings.envLocked });
+  }
+  if (p.startsWith('/api/admin/settings') && (await settingsRoute(req, res, p)) !== null) return undefined;
   if (p === '/api/admin/system') return sendJson(res, 200, systemState());
   const action = p.match(/^\/api\/admin\/system\/(check|update)$/);
   if (action && req.method === 'POST') {

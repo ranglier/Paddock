@@ -47,6 +47,7 @@ from paddock.knowledge import docs
 from paddock.watch import alerts, http, notify
 from paddock.watch.http import Response, Transport, TransportError, iso, parse_iso
 from paddock.watch.settings import WatchSettings
+from paddock.watch.settings import load_for as load_watch_settings
 
 log = logging.getLogger("paddock.knowledge")
 
@@ -432,7 +433,7 @@ def notify_changes(conn: sqlite3.Connection, transport: Transport | None = None,
                    settings: WatchSettings | None = None) -> None:
     """Notifie les alertes en attente (watch.notify) ; un échec ne remonte jamais."""
     try:
-        notify.notify_pending(conn, settings or WatchSettings.from_env(), transport or NOTIFY_TRANSPORT)
+        notify.notify_pending(conn, settings or load_watch_settings(conn), transport or NOTIFY_TRANSPORT)
     except Exception:  # noqa: BLE001 : un échec de notification ne fait jamais échouer la vérification
         log.warning("Document de référence : notification impossible", exc_info=True)
 

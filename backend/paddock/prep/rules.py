@@ -124,7 +124,8 @@ def _held(facts: dict[str, Any], skill_ids: list[int]) -> tuple[list[int], list[
 
 def veteran_facts(conn: sqlite3.Connection, account_id: int, trained_id: int,
                   names: common.Names) -> dict[str, Any] | None:
-    """Données d'un vétéran utiles à la règle. factors : None si un facteur propre est absent du référentiel."""
+    """Données d'un vétéran utiles à la règle. factors : None si un facteur propre est absent du référentiel, ou
+    pour une vétérane saisie par capture (étincelles inconnues : une condition sur les facteurs est « inconnue »)."""
     row = common.veteran_row(conn, account_id, trained_id)
     if row is None:
         return None
@@ -138,6 +139,8 @@ def veteran_facts(conn: sqlite3.Connection, account_id: int, trained_id: int,
             factors = None
             break
         factors.append({"group_id": info["group_id"], "stars": info["rarity"]})
+    if common.is_capture(row):
+        factors = None
     return {"row": row, "skills": skills, "covers": covering(conn, skills), "factors": factors,
             "stats": {k: row[k] for k in common.STATS},
             "aptitudes": {k: common.letter(row[c]) for k, c in common.VETERAN_APT_COLUMNS.items()}}

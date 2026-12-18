@@ -50,3 +50,38 @@ export function UmaArt({ cardId, name, size = 'sm' }) {
 export function SupportArt({ id, name, size = 'sm', mark }) {
   return <Art kind="support_card" id={id} name={name} size={size} mark={mark} />;
 }
+
+// Résultat de recherche ou épingle : { kind, id, label } seulement. uma, support_card et leurs versions possédées ont
+// pour id celui de la carte ; un vétéran n'a que son libellé de recherche (« Vétéran n (carte m) : nom »), d'où la
+// carte est lue (repli par l'initiale si le libellé change). Les autres familles n'ont pas d'illustration : null.
+const VETERAN_CARD = /\(carte (\d+)\)/;
+
+export function hasArt(kind) {
+  return ['uma', 'owned_uma', 'support_card', 'owned_support', 'veteran'].includes(kind);
+}
+
+export function EntityArt({ kind, id, label, size = 'sm' }) {
+  const text = String(label || '');
+  const name = text.includes(' : ') ? text.slice(text.indexOf(' : ') + 3) : text;
+  if (kind === 'uma' || kind === 'owned_uma') return <UmaArt cardId={id} name={name} size={size} />;
+  if (kind === 'support_card' || kind === 'owned_support') return <SupportArt id={id} name={name} size={size} />;
+  if (kind === 'veteran') return <UmaArt cardId={text.match(VETERAN_CARD)?.[1]} name={name} size={size} />;
+  return null;
+}
+
+// Case d'un deck (grille .deck-grid) : vignette md, nom du personnage sur deux lignes, tenue en gris sur une ligne
+// (« [Tenue] Nom » est coupé pour que le nom reste lisible), puis children (niveau, limit breaks, type).
+export function DeckTile({ id, name, children }) {
+  const full = String(name || '');
+  const parts = full.match(/^\s*(\[[^\]]*\])\s*(.+)$/);
+  return (
+    <li>
+      <a href={`#/ref/support_card/${id}`} title={full}>
+        <SupportArt id={id} name={full} size="md" />
+        <span className="deck-name">{parts ? parts[2] : full}</span>
+      </a>
+      {parts && <span className="deck-title">{parts[1]}</span>}
+      {children}
+    </li>
+  );
+}

@@ -28,7 +28,7 @@ from paddock.core import db
 from paddock.knowledge import hygiene, model as knowledge_model
 from paddock.ref.importer import import_master
 from paddock.watch import diff, http, notify
-from paddock.watch.settings import WatchSettings
+from paddock.watch import settings as watch_settings
 
 log = logging.getLogger("paddock.ref")
 
@@ -180,7 +180,7 @@ def install_master(db_path: Path, data_dir: Path, source: Path, *, move: bool = 
     try:
         conn = db.connect(db_path)
         try:
-            out["notified"] = notify.notify_pending(conn, WatchSettings.from_env(),
+            out["notified"] = notify.notify_pending(conn, watch_settings.load(db_path),
                                                     notify_transport or http.urllib_transport)
         finally:
             conn.close()
