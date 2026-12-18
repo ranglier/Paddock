@@ -9,6 +9,7 @@ import Login from './screens/Login.jsx';
 import Home from './screens/Home.jsx';
 import Connector from './screens/Connector.jsx';
 import Admin from './screens/Admin.jsx';
+import Settings from './screens/Settings.jsx';
 import More from './screens/More.jsx';
 import Roster from './screens/Roster.jsx';
 import Import from './screens/Import.jsx';
@@ -148,7 +149,8 @@ export default function App() {
           {current === 'import' && <Import user={user} />}
           {current === 'plus' && <More user={user} onLogout={logout} />}
           {current === 'claude' && <Connector />}
-          {current === 'admin' && <Admin me={user} />}
+          {current === 'admin' && rest[0] === 'reglages' && <Settings />}
+          {current === 'admin' && rest[0] !== 'reglages' && <Admin me={user} />}
           {current === 'docs' && <Docs />}
           {current === 'palette' && <Palette />}
         </main>

@@ -145,6 +145,17 @@ export const docsAdmin = {
   },
 };
 
+// Réglages de l'instance (administrateurs). Les secrets partent en écriture seule ; aucune réponse ne les contient.
+export const settingsAdmin = {
+  state: () => request('GET', '/api/admin/settings'),
+  update: (changes) => request('PATCH', '/api/admin/settings', changes),
+  setSecret: (name, value) => request('PUT', `/api/admin/settings/secrets/${name}`, { value }),
+  eraseSecret: (name) => request('DELETE', `/api/admin/settings/secrets/${name}`),
+  checkWatch: () => request('POST', '/api/admin/settings/watch/check', {}),
+  testNotify: () => request('POST', '/api/admin/settings/notify/test', {}),
+  testUmamoe: () => request('POST', '/api/admin/settings/umamoe/test', {}),
+};
+
 export function formatDay(iso) {
   if (!iso) return '-';
   const date = new Date(iso);

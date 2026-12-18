@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, formatDate } from '../api.js';
+import { Icon } from '../icons.jsx';
 import { PageHead } from '../ui.jsx';
 import Updates from './Updates.jsx';
 
@@ -76,8 +77,14 @@ export default function Admin({ me }) {
 
   return (
     <>
-      <PageHead title="Administration" subtitle="Comptes, connecteur et mise à jour de l'instance." />
+      <PageHead title="Administration" subtitle="Réglages, comptes, connecteur et mise à jour de l'instance." />
       {error && <p className="error" role="alert">{error}</p>}
+      <nav className="card" aria-label="Réglages">
+        <div className="menu">
+          <a href="#/admin/reglages"><Icon name="shield" /><span className="menu-text">Réglages
+            <span className="muted small">veille du jeu, notification, clé uma.moe</span></span></a>
+        </div>
+      </nav>
       <section className="card">
         <h2>Connecteur Claude de l'instance</h2>
         {connector && (
