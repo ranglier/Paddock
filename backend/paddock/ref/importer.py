@@ -323,6 +323,12 @@ def build_skill_effects(src: Source) -> Iterator[dict[str, Any]]:
                        "target_type": r[f"target_type_{n}_{m}"], "target_value": r[f"target_value_{n}_{m}"]}
 
 
+# Cartes sans entraînement (command_id 0) : type lu dans support_card_type. Termes du jeu (texte 296/411 de master.mdb :
+# « Pal and Group Support Card ») ; correspondance 2 = Pal, 3 = Group relevée sur la composition des deux
+# ensembles (statut : relevé sur les données). Même correspondance dans la migration 017.
+SUPPORT_TYPE_LABELS = {2: "Pal", 3: "Group"}
+
+
 def build_support_cards(src: Source) -> Iterator[dict[str, Any]]:
     names, titles, commands = src.text(75), src.text(76), src.text(55)
     for r in src.rows("support_card_data", ["id", "chara_id", "rarity", "support_card_type", "command_type",
@@ -331,7 +337,8 @@ def build_support_cards(src: Source) -> Iterator[dict[str, Any]]:
         yield {"id": r["id"], "chara_id": r["chara_id"], "name": names.get(r["id"]), "title": titles.get(r["id"]),
                "rarity": r["rarity"], "support_card_type": r["support_card_type"],
                "command_type": r["command_type"], "command_id": r["command_id"],
-               "type_label": combine(lambda c: commands.get(c) if c else None, r["command_id"]),
+               "type_label": (combine(lambda c: commands.get(c) if c else None, r["command_id"])
+                              or SUPPORT_TYPE_LABELS.get(r["support_card_type"])),
                "effect_table_id": r["effect_table_id"], "unique_effect_id": r["unique_effect_id"] or None,
                "skill_set_id": r["skill_set_id"], "start_at": iso(r["start_date"])}
 

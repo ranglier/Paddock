@@ -331,7 +331,7 @@ const LEVELS = [10, 20, 25, 30, 35, 40, 45, 50].map((n) => [String(n), String(n)
 const SUPPORT_FIELDS = [
   { key: 'rarity', label: 'Rareté', options: [['3', 'SSR'], ['2', 'SR'], ['1', 'R']] },
   { key: 'type', label: 'Type', options: [['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'],
-    ['guts', 'Guts'], ['wit', 'Wit']] },
+    ['guts', 'Guts'], ['wit', 'Wit'], ['pal', 'Pal'], ['group', 'Group']] },
   { key: 'min_limit_break', label: 'Limit breaks', options: [1, 2, 3, 4].map((n) => [String(n), `${n} ou plus`]),
     chip: (v) => `LB ${v} ou plus` },
   { key: 'at_max_level', label: 'Niveau maximal', options: [['yes', 'Atteint'], ['no', 'Pas encore']],

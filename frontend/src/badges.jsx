@@ -70,8 +70,8 @@ export function AptitudeList({ aptitudes, keys }) {
   );
 }
 
-// Type de carte support : libellé servi (type_label : Speed, Stamina, Power, Guts, Wit), sinon
-// support_card_type brut (2, 3 : non libellés par le référentiel, sens non vérifié).
+// Type de carte support : libellé servi (type_label : Speed, Stamina, Power, Guts, Wit, Pal, Group), sinon
+// support_card_type brut (valeur que le référentiel ne sait pas nommer).
 export function CardTypeBadge({ typeLabel, supportCardType }) {
   const label = typeLabel || (supportCardType ? `Type ${supportCardType}` : null);
   if (!label) return null;

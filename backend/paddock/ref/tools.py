@@ -144,7 +144,7 @@ CARD_NAME = Sort("name", "Nom (personnage, puis tenue)")
 CHARA_THEN_NAME = ("(SELECT h.name FROM ref_characters h WHERE h.id = t.chara_id) COLLATE NOCASE",
                    "t.name COLLATE NOCASE")
 TYPE_ORDER = ("CASE lower(t.type_label) WHEN 'speed' THEN 1 WHEN 'stamina' THEN 2 WHEN 'power' THEN 3 "
-              "WHEN 'guts' THEN 4 WHEN 'wit' THEN 5 END")
+              "WHEN 'guts' THEN 4 WHEN 'wit' THEN 5 WHEN 'pal' THEN 6 WHEN 'group' THEN 7 END")
 
 
 def _order(sort: SortChoice | None, expressions: dict[str, Any], default: str) -> str:
@@ -271,8 +271,7 @@ def character_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit
 SUPPORT_FILTERS = {
     "name": "nom complet contient", "id": "identifiant de carte", "chara_id": "personnage",
     "rarity": "rareté (1, 2, 3)",
-    "type": "type d'entraînement : libellé (speed, stamina, power, guts, wit) ou command_id ; friend/group : "
-            "support_card_type 2/3 non libellés (probablement amie et groupe, non vérifié)",
+    "type": "type de carte : libellé (speed, stamina, power, guts, wit, pal, group) ou command_id",
     "hint_skill_id": "donne ce skill en indice",
     "style": "avec distance/surface : ajoute à chaque carte hints_total et hints_compatible",
     "distance": "voir style", "surface": "voir style",

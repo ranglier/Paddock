@@ -71,7 +71,8 @@ dans le bloc « Codes couleur du jeu » de `:root`. Les changer là suffit. Elle
 - Stats : variables : `--stat-speed`, `--stat-stamina`, `--stat-power`, `--stat-guts`, `--stat-wit` ; rendu : trait ou
   point devant l'abréviation ; source de la valeur : clés `speed`, `stamina`, `power`, `guts`, `wiz`
 - Type de carte support : variables : les cinq teintes de stat, `--card-type-2`, `--card-type-3` ; rendu : petit carré +
-  libellé ; source de la valeur : `type_label` ; à défaut `support_card_type` (2 et 3 non libellés, sens non vérifié)
+  libellé ; source de la valeur : `type_label` ; à défaut `support_card_type` (valeur sans libellé) ; Pal et Group
+  ont les teintes 2 et 3
 - Lettre d'aptitude : variables : `--grade-s` à `--grade-g` ; rendu : lettre colorée en gras, sans fond ; source de la
   valeur : lettres S à G (`aptitudes`)
 - Rareté de carte : variables : `--rarity-r`, `--rarity-sr`, `--rarity-ssr` ; rendu : losange + R, SR, SSR ; source de
