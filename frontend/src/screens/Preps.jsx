@@ -490,9 +490,41 @@ function Parents({ run }) {
       <h3>Parent emprunté</h3>
       {p.borrowed ? (
         <p>{p.borrowed.description || <span className="muted">sans description</span>}
-          {p.borrowed.lender_id && <><br /><span className="muted small">Prêteur {p.borrowed.lender_id}</span></>}</p>
+          {p.borrowed.lender_id && <><br /><span className="muted small">Prêteur {p.borrowed.lender_id}
+            {p.borrowed.card_id ? ` · carte ${p.borrowed.card_id}` : ''}</span></>}</p>
       ) : <p className="muted small">Non renseigné.</p>}
+      {p.affinity && <Affinity a={p.affinity} />}
     </section>
+  );
+}
+
+const BORROWED_SOURCES = { roster: 'lignée d\'un vétéran du roster', umamoe: 'uma.moe', declared: 'déclaré' };
+
+// Affinité du trio de la run : valeur exacte, ou fourchette avec le palier sûr ; source du parent emprunté et
+// ce qui manque (servis par l'API, rien n'est déduit ici).
+function Affinity({ a }) {
+  const src = a.borrowed_source;
+  return (
+    <>
+      <h3>Affinité</h3>
+      {a.available ? (
+        <p>
+          {a.exact
+            ? <strong>{a.value} · {a.symbol_certain || 'palier inconnu'}</strong>
+            : <strong>{a.min} à {a.max} · au moins {a.symbol_certain || 'palier inconnu'}
+              {a.rank_possible_max !== a.rank_certain && a.symbol_possible_max
+                ? `, peut-être ${a.symbol_possible_max}` : ''}</strong>}
+          <br /><span className="muted small">{a.status_label}{a.exact ? '' : ' · fourchette : éléments manquants'}
+          </span>
+          {src && <><br /><span className="muted small">Parent emprunté : {BORROWED_SOURCES[src.source] || src.source}
+            {src.date ? ` · ${String(src.date).slice(0, 10)}` : ''}{src.status_label ? ` · ${src.status_label}` : ''}
+          </span></>}
+        </p>
+      ) : <p className="muted small">Non calculée.</p>}
+      {a.missing?.length > 0 && (
+        <ul className="small muted">{a.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+      )}
+    </>
   );
 }
 
