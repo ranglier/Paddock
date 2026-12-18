@@ -121,7 +121,7 @@ def _support_name(column: str) -> tuple[str, str]:
 # Ordre des types d'entraînement tel que le jeu les présente (Speed, Stamina, Power, Guts, Wit) ; types non
 # libellés (support_card_type 2 et 3) en dernier.
 TYPE_ORDER = ("CASE lower({label}) WHEN 'speed' THEN 1 WHEN 'stamina' THEN 2 WHEN 'power' THEN 3 "
-              "WHEN 'guts' THEN 4 WHEN 'wit' THEN 5 END")
+              "WHEN 'guts' THEN 4 WHEN 'wit' THEN 5 WHEN 'pal' THEN 6 WHEN 'group' THEN 7 END")
 
 SORTS_UMA = {"name": _uma_name("card_id"), "rarity": "rarity", "talent_level": "talent_level",
              "obtained_at": "obtained_at"}

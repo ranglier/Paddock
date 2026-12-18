@@ -151,8 +151,8 @@ identifiant, valeurs absentes (nom d'une carte sans référentiel) en dernier.
   S d'abord, groupe « Aptitude »), `best_distance` et `best_style` (meilleure lettre parmi les quatre distances ou les
   quatre styles, décr.)
 - `owned_uma` : `name`, `rarity` étoiles (décr.), `talent_level` éveil (décr.), `obtained_at` (décr.)
-- `owned_support` : `name`, `rarity` (décr.), `type` (ordre Speed, Stamina, Power, Guts, Wit ; types non libellés en
-  dernier), `limit_break` (décr.), `level` (décr.), `obtained_at` (décr.)
+- `owned_support` : `name`, `rarity` (décr.), `type` (ordre Speed, Stamina, Power, Guts, Wit, Pal, Group ; types non
+  libellés en dernier), `limit_break` (décr.), `level` (décr.), `obtained_at` (décr.)
 
 Nom : celui du personnage, puis le nom complet de la carte (qui commence par la tenue entre crochets), casse
 ignorée ; trier sur le nom complet seul rangerait les cartes par tenue. Les aptitudes sont stockées en entiers

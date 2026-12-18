@@ -83,10 +83,9 @@ export default function Palette() {
         <h3>Type (repère carré)</h3>
         <p className="badges">
           {['Speed', 'Stamina', 'Power', 'Guts', 'Wit'].map((t) => <CardTypeBadge key={t} typeLabel={t} />)}
-          <CardTypeBadge supportCardType={2} /><CardTypeBadge supportCardType={3} />
+          <CardTypeBadge typeLabel="Pal" /><CardTypeBadge typeLabel="Group" />
         </p>
-        <p className="muted small">Types 2 et 3 : non libellés par le référentiel (probablement amie et groupe, non
-          vérifié).</p>
+        <p className="muted small">Pal et Group : cartes sans entraînement (support_card_type 2 et 3).</p>
         <h3>Rareté (repère en losange) et limit breaks</h3>
         <p className="badges"><RarityBadge rarity={1} /><RarityBadge rarity={2} /><RarityBadge rarity={3} />
           <LimitBreak count={0} /><LimitBreak count={2} /><LimitBreak count={4} /></p>

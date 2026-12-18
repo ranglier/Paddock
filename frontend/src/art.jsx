@@ -19,13 +19,33 @@ function initialOf(name) {
   return letter ? letter[0].toUpperCase() : '?';
 }
 
+// Nouveaux essais après un échec. Le serveur plafonne ses téléchargements (docs/fr/images.md) : une liste longue
+// dépasse le plafond par minute, la réponse est alors un refus provisoire et non une absence. Le navigateur ne dit
+// pas lequel des deux : on réessaie donc quelques fois, d'abord après un peu plus d'une minute, puis on s'arrête.
+// Une image réellement absente ne coûte rien au serveur (sa réponse reste en cache du navigateur une heure).
+export const RETRY_DELAYS = [65, 130, 300, 600];
+
+export function retryDelay(attempt, jitter = Math.random()) {
+  const base = RETRY_DELAYS[attempt];
+  return base === undefined ? null : Math.round((base + jitter * 15) * 1000);
+}
+
 // Image en chargement différé, dimensions réservées par la classe (aucun saut de mise en page). Repli neutre si elle
-// manque ou échoue : forme grise avec l'initiale (ou `mark`) en petit format ; rien du tout en grand format.
+// manque ou échoue : forme grise avec l'initiale (ou `mark`) en petit format ; rien du tout en grand format. Le
+// repli est remplacé par l'image dès qu'un nouvel essai aboutit.
 export function Art({ kind, id, name, size = 'sm', mark }) {
   const variant = SIZES[size] || 'thumb';
   const url = artUrl(kind, id, variant);
   const [failed, setFailed] = useState(false);
-  useEffect(() => { setFailed(false); }, [url]);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => { setFailed(false); setAttempt(0); }, [url]);
+  useEffect(() => {
+    if (!url || !failed) return undefined;
+    const delay = retryDelay(attempt);
+    if (delay === null) return undefined;
+    const timer = setTimeout(() => { setAttempt((n) => n + 1); setFailed(false); }, delay);
+    return () => clearTimeout(timer);
+  }, [url, failed, attempt]);
   if (!url || failed) {
     if (size === 'lg') return null;
     return (
@@ -35,7 +55,7 @@ export function Art({ kind, id, name, size = 'sm', mark }) {
     );
   }
   return (
-    <img className={`art art-${size}`} src={url} alt={name || ''} loading="lazy" decoding="async"
+    <img key={attempt} className={`art art-${size}`} src={url} alt={name || ''} loading="lazy" decoding="async"
       onError={() => setFailed(true)} />
   );
 }

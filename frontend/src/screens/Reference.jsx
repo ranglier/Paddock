@@ -33,7 +33,7 @@ const STYLE_OPTIONS = ['front', 'pace', 'late', 'end'].map((k) => [k, APTITUDE_L
 const DISTANCE_OPTIONS = ['sprint', 'mile', 'medium', 'long'].map((k) => [k, APTITUDE_LABELS[k]]);
 const SURFACE_OPTIONS = [['turf', APTITUDE_LABELS.turf], ['dirt', APTITUDE_LABELS.dirt]];
 const CARD_TYPES = [['speed', 'Speed'], ['stamina', 'Stamina'], ['power', 'Power'], ['guts', 'Guts'],
-  ['wit', 'Wit']];
+  ['wit', 'Wit'], ['pal', 'Pal'], ['group', 'Group']];
 
 function ownedUma(o) {
   return o ? `possédée · ${o.rarity} étoile${o.rarity > 1 ? 's' : ''} · éveil ${o.talent_level}` : '';

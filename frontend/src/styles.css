@@ -501,8 +501,8 @@ th[data-stat]::before {
 .badge[data-type="power"] { --badge-color: var(--stat-power); }
 .badge[data-type="guts"] { --badge-color: var(--stat-guts); }
 .badge[data-type="wit"] { --badge-color: var(--stat-wit); }
-.badge[data-type="type-2"] { --badge-color: var(--card-type-2); }
-.badge[data-type="type-3"] { --badge-color: var(--card-type-3); }
+.badge[data-type="type-2"], .badge[data-type="pal"] { --badge-color: var(--card-type-2); }
+.badge[data-type="type-3"], .badge[data-type="group"] { --badge-color: var(--card-type-3); }
 .badge[data-rarity="R"] { --badge-color: var(--rarity-r); }
 .badge[data-rarity="SR"] { --badge-color: var(--rarity-sr); }
 .badge[data-rarity="SSR"] { --badge-color: var(--rarity-ssr); }

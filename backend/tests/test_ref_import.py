@@ -18,6 +18,27 @@ class ImportTest(DbTestCase):
         super().setUp()
         self.master = write_master(self.data_dir / "master.mdb")
 
+    def test_pal_and_group_cards_get_a_type_label(self) -> None:
+        # Cartes sans entraînement (command_id 0) : le type vient de support_card_type (2 Pal, 3 Group).
+        data = master_data()
+        base = dict(data["support_card_data"][0])
+        for card_id, kind in ((30903, 2), (30904, 3), (30905, 9)):
+            data["support_card_data"].append({**base, "id": card_id, "command_type": 0, "command_id": 0,
+                                              "support_card_type": kind, "unique_effect_id": 0})
+        import_master(self.db_path, write_master(self.master, data))
+        rows = dict(self.conn().execute("SELECT id, type_label FROM ref_support_cards").fetchall())
+        self.assertEqual((rows[30901], rows[30903], rows[30904], rows[30905]), ("Speed", "Pal", "Group", None))
+
+    def test_migration_labels_cards_already_imported(self) -> None:
+        import_master(self.db_path, self.master)
+        conn = self.conn()
+        conn.execute("UPDATE ref_support_cards SET type_label = NULL, support_card_type = 3 WHERE id = 30902")
+        conn.commit()
+        sql = (Path(__file__).parents[1] / "paddock" / "migrations" / "017_ref_support_type_labels.sql").read_text()
+        conn.executescript(sql)
+        rows = dict(conn.execute("SELECT id, type_label FROM ref_support_cards").fetchall())
+        self.assertEqual((rows[30901], rows[30902]), ("Speed", "Group"))
+
     def test_initial_import_fills_tables_and_journal(self) -> None:
         summary = import_master(self.db_path, self.master)
         self.assertTrue(summary["changed"])

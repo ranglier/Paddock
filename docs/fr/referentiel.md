@@ -76,8 +76,8 @@ pour `cm`, par `sort_id` pour `scenario`) :
 - `skill` : `name` (croissant), `rarity` (décroissant), `cost` coût en points de skill (`need_skill_point`, croissant ;
   sans coût, comme les uniques, en dernier)
 - `uma` : `name` (personnage, puis nom complet), `rarity` étoiles de départ (décr.)
-- `support_card` : `name` (personnage, puis nom complet), `rarity` (décr.), `type` (Speed, Stamina, Power, Guts, Wit ;
-  types non libellés en dernier)
+- `support_card` : `name` (personnage, puis nom complet), `rarity` (décr.), `type` (Speed, Stamina, Power, Guts, Wit,
+  Pal, Group ; types non libellés en dernier)
 - `character` : `name`
 - `factor` : `name`, `stars` (décr.)
 - `race` : `name`, `distance` (croissant)
@@ -159,8 +159,8 @@ variables ne comptent pas.
 - factor_type (1 à 7) : non libellé : les noms des facteurs suffisent ; codes renvoyés bruts
 - Paliers des cartes support : bruts : -1 = palier non défini, stocké NULL ; l'interpolation entre paliers n'est pas
   vérifiée, aucune valeur intermédiaire n'est calculée
-- support_card_type 1 (entraînement, libellé par text_data 55 sur command_id), 2 et 3 : 2 et 3 non libellés
-  (probablement amie et groupe, non vérifié)
+- support_card_type 1 (entraînement, libellé par text_data 55 sur command_id), 2 = Pal, 3 = Group
+  (cartes sans entraînement, command_id 0 ; termes du jeu, texte 296/411 ; correspondance relevée sur les données)
 - Rareté des cartes support 1, 2, 3 : R, SR, SSR selon l'usage, cohérent avec le premier chiffre de l'identifiant ;
   non vérifié
 - Effet unique d'une carte support (type_N, values_N) : bruts ; sens des types et des valeurs non établi

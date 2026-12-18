@@ -71,7 +71,8 @@ dans le bloc « Codes couleur du jeu » de `:root`. Les changer là suffit. Elle
 - Stats : variables : `--stat-speed`, `--stat-stamina`, `--stat-power`, `--stat-guts`, `--stat-wit` ; rendu : trait ou
   point devant l'abréviation ; source de la valeur : clés `speed`, `stamina`, `power`, `guts`, `wiz`
 - Type de carte support : variables : les cinq teintes de stat, `--card-type-2`, `--card-type-3` ; rendu : petit carré +
-  libellé ; source de la valeur : `type_label` ; à défaut `support_card_type` (2 et 3 non libellés, sens non vérifié)
+  libellé ; source de la valeur : `type_label` ; à défaut `support_card_type` (valeur sans libellé) ; Pal et Group
+  ont les teintes 2 et 3
 - Lettre d'aptitude : variables : `--grade-s` à `--grade-g` ; rendu : lettre colorée en gras, sans fond ; source de la
   valeur : lettres S à G (`aptitudes`)
 - Rareté de carte : variables : `--rarity-r`, `--rarity-sr`, `--rarity-ssr` ; rendu : losange + R, SR, SSR ; source de
@@ -158,6 +159,10 @@ Chargement différé (`loading="lazy"`), dimensions fixées par la classe (aucun
 alternatif = nom. Image absente ou en échec : en `sm` et `md`, carré gris neutre avec l'initiale du nom (sans le
 titre entre crochets) ; en `lg`, rien (pas de grand cadre vide). Le navigateur note une erreur de console pour une
 image absente (404) : elle est attendue, pas une anomalie de l'écran.
+
+Nouveaux essais : une liste longue dépasse le plafond de téléchargements par minute du serveur, qui refuse alors
+provisoirement. Le repli retente seul après 65 s, 130 s, 5 min puis 10 min (`RETRY_DELAYS`), et laisse la place à
+l'image dès qu'elle arrive ; au-delà, il faut recharger l'écran.
 
 Pose dans les listes (Roster, Référentiel, recherche) : vignette `sm` à gauche de chaque ligne, le contenu habituel à
 droite, sans autre changement de la ligne :
