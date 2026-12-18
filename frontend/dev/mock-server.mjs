@@ -259,7 +259,45 @@ const PREVIEW = 5;
 const runOut = (run, preview) => ({ ...run, veterans: preview ? run.veterans.slice(0, PREVIEW) : run.veterans,
   veterans_total: run.veterans.length, veterans_more: preview && run.veterans.length > PREVIEW
     ? `${PREVIEW} sur ${run.veterans.length} : liste entière par get (kind preparation, id run:${run.id})` : null });
-const prepOut = (p) => ({ ...p, trimmed: null, limits: { candidates: 8, runs_per_candidate: 6, veterans_per_run: 60,
+// Bloc team (docs/fr/preparations.md, « Bloc team ») : déduit par le serveur ; ici écrit à la main, données inventées.
+const CHARA = { 900101: 1001, 900201: 1002, 900301: 1003 };
+const teamCandidate = (id, cardId, role, style, position) => ({ id, card_id: cardId, name: umaName(cardId),
+  title: null, role, style, position });
+const teamVet = (vid, runId, runLabel, note, keep, apts) => {
+  const v = vetSummary(vid);
+  return { id: v.id, card_id: v.card_id, chara_id: CHARA[v.card_id], name: v.name, title: null,
+    rank_score: v.rank_score, provenance: 'import', run: { id: runId, label: runLabel, position: 1 },
+    stats: v.stats, aptitudes: Object.fromEntries(apts.map((k) => [k, v.aptitudes[k]])), status: v.status,
+    capture: null, created_at: v.created_at, note, attached_at: ago(2), attachment_updated_at: ago(1),
+    keep_skills: keep, keep_skills_total: keep.length };
+};
+const member = (candidate, veteran, others = []) => ({ candidate, veteran, ambiguous: others.length > 0,
+  others, others_total: others.length });
+const TEAM_RULE = 'Déduit : par candidate, le rattachement « candidate » d\'une run build (texte du serveur).';
+const TEAMS = {
+  1: { size: 3, target: { surface: 'turf', distance_category: 'medium' }, empty_slots: 0, extra: [],
+    duplicates: [], chara_unknown: [], rule: TEAM_RULE,
+    members: [
+      member(teamCandidate(40, 900301, 'as', 'pace', 1),
+        teamVet(102, 77, 'Run principale', 'Medium S, virage pris.', [
+          { ...sk(80002), present: true }, { ...sk(80001), present: true }, { ...sk(80003), present: false }],
+        ['turf', 'medium', 'pace'])),
+      member(teamCandidate(41, 900201, 'debuffer', 'late', 2),
+        teamVet(103, 78, 'Run debuff', '', [{ ...sk(80004), present: true }], ['turf', 'medium', 'late']),
+        [{ veteran_id: 101, run_id: 79, updated_at: ago(4) }]),
+      member(teamCandidate(42, 900101, 'soutien', 'front', 3), null)] },
+  3: { size: 3, target: { surface: 'turf', distance_category: 'mile' }, empty_slots: 1, extra: [],
+    chara_unknown: [], rule: TEAM_RULE,
+    duplicates: [{ chara_id: 1001, name: umaName(900101), veteran_ids: [101, 104], candidate_ids: [50, 51] }],
+    members: [
+      member(teamCandidate(50, 900101, 'as', 'pace', 1), teamVet(101, 90, 'Run A', '', [], ['turf', 'mile', 'pace'])),
+      member(teamCandidate(51, 900101, 'debuffer', 'end', 2),
+        teamVet(104, 91, 'Run B', 'Sortie du jeu, gardée pour mémoire.', [], ['turf', 'mile', 'end']))] },
+};
+const emptyTeam = { size: 3, target: { surface: null, distance_category: null }, members: [], empty_slots: 3,
+  extra: [], duplicates: [], chara_unknown: [], rule: TEAM_RULE };
+const prepOut = (p) => ({ ...p, team: TEAMS[p.id] || emptyTeam, trimmed: null,
+  limits: { candidates: 8, runs_per_candidate: 6, veterans_per_run: 60,
   veterans_shown_per_run: PREVIEW },
 candidates: p.candidates.map((c) => ({ ...c, runs: c.runs.map((r) => runOut(r, true)) })) });
 const PREPS = EMPTY ? [] : [{
@@ -271,14 +309,26 @@ const PREPS = EMPTY ? [] : [{
   description: { racecourse: 'Hippodrome inventé', surface: 'turf', distance: 2200, distance_category: 'medium',
     direction: 'right', season: 'winter', weather: 'sunny', ground_condition: 'firm', start_at: null, end_at: null,
     date_status: null } },
-  counts: { candidates: 1, runs: 1, veterans: 2 },
+  counts: { candidates: 3, runs: 1, veterans: 2 },
   candidates: [{ id: 40, preparation_id: 1, card_id: 900301,
     uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
-    owned: true, role: 'as', style: 'pace', position: 1, revision: 1, runs: [RUN] }],
+    owned: true, role: 'as', style: 'pace', position: 1, revision: 1, runs: [RUN] },
+  { id: 41, preparation_id: 1, card_id: 900201, uma: { name: umaName(900201), title: null }, owned: true,
+    role: 'debuffer', style: 'late', position: 2, revision: 1, runs: [] },
+  { id: 42, preparation_id: 1, card_id: 900101, uma: { name: umaName(900101), title: null }, owned: true,
+    role: 'soutien', style: 'front', position: 3, revision: 1, runs: [] }],
   freshness: { reference: refFresh, veterans: rosterFresh('veterans') },
 }, { id: 2, title: 'Brouillon de démonstration', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
   created_at: ago(3), updated_at: ago(3), target: { cm_id: null, cm: null, description: {} },
-  counts: { candidates: 0, runs: 0, veterans: 0 }, candidates: [], freshness: {} }];
+  counts: { candidates: 0, runs: 0, veterans: 0 }, candidates: [], freshness: {} },
+{ id: 3, title: 'Équipe en doublon (démonstration)', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
+  created_at: ago(2), updated_at: ago(2), target: { cm_id: null, cm: null, description: { surface: 'turf',
+    distance: 1600, distance_category: 'mile' } },
+  counts: { candidates: 2, runs: 0, veterans: 0 }, candidates: [
+    { id: 50, preparation_id: 3, card_id: 900101, uma: { name: umaName(900101), title: null }, owned: true,
+      role: 'as', style: 'pace', position: 1, revision: 1, runs: [] },
+    { id: 51, preparation_id: 3, card_id: 900101, uma: { name: umaName(900101), title: null }, owned: true,
+      role: 'debuffer', style: 'end', position: 2, revision: 1, runs: [] }], freshness: {} }];
 const prepSummary = (p) => ({ id: p.id, title: p.title, state: p.state, state_label: p.state_label,
   target: { cm_id: p.target.cm_id, cm_name: p.target.cm?.name || null, racecourse: p.target.description.racecourse,
     surface: p.target.description.surface, distance: p.target.description.distance,

@@ -13,6 +13,7 @@ from typing import Any
 
 from paddock.core.toolkit import Conflict, NotFound, SortChoice, ToolError, sql_order
 from paddock.prep import common, rules
+from paddock.prep import team as prep_team
 from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
 
@@ -602,6 +603,8 @@ class Reader:
                 "veterans": roster_queries.freshness(self.conn, self.account_id, "veterans")}
 
     def preparation(self, row: sqlite3.Row) -> dict[str, Any]:
+        target = self.target(row)
+        team = prep_team.team(self.conn, self.account_id, self.names, row["id"], target)
         budget = [GET_BUDGET]
         candidates = [self.candidate(c, budget) for c in self.conn.execute(
             "SELECT * FROM prep_candidates WHERE preparation_id = ? AND account_id = ? ORDER BY position, id",
@@ -612,7 +615,7 @@ class Reader:
                        "lire chacune par get (kind preparation, id run:<id>)")
         return {"id": row["id"], "title": row["title"], "state": row["state"], "state_label": STATES[row["state"]],
                 "notes": row["notes"], "revision": row["revision"], "created_at": row["created_at"],
-                "updated_at": row["updated_at"], "target": self.target(row), "counts": self.counts(row["id"]),
+                "updated_at": row["updated_at"], "target": target, "team": team, "counts": self.counts(row["id"]),
                 "candidates": candidates, "trimmed": trimmed, "freshness": self.freshness(),
                 "limits": {"candidates": CANDIDATES_MAX, "runs_per_candidate": RUNS_MAX,
                            "veterans_per_run": ATTACHED_MAX, "veterans_shown_per_run": ATTACHED_PREVIEW}}

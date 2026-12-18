@@ -9,7 +9,8 @@ import {
 import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
 } from './prepModel.js';
-import { CardTypeBadge, StatLine, StatPill } from '../badges.jsx';
+import { AptitudeList, CardTypeBadge, StatLine, StatPill } from '../badges.jsx';
+import { EntityLink } from '../links.jsx';
 import { DeckTile, UmaArt } from '../art.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 
@@ -171,6 +172,110 @@ function PrepFreshness({ freshness }) {
   );
 }
 
+// --- Équipe : bloc déduit par le serveur (team, docs/fr/preparations.md) ---------------------------------------
+
+function scrollToCandidate(id) {
+  document.getElementById(`cand-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function KeepSkills({ v }) {
+  if (!v.keep_skills?.length) return null;
+  const more = (v.keep_skills_total || 0) - v.keep_skills.length;
+  return (
+    <div className="team-skills">
+      <p className="eyebrow">Skills de la règle de conservation</p>
+      <ul>
+        {v.keep_skills.map((s) => (
+          <li key={s.skill_id} className={s.present ? null : 'absent'}>
+            <EntityLink kind="skill" id={s.skill_id}>{s.name || `skill ${s.skill_id}`}</EntityLink>
+            <span className="muted">{s.present ? (s.held_as ? ` présent (${s.held_as.name || s.held_as.skill_id})`
+              : ' présent') : ' absent'}</span>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="muted small">et {more} autre(s) : voir la run</p>}
+    </div>
+  );
+}
+
+function TeamSlot({ member, prepId, target }) {
+  const c = member.candidate;
+  const v = member.veteran;
+  const keys = [target?.surface, target?.distance_category, c.style].filter(Boolean);
+  return (
+    <li className="team-slot">
+      <div className="art-row">
+        <UmaArt cardId={c.card_id} name={cardName(c, c.card_id)} size="md" />
+        <div className="art-text">
+          <strong className="team-name">{cardName(c, c.card_id, 'uma')}</strong>
+          <p className="muted small">{[c.role, c.style && APTITUDE_LABELS[c.style]].filter(Boolean).join(' · ')
+            || 'rôle non renseigné'}</p>
+        </div>
+      </div>
+      {v ? (
+        <>
+          <p className="team-vet">
+            <EntityLink kind="veteran" id={v.id}>Vétérane {v.id}</EntityLink>
+            <span className="muted"> · score {v.rank_score ?? '-'}
+              {v.provenance === 'capture' ? ' · saisie par capture' : ''}
+              {v.status === 'left' ? ' · sortie du jeu' : ''}</span>
+          </p>
+          <StatLine stats={v.stats} />
+          {keys.length > 0 && <p className="small"><AptitudeList aptitudes={v.aptitudes} keys={keys} /></p>}
+          <KeepSkills v={v} />
+          {v.note && <p className="pre small team-note">{v.note}</p>}
+          <p className="muted small">
+            run <EntityLink kind="run" id={v.run?.id} ctx={{ prepId }}>{v.run?.label || `Run ${v.run?.id}`}</EntityLink>
+          </p>
+          {member.ambiguous && (
+            <p className="warning small">
+              {member.others_total + 1} vétéranes retenues pour cette candidate : la plus récemment modifiée est
+              affichée.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="muted small team-vet">Aucune vétérane retenue</p>
+          <button type="button" className="link-button small" onClick={() => scrollToCandidate(c.id)}>
+            Voir la candidate
+          </button>
+        </>
+      )}
+    </li>
+  );
+}
+
+function TeamBlock({ team, prepId }) {
+  if (!team) return null;
+  const slots = team.members || [];
+  if (!slots.length) return null;
+  const empty = Array.from({ length: team.empty_slots || 0 }, (_, i) => i);
+  return (
+    <section className="card team">
+      <h2>Équipe</h2>
+      {team.duplicates?.map((d) => (
+        <p key={d.chara_id} className="notice warn small">
+          {d.name || `Personnage ${d.chara_id}`} figure {d.veteran_ids.length} fois dans l'équipe : une uma ne peut y
+          être qu'une fois.
+        </p>
+      ))}
+      <ul className="team-grid">
+        {slots.map((m) => <TeamSlot key={m.candidate.id} member={m} prepId={prepId} target={team.target} />)}
+        {empty.map((i) => (
+          <li key={`empty-${i}`} className="team-slot team-empty"><span className="muted small">Place libre</span></li>
+        ))}
+      </ul>
+      {team.extra?.length > 0 && (
+        <p className="muted small">
+          Hors équipe (positions suivantes) : {team.extra.map((m) => cardName(m.candidate, m.candidate.card_id, 'uma'))
+            .join(', ')}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function PrepTree({ id }) {
   const load = useLoad(() => bridge.get(PREP_KIND, id), [id]);
   const [editing, setEditing] = useState(false);
@@ -188,13 +293,14 @@ function PrepTree({ id }) {
               <button type="button" className="ghost" onClick={() => setEditing(false)}>Annuler</button>
             </section>
           )}
+          <TeamBlock team={p.team} prepId={p.id} />
           <TargetCard prep={p} />
 
           <section className="card">
             <h2>Candidates et runs</h2>
             {!p.candidates?.length && <Empty>Aucune candidate pour l'instant.</Empty>}
             {p.candidates?.map((c) => (
-              <div key={c.id} className="candidate">
+              <div key={c.id} id={`cand-${c.id}`} className="candidate">
                 <div className="art-row cand-head"><UmaArt cardId={c.card_id} name={cardName(c.uma, c.card_id)} />
                 <div className="art-text">
                 <h3>{cardName(c.uma, c.card_id, 'uma')}</h3>
