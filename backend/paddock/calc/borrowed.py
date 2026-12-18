@@ -295,8 +295,8 @@ def prefetch(conn: sqlite3.Connection, account_id: int, value: Any, db_path: Pat
         cached = remote.read_cached(conn, account_id, lender)
         if cached is not None and not remote.retry_allowed(cached):
             return None
-    if not remote.remote_enabled():
-        return {"error": "recherche uma.moe non configurée"}
+    if not remote.remote_enabled(db_path):
+        return {"error": "recherche uma.moe coupée ou clé absente (Administration > Réglages)"}
     try:
         return {"record": remote.fetch(db_path, account_id, lender)}
     except umamoe.UmamoeError as exc:

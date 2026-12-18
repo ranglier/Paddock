@@ -6,7 +6,8 @@ le texte des annonces : cette lecture reste humaine.
 
 ## Ce que fait la veille
 
-- **Relevé de la version** (`paddock.watch.versions`) : une fois par jour, Paddock demande à uma.moe la version
+- **Relevé de la version** (`paddock.watch.versions`) : une fois par jour (une fois activé dans **Administration >
+  Réglages**), Paddock demande à uma.moe la version
   publiée du jeu (`GET https://uma.moe/api/ver?region=global`, route publique et sans authentification de la
   définition d'API de uma.moe ; réponse : `app_version`, `resource_version`, `updated_at`). Chaque version distincte
   est enregistrée (`watch_versions`). Si l'une des deux versions diffère de la dernière observée, une alerte
@@ -21,7 +22,7 @@ le texte des annonces : cette lecture reste humaine.
   (`reference_doc_changed`) donne le titre, la version et le nombre de sections ajoutées, modifiées et disparues
   (`docs/fr/connaissance.md`). Le premier chargement d'un document ne crée pas d'alerte.
 - **Notification** (`paddock.watch.notify`), facultative : chaque nouvelle alerte peut être envoyée une fois à une
-  adresse configurée.
+  adresse réglée dans **Administration > Réglages** (bouton « Envoyer un essai »).
 - **Outils du connecteur** : `watch_status` (dernière version, état du relevé, alertes non traitées) et `watch_ack`
   (marquer une alerte vue ou traitée, réservé à un administrateur). Les alertes sont communes à l'instance.
 
@@ -46,9 +47,11 @@ et, par `card_data.available_skill_set_id`, l'uma.
 
 L'outil `parent_search` interroge `GET https://uma.moe/api/v3/search` avec les filtres documentés par la définition
 d'API de uma.moe (personnages, sparks, étoiles…). Il renvoie au plus 20 résultats, l'adresse de la requête à citer et
-sa date. L'identifiant de joueur des prêteurs trouvés est renvoyé (il sert à les ajouter dans le jeu) mais n'est pas
-stocké. Les filtres `trainer_id` et `trainer_name` ne sont pas proposés : l'identifiant du compte du joueur n'est
-jamais envoyé ni stocké. Sans clé configurée, l'outil répond que la recherche n'est pas configurée.
+sa date, et le statut « guide » (données communautaires, jamais « vérifié »). L'identifiant de joueur des prêteurs
+trouvés est renvoyé (il sert à les ajouter dans le jeu) mais n'est pas stocké. Les filtres `trainer_id` et
+`trainer_name` ne sont pas proposés : l'identifiant du compte du joueur n'est jamais envoyé ni stocké. Une seule page
+par appel : une autre page se demande explicitement (`page`). Sans clé, ou recherche coupée par un administrateur,
+l'outil renvoie une erreur qui mène à **Administration > Réglages** (section uma.moe).
 
 Option `affinity_with {trainee_card_id, parent_id}` : chaque résultat reçoit l'affinité du trio (uma, vétéran
 possédé, parent partagé du résultat), calculée sans autre appel. Les victoires (`main_win_saddles`,
@@ -111,28 +114,87 @@ uma.moe est un service communautaire tiers. Paddock s'impose :
 - pour la version : une fois par jour par défaut, **jamais plus d'une fois par heure** (plancher codé en dur), avec un
   décalage aléatoire de quelques minutes ; l'échéance suivante est réservée avant l'appel, si bien qu'un redémarrage
   ne provoque pas d'appel supplémentaire ;
-- pour la recherche : appels uniquement à la demande (un appel d'outil), **30 requêtes par heure au plus** pour
-  l'instance, dont 10 au plus pour un même compte (plafonds codés en dur, remis à zéro au redémarrage), arrêt sur
-  429 ;
+- pour la version : relevé manuel (« Vérifier maintenant ») possible, mais pas deux à moins de dix minutes, et
+  jamais avant la date d'un `Retry-After` ;
+- pour la recherche et l'essai de la clé (appels qui portent la clé) :
+  - uniquement à la demande (un appel d'outil, ou le bouton « Tester la clé ») ;
+  - **un seul appel à la fois** pour l'instance : un second est refusé, pas mis en file ;
+  - **30 requêtes par heure au plus** pour l'instance, dont 10 au plus pour un même compte (codés en dur, en
+    mémoire) ;
+  - plafonds réglables dans l'administration, comptés dans `outbound_calls` (donc gardés au redémarrage) : **par 24 h
+    glissantes** (30 par défaut, **100 au plus**) et **par minute** (2 par défaut, **5 au plus**) ; ces maxima sont
+    codés en dur (`umamoe.client.HARD_MAX_PER_DAY`, `HARD_MAX_PER_MINUTE`) et l'écran ne peut pas les dépasser ;
+  - sur 429 ou 503 : plus aucun appel avant `Retry-After` (une heure s'il manque), blocage gardé en base
+    (`watch_schedule`, tâche `umamoe:api`) ;
+  - aucune relance, aucune boucle, aucune pagination automatique ;
 - la clé du joueur (en-tête `X-API-Key`) n'est jamais journalisée, jamais renvoyée, jamais placée dans une URL ni
   dans un message d'erreur.
+
+Pourquoi ces plafonds : d'après le code public de uma.moe (commit du 17 décembre 2026, lu, non vérifié par un appel),
+une clé jugée abusive passe en « mode leurre » : elle reçoit des données fausses, **sans erreur**. Seuils relevés :
+environ 10 000 recherches ou 40 000 requêtes par 24 h, 12 000 profils distincts par 24 h, ou un pic de dix fois
+l'usage habituel au-delà de 10 000 requêtes. Paddock reste deux ordres de grandeur en dessous. « Tester la clé » ne
+peut pas détecter ce mode.
 
 Chaque appel sortant est noté dans `outbound_calls` (date, service, route sans paramètre, statut, durée), purgé
 au-delà de 2000 lignes.
 
-## Configuration
+## Réglages
 
-| Variable | Effet | Défaut |
-|---|---|---|
-| `PADDOCK_WATCH_ENABLED` | active le relevé quotidien de la version (`true`, `1`, `oui`…) | désactivé |
-| `PADDOCK_WATCH_INTERVAL_HOURS` | intervalle entre deux relevés, plancher 1 | 24 |
-| `PADDOCK_NOTIFY_URL` | adresse de notification (POST de texte, titre en en-tête `Title`, type ntfy) | vide |
-| `PADDOCK_NOTIFY_TOKEN_FILE` | fichier contenant un jeton, envoyé en `Authorization: Bearer` | aucun |
-| `PADDOCK_UMAMOE_API_KEY_FILE` | fichier contenant la clé API uma.moe du joueur (prioritaire) | aucun |
-| `PADDOCK_UMAMOE_API_KEY` | clé API uma.moe (à défaut de fichier) | aucune |
+Voie normale : **Administration > Réglages**, avec un compte administrateur, sans redémarrage ni accès au serveur.
 
-Les secrets restent dans la configuration du serveur, jamais dans le dépôt, une conversation ou une URL. Préférer les
-variables `_FILE` (secret monté en fichier).
+| Section | Réglage | Défaut | Limites |
+|---|---|---|---|
+| Veille du jeu | relevé activé | désactivé | |
+| | intervalle (heures) | 24 | 1 à 720 (plancher codé en dur) |
+| | bouton « Vérifier maintenant » | | un relevé manuel par dix minutes, `Retry-After` respecté |
+| Notification | adresse (POST de texte, titre en en-tête `Title`, type ntfy) | aucune | http ou https, sans identifiants |
+| | jeton (`Authorization: Bearer`), en écriture seule | aucun | |
+| | bouton « Envoyer un essai » | | un essai par 30 secondes |
+| uma.moe | clé d'API, en écriture seule | aucune | |
+| | recherche de parents activée | activée (si une clé existe) | |
+| | plafond par 24 h | 30 | 1 à 100 |
+| | plafond par minute | 2 | 1 à 5 |
+| | bouton « Tester la clé » | | un appel `/api/v3/search` d'un seul résultat, compté dans les plafonds |
+
+L'écran montre aussi le dernier succès, la dernière erreur et la version connue de la veille, et pour uma.moe le
+nombre d'appels avec la clé sur 24 h et sur 7 jours, les relevés de version sur 7 jours, l'attente demandée par
+uma.moe. Résultats de « Tester la clé » : clé acceptée, clé refusée (401/403), limite atteinte (429/503, avec la date),
+source injoignable, plafond de Paddock atteint, appel déjà en cours, autre statut.
+
+Prise d'effet : la boucle de la veille relit ses réglages à chaque réveil (chaque minute quand elle est coupée, au
+plus tard toutes les cinq minutes quand elle est activée) ; un nouvel intervalle replanifie l'échéance depuis le
+dernier relevé. La recherche de parents et la notification lisent leurs réglages à chaque appel.
+
+Le connecteur ne peut ni lire ni changer un réglage : aucun outil ne le permet. `watch_status` et le bloc `watch`
+d'`overview` disent si la veille est activée et par quoi (`enabled_by` : configuration du serveur ou Administration >
+Réglages).
+
+### Stockage et sauvegarde
+
+Les réglages ne sont pas dans la base, mais dans le dossier `settings/` du volume de données (0700) :
+`instance.json` pour les valeurs ordinaires, un fichier par secret (`umamoe_api_key`, `notify_token`), tous en 0600,
+écrits par renommage atomique ; « Effacer » supprime le fichier. La sauvegarde (`python -m paddock backup`) ne
+contient que la base : **ni les secrets ni les réglages ne quittent la machine avec elle**. Après une restauration
+sur une autre machine, recopier `settings/` ou ressaisir dans Administration > Réglages : la clé uma.moe, le jeton de
+notification, l'adresse de notification, l'activation et l'intervalle de la veille, les plafonds.
+
+### Configuration du serveur (facultative)
+
+Les variables restent acceptées et **priment** : le réglage correspondant s'affiche « fixé par la configuration du
+serveur » et ne se modifie plus à l'écran. Une installation qui les utilise déjà ne change pas de comportement.
+
+| Variable | Réglage fixé |
+|---|---|
+| `PADDOCK_WATCH_ENABLED` | relevé activé (`true`, `1`, `oui`…) |
+| `PADDOCK_WATCH_INTERVAL_HOURS` | intervalle, plancher 1 |
+| `PADDOCK_NOTIFY_URL` | adresse de notification |
+| `PADDOCK_NOTIFY_TOKEN_FILE` | jeton de notification (fichier, secret Docker) |
+| `PADDOCK_UMAMOE_API_KEY_FILE`, à défaut `PADDOCK_UMAMOE_API_KEY` | clé uma.moe |
+
+Exception de compatibilité : une variable vide ou égale à la valeur par défaut (`PADDOCK_WATCH_ENABLED=false`,
+`PADDOCK_WATCH_INTERVAL_HOURS=24`, que l'ancien exemple compose passait toujours) ne fixe rien. Couper la veille
+par la configuration n'est donc pas possible : la couper à l'écran.
 
 ## Ce qui n'est pas couvert
 
@@ -142,4 +204,7 @@ variables `_FILE` (secret monté en fichier).
 - La veille ne dit pas quelles connaissances sont fausses : elle signale les objets touchés ; la vérification revient
   au joueur et à Claude.
 - La version relevée vient de uma.moe, pas de Cygames : un retard ou une erreur de uma.moe retarde l'alerte.
-- Le plafond de la recherche est tenu en mémoire : il repart de zéro au redémarrage du serveur.
+- Le plafond horaire de la recherche est tenu en mémoire et repart de zéro au redémarrage ; les plafonds par 24 h
+  et par minute et le blocage après 429/503 sont gardés en base.
+- Le mode leurre de uma.moe ne se voit pas : une clé qui y passerait recevrait des résultats faux sans erreur.
+- Les seuils de uma.moe cités plus haut sont lus dans son code, pas vérifiés par un appel.

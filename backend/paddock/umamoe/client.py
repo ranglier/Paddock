@@ -6,13 +6,23 @@ Règles de bon usage d'un service communautaire tiers :
   jamais renvoyée, jamais dans une URL ni dans un message d'erreur ;
 - appels à la demande seulement, plafond codé en dur de MAX_CALLS_PER_HOUR par heure et par instance, dont
   MAX_CALLS_PER_ACCOUNT_PER_HOUR au plus pour un même compte (un compte n'épuise pas seul le plafond commun) ;
-- aucune relance ; sur 429, plus aucun appel avant Retry-After (une heure s'il manque).
+- plafonds réglés dans l'administration, par 24 h glissantes et par minute, comptés dans le journal des appels
+  (outbound_calls, donc gardés au redémarrage) et bornés par HARD_MAX_PER_DAY et HARD_MAX_PER_MINUTE (UsageGuard) ;
+- un seul appel à la fois pour toute l'instance (CALL_LOCK) : un second est refusé, pas mis en file ;
+- aucune relance ; sur 429 ou 503, plus aucun appel avant Retry-After (une heure s'il manque), blocage gardé en
+  base (watch_schedule, tâche « umamoe:api »).
+
+Repères lus dans le code public de uma.moe (commit du 17 décembre 2026, non vérifiés par un appel) : une clé passe
+en mode leurre, sans erreur, au-delà d'environ 10 000 recherches ou 40 000 requêtes par 24 h, 12 000 profils
+distincts par 24 h, ou d'un pic de dix fois son usage habituel au-delà de 10 000 requêtes. Les plafonds de Paddock
+restent deux ordres de grandeur en dessous.
 """
 
 from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -21,6 +31,8 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Callable, Mapping
 from urllib.parse import urlencode
+
+import logging
 
 from paddock.watch import http
 from paddock.watch.http import Response, Transport, TransportError, iso
@@ -37,6 +49,13 @@ MAX_CALLS_PER_HOUR = 30
 MAX_CALLS_PER_ACCOUNT_PER_HOUR = 10
 DEFAULT_BLOCK = timedelta(hours=1)
 KEY_MAX = 256
+# Maxima codés en dur des plafonds réglables (l'écran de réglages ne peut pas les dépasser).
+HARD_MAX_PER_DAY = 100
+HARD_MAX_PER_MINUTE = 5
+# Motif LIKE des routes appelées avec la clé (/api/v3/..., /api/v4/...) ; /api/ver, publique, n'en fait pas partie.
+KEY_ROUTE_PREFIX = "/api/v_/"
+# Un seul appel vers uma.moe à la fois pour toute l'instance (un serveur par dossier de données).
+CALL_LOCK = threading.Lock()
 
 # Paramètres de /api/v3/search (openapi.yaml, operationId search). Type : int, bool, str, int[], str[], ou tuple
 # des valeurs permises (enum). Tableaux : forme par défaut d'OpenAPI pour une requête (clé répétée).
@@ -66,12 +85,16 @@ TEXT_MAX = 64
 
 
 class UmamoeError(Exception):
-    """Erreur présentable telle quelle : message fixe, jamais de clé ni de contenu de réponse. status : statut HTTP
-    reçu (None : aucune réponse, ou appel refusé avant l'envoi)."""
+    """Erreur présentable telle quelle : message fixe, jamais de clé ni de contenu de réponse.
+    kind : refused (clé refusée), limited (uma.moe demande d'attendre), unreachable, cap (plafond de Paddock),
+    busy (appel déjà en cours), error (autre)."""
 
-    def __init__(self, message: str, status: int | None = None) -> None:
+    def __init__(self, message: str, kind: str = "error", status: int | None = None,
+                 until: datetime | None = None) -> None:
         super().__init__(message)
+        self.kind = kind
         self.status = status
+        self.until = until
 
 
 def load_api_key(env: Mapping[str, str] | None = None) -> str | None:
@@ -120,16 +143,16 @@ class HourlyQuota:
         with self._lock:
             if self.blocked_until and now < self.blocked_until:
                 raise UmamoeError(f"uma.moe a demandé de ralentir : recherche suspendue jusqu'à "
-                                  f"{iso(self.blocked_until)}")
+                                  f"{iso(self.blocked_until)}", "limited", until=self.blocked_until)
             self._prune(now)
             if len(self._calls) >= self.max_calls:
                 free = self._calls[0][0] + timedelta(hours=1)
                 raise UmamoeError(f"Plafond de {self.max_calls} requêtes par heure vers uma.moe atteint : "
-                                  f"prochaine requête possible à {iso(free)}")
+                                  f"prochaine requête possible à {iso(free)}", "cap", until=free)
             if account is not None and self._used_by(account) >= self.max_per_account:
                 free = next(at for at, who in self._calls if who == account) + timedelta(hours=1)
                 raise UmamoeError(f"Plafond de {self.max_per_account} requêtes par heure vers uma.moe atteint pour "
-                                  f"ce compte : prochaine requête possible à {iso(free)}")
+                                  f"ce compte : prochaine requête possible à {iso(free)}", "cap", until=free)
             self._calls.append((now, account))
 
     def remaining(self, now: datetime, account: int | None = None) -> int:
@@ -147,6 +170,76 @@ class HourlyQuota:
 
 
 QUOTA = HourlyQuota()
+
+
+class UsageGuard:
+    """Plafonds réglés (24 h glissantes, minute), bornés par les maxima durs, et blocage après 429 ou 503, tenus en
+    base : comptés dans outbound_calls (appels portant la clé, routes /api/v3/ et /api/v4/), état dans watch_schedule.
+    Journalise lui-même chaque appel, à la date de son horloge."""
+
+    TASK = "umamoe:api"
+
+    def __init__(self, db_path: Path, per_day: int, per_minute: int) -> None:
+        self.db_path = db_path
+        self.per_day = min(HARD_MAX_PER_DAY, max(1, int(per_day)))
+        self.per_minute = min(HARD_MAX_PER_MINUTE, max(1, int(per_minute)))
+
+    def _count(self, conn: sqlite3.Connection, since: datetime) -> int:
+        return conn.execute("SELECT COUNT(*) FROM outbound_calls WHERE service = ? AND route LIKE ? AND called_at > ?",
+                            (SERVICE, KEY_ROUTE_PREFIX + "%", iso(since))).fetchone()[0]
+
+    def state(self) -> dict[str, Any]:
+        from paddock.core import db
+        with db.transaction(self.db_path, write=False) as conn:
+            row = conn.execute("SELECT * FROM watch_schedule WHERE task = ?", (self.TASK,)).fetchone()
+        keys = ("last_attempt_at", "last_success_at", "last_error", "retry_after_until")
+        return {k: (row[k] if row else None) for k in keys}
+
+    def usage(self, now: datetime) -> dict[str, Any]:
+        from paddock.core import db
+        with db.transaction(self.db_path, write=False) as conn:
+            day = self._count(conn, now - timedelta(hours=24))
+            week = self._count(conn, now - timedelta(days=7))
+            version = conn.execute("SELECT COUNT(*) FROM outbound_calls WHERE service = ? AND route = '/api/ver'"
+                                   " AND called_at > ?", (SERVICE, iso(now - timedelta(days=7)))).fetchone()[0]
+        return {"last_24h": day, "last_7d": week, "version_7d": version, "max_per_day": self.per_day,
+                "max_per_minute": self.per_minute, "remaining_today": max(0, self.per_day - day)}
+
+    def check(self, now: datetime) -> None:
+        from paddock.core import db
+        with db.transaction(self.db_path, write=False) as conn:
+            row = conn.execute("SELECT retry_after_until FROM watch_schedule WHERE task = ?",
+                               (self.TASK,)).fetchone()
+            until = http.parse_iso(row[0]) if row else None
+            if until and now < until:
+                raise UmamoeError(f"uma.moe a demandé d'attendre : aucun appel avant {iso(until)}", "limited",
+                                  until=until)
+            if self._count(conn, now - timedelta(hours=24)) >= self.per_day:
+                raise UmamoeError(f"Plafond de {self.per_day} appels vers uma.moe par 24 h atteint (réglage de "
+                                  "l'administration) : réessayer plus tard", "cap")
+            if self._count(conn, now - timedelta(minutes=1)) >= self.per_minute:
+                raise UmamoeError(f"Plafond de {self.per_minute} appel(s) vers uma.moe par minute atteint : "
+                                  "réessayer dans une minute", "cap")
+
+    def after_call(self, now: datetime, route: str, status: int | None, duration_ms: int, error: str | None,
+                   until: datetime | None) -> None:
+        from paddock.core import db
+        try:
+            with db.transaction(self.db_path) as conn:
+                http.log_call(conn, SERVICE, route, status, duration_ms, now, error)
+                conn.execute("INSERT INTO watch_schedule (task, last_attempt_at) VALUES (?, ?)"
+                             " ON CONFLICT (task) DO UPDATE SET last_attempt_at = excluded.last_attempt_at",
+                             (self.TASK, iso(now)))
+                if error is None:
+                    conn.execute("UPDATE watch_schedule SET last_success_at = ?, last_error = NULL WHERE task = ?",
+                                 (iso(now), self.TASK))
+                else:
+                    conn.execute("UPDATE watch_schedule SET last_error = ? WHERE task = ?", (error, self.TASK))
+                if until is not None:
+                    conn.execute("UPDATE watch_schedule SET retry_after_until = ? WHERE task = ?",
+                                 (iso(until), self.TASK))
+        except sqlite3.Error:
+            logging.getLogger("paddock.umamoe").warning("Journal des appels sortants indisponible")
 
 
 def _encode(params: Mapping[str, Any], allowed: Mapping[str, Any]) -> list[tuple[str, str]]:
@@ -203,11 +296,12 @@ Journal = Callable[[str, str, int | None, int, str | None], None]
 
 
 class UmamoeClient:
-    """journal(service, route, status, duration_ms, error) : appelé après chaque requête, route sans paramètre."""
+    """journal(service, route, status, duration_ms, error) : appelé après chaque requête, route sans paramètre
+    (sans objet quand un UsageGuard est fourni : il journalise lui-même)."""
 
     def __init__(self, api_key: str, transport: Transport, quota: HourlyQuota | None = None,
                  journal: Journal | None = None, clock: Callable[[], datetime] | None = None,
-                 account_id: int | None = None) -> None:
+                 account_id: int | None = None, guard: UsageGuard | None = None) -> None:
         if not _valid_key(api_key):
             raise ValueError("Clé uma.moe mal formée")
         self.__key = api_key
@@ -216,6 +310,7 @@ class UmamoeClient:
         self._journal = journal
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._account = account_id
+        self._guard = guard
 
     def __repr__(self) -> str:
         return "UmamoeClient(clé masquée)"
@@ -226,12 +321,24 @@ class UmamoeClient:
 
     def _get(self, route: str, pairs: list[tuple[str, str]], journal_route: str | None = None) -> Any:
         """journal_route : route notée au journal (gabarit sans paramètre de chemin), route par défaut."""
+        if not CALL_LOCK.acquire(blocking=False):
+            raise UmamoeError("Une requête vers uma.moe est déjà en cours : réessayer dans quelques secondes",
+                              "busy")
+        try:
+            return self._call(route, pairs, journal_route or route)
+        finally:
+            CALL_LOCK.release()
+
+    def _call(self, route: str, pairs: list[tuple[str, str]], journal_route: str) -> Any:
         now = self._clock()
+        if self._guard:
+            self._guard.check(now)
         self._quota.acquire(now, self._account)
         headers = {"User-Agent": http.user_agent(), "Accept": "application/json", "X-API-Key": self.__key}
         started = time.monotonic()
         response: Response | None = None
         error: str | None = None
+        until: datetime | None = None
         try:
             response = self._transport("GET", self.url(route, pairs), headers, None, http.DEFAULT_TIMEOUT)
         except TransportError:
@@ -248,30 +355,48 @@ class UmamoeClient:
                     error = "invalid_response"
             else:
                 error = f"http_{response.status}"
-                if response.status == 429:
-                    self._quota.block(http.retry_after(response, now) or now + DEFAULT_BLOCK)
-        if self._journal:
-            self._journal(SERVICE, journal_route or route, response.status if response else None, duration, error)
+                if response.status in (429, 503):
+                    until = http.retry_after(response, now) or now + DEFAULT_BLOCK
+                    self._quota.block(until)
+        status = response.status if response else None
+        if self._guard:
+            self._guard.after_call(now, journal_route, status, duration, error, until)
+        elif self._journal:
+            self._journal(SERVICE, journal_route, status, duration, error)
         if error is None:
             return data
         if response is None:
-            raise UmamoeError("uma.moe injoignable : réessayer plus tard")
-        status = response.status
-        if status == 429:
-            raise UmamoeError(f"uma.moe a demandé de ralentir : recherche suspendue jusqu'à "
-                              f"{iso(self._quota.blocked_until or now)}", status)
-        if status in (401, 403):
-            raise UmamoeError("uma.moe a refusé l'accès (401/403) : clé du serveur refusée ou données masquées",
-                              status)
+            raise UmamoeError("uma.moe injoignable (réseau, nom ou délai dépassé) : réessayer plus tard",
+                              "unreachable")
+        if until is not None:
+            what = "a demandé de ralentir" if response.status == 429 else "est indisponible (503)"
+            raise UmamoeError(f"uma.moe {what} : attendre jusqu'au {iso(until)} avant tout nouvel appel", "limited",
+                              response.status, until)
+        if response.status in (401, 403):
+            raise UmamoeError(f"uma.moe a refusé la clé ({response.status}) : la vérifier dans Administration > "
+                              "Réglages (ou dans la configuration du serveur si elle y est fixée)", "refused",
+                              response.status)
         if error == "invalid_response":
-            raise UmamoeError("Réponse illisible de uma.moe", status)
-        raise UmamoeError(f"uma.moe a répondu avec le statut {status}", status)
+            raise UmamoeError("Réponse illisible de uma.moe", "error", response.status)
+        raise UmamoeError(f"uma.moe a répondu avec le statut {response.status}", "error", response.status)
+
+    def test_key(self) -> dict[str, Any]:
+        """Essai de la clé : UN appel documenté et peu coûteux (/api/v3/search, un seul résultat). Renvoie
+        {"outcome": ok | refused | limited | unreachable | cap | busy | error, "message", "status", "until"},
+        jamais la clé. Une clé passée en mode leurre par uma.moe répond normalement : l'essai ne le voit pas."""
+        try:
+            self.search({"search_type": "inheritance", "limit": 1})
+        except UmamoeError as exc:
+            return {"outcome": exc.kind, "message": str(exc), "status": exc.status,
+                    "until": iso(exc.until) if exc.until else None}
+        return {"outcome": "ok", "message": "Clé acceptée par uma.moe (réponse lisible reçue).", "status": 200,
+                "until": None}
 
     def search(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Réponse SearchResponse (items, total, page, limit, total_pages), telle que renvoyée."""
         data = self._get(SEARCH_ROUTE, _encode(params, SEARCH_PARAMS))
         if not isinstance(data, dict) or not isinstance(data.get("items", []), list):
-            raise UmamoeError("Réponse illisible de uma.moe")
+            raise UmamoeError("Réponse illisible de uma.moe", "error", 200)
         return data
 
     def count(self, params: Mapping[str, Any]) -> int:
@@ -288,5 +413,5 @@ class UmamoeClient:
             raise UmamoeError(f"Identifiant de joueur invalide : {low} à {high} chiffres attendus")
         data = self._get(PROFILE_ROUTE.format(account_id=text), [], journal_route=PROFILE_ROUTE)
         if not isinstance(data, dict):
-            raise UmamoeError("Réponse illisible de uma.moe", 200)
+            raise UmamoeError("Réponse illisible de uma.moe", "error", 200)
         return data

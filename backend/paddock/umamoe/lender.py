@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from paddock.core import db
+from paddock.settings import store
 from paddock.umamoe import client as umamoe
 from paddock.watch import http
 
@@ -91,10 +92,16 @@ def parse_profile(data: Any, lender: str) -> dict[str, Any] | None:
     return parse_inheritance(data["inheritance"], lender)
 
 
-def remote_enabled() -> bool:
-    """Recherche uma.moe utilisable : clé présente. Point de branchement du réglage d'administration (activation de
-    la recherche uma.moe), posé à l'intégration."""
-    return umamoe.load_api_key() is not None
+def _settings(db_path: Path) -> tuple[dict[str, Any], str | None]:
+    """Réglages de l'instance et clé uma.moe (Administration > Réglages, ou configuration du serveur qui prime)."""
+    data_dir = Path(db_path).parent
+    return store.resolve(data_dir), store.read_secret(data_dir, "umamoe_api_key")
+
+
+def remote_enabled(db_path: Path) -> bool:
+    """Relevé sur uma.moe utilisable : recherche uma.moe activée dans les réglages et clé présente."""
+    values, key = _settings(db_path)
+    return bool(values["umamoe_search_enabled"]["value"]) and bool(key)
 
 
 def _record(row: sqlite3.Row) -> dict[str, Any]:
@@ -134,28 +141,22 @@ def _store(db_path: Path, account_id: int, record: dict[str, Any]) -> None:
                       record["http_status"], record["fetched_at"]))
 
 
-def _journal(db_path: Path) -> umamoe.Journal:
-    def journal(service: str, route: str, status: int | None, duration_ms: int, error: str | None) -> None:
-        try:
-            with db.transaction(db_path) as conn:
-                http.log_call(conn, service, route, status, duration_ms, datetime.now(timezone.utc), error)
-        except sqlite3.Error:
-            log.warning("Journal des appels sortants indisponible")
-
-    return journal
-
-
 def fetch(db_path: Path, account_id: int, lender: str, *, transport: http.Transport | None = None,
           quota: umamoe.HourlyQuota | None = None, clock: Callable[[], datetime] | None = None) -> dict[str, Any]:
     """Un appel au profil du prêteur, réponse validée et gardée. Lève UmamoeError sans rien garder si l'appel n'a
     pas lieu (clé absente, plafond) ou si l'échec ne tient pas au prêteur (réseau, 429, 5xx, clé refusée)."""
-    key = umamoe.load_api_key()
+    values, key = _settings(db_path)
+    if not values["umamoe_search_enabled"]["value"]:
+        raise umamoe.UmamoeError("Recherche uma.moe coupée (Administration > Réglages)")
     if not key:
-        raise umamoe.UmamoeError("Recherche uma.moe non configurée (clé absente)")
+        raise umamoe.UmamoeError("Recherche uma.moe non configurée (clé absente : Administration > Réglages)")
     now = (clock or (lambda: datetime.now(timezone.utc)))()
+    # Mêmes plafonds que parent_search (par 24 h et par minute, comptés en base) : le garde journalise l'appel.
+    guard = umamoe.UsageGuard(Path(db_path), values["umamoe_max_per_day"]["value"],
+                              values["umamoe_max_per_minute"]["value"])
     try:
-        api = umamoe.UmamoeClient(key, transport or TRANSPORT, quota or umamoe.QUOTA, journal=_journal(db_path),
-                                  clock=clock, account_id=account_id)
+        api = umamoe.UmamoeClient(key, transport or TRANSPORT, quota or umamoe.QUOTA, clock=clock,
+                                  account_id=account_id, guard=guard)
     except ValueError:
         raise umamoe.UmamoeError("Clé API uma.moe mal formée dans la configuration du serveur") from None
     record: dict[str, Any] = {"lender_id": lender, "outcome": "unavailable", "card_id": None, "left_card_id": None,

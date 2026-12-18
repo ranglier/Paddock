@@ -185,12 +185,16 @@ function Freshness({ roster, reference, isAdmin }) {
       {reference.data?.freshness?.resource_version && (
         <p className="muted">Référentiel : version {reference.data.freshness.resource_version}.</p>
       )}
-      {w && (w.version ? (
+      {w?.version && (
         <p className="muted">Version du jeu relevée : {w.version.app_version || '-'}
           {w.version.resource_version ? ` (ressources ${w.version.resource_version})` : ''}, vue le
           {' '}{formatDate(w.version.last_seen_at || w.version.observed_at)}.</p>
-      ) : <p className="muted">{w.enabled ? 'Aucune version du jeu relevée pour l\'instant.'
-        : 'Relevé de la version du jeu désactivé sur cette instance.'}</p>)}
+      )}
+      {w && !w.version && w.enabled && <p className="muted">Aucune version du jeu relevée pour l'instant.</p>}
+      {w && !w.enabled && (
+        <p className="muted">Relevé de la version du jeu désactivé sur cette instance.{isAdmin
+          ? <> <a href="#/admin/reglages?section=watch">L'activer</a>.</> : ' Un administrateur l\'active.'}</p>
+      )}
       {docs.error && <ErrorBox error={docs.error} onRetry={docs.reload} />}
       {docs.data && !(docs.data.documents || []).length && (
         <p className="muted">Aucun document de référence importé.{isAdmin

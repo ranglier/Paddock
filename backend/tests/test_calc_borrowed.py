@@ -210,6 +210,30 @@ class UmamoeResolutionTest(BorrowedTestBase):
         self.assertEqual(len(self.transport.requests), 2)
         self.assertEqual(refreshed["borrowed"]["card_id"], 900301)
 
+    def test_no_call_when_search_disabled_in_settings(self) -> None:
+        """Recherche uma.moe coupée dans Administration > Réglages : aucun relevé de prêteur, même avec une clé."""
+        from paddock.settings import store
+        store.update(self.db_path.parent, {"umamoe_search_enabled": False})
+        declared = {"card_id": 900201, "wins": [2], "grandparents": [{"card_id": 900101, "wins": [4]},
+                                                                     {"card_id": 900301, "wins": []}]}
+        result = self.calc({**self.ARGS, "borrowed": {"lender_id": LENDER_C, "declared": declared}})
+        self.assertEqual(self.transport.requests, [])
+        self.assertEqual(result["borrowed"]["source"], "declared")
+        self.assertIn("coupée", json.dumps(result["borrowed"]["tried"], ensure_ascii=False))
+
+    def test_lender_calls_count_against_instance_caps(self) -> None:
+        """Les relevés de prêteurs passent par les plafonds de l'instance, comme parent_search."""
+        from paddock.settings import store
+        store.update(self.db_path.parent, {"umamoe_max_per_minute": 1})
+        self.transport = FakeTransport(profile_answer())
+        self.calc(self.ARGS)
+        self.assertEqual(len(self.transport.requests), 1)
+        counted = self.conn().execute("SELECT COUNT(*) FROM outbound_calls WHERE route LIKE '/api/v4/%'").fetchone()[0]
+        self.assertEqual(counted, 1)
+        with self.assertRaises(ToolError):
+            self.calc({**self.ARGS, "borrowed": {"lender_id": LENDER_B}})
+        self.assertEqual(len(self.transport.requests), 1)
+
     def test_no_call_without_key_or_when_fetch_refused(self) -> None:
         declared = {"card_id": 900201, "wins": [2], "grandparents": [{"card_id": 900101, "wins": [4]},
                                                                      {"card_id": 900301, "wins": []}]}
@@ -217,7 +241,7 @@ class UmamoeResolutionTest(BorrowedTestBase):
         self.assertEqual(self.transport.requests, [])
         self.assertEqual(result["borrowed"]["source"], "declared")
         self.assertEqual(result["borrowed"]["status"], "declared")
-        self.assertIn("non configurée", json.dumps(result["borrowed"]["tried"], ensure_ascii=False))
+        self.assertIn("clé absente", json.dumps(result["borrowed"]["tried"], ensure_ascii=False))
         self.calc({**self.ARGS, "borrowed": {"lender_id": LENDER_C, "declared": declared, "fetch": False}})
         self.assertEqual(self.transport.requests, [])
 
@@ -235,6 +259,8 @@ class UmamoeResolutionTest(BorrowedTestBase):
             with self.subTest(answer=answer.body[:60]):
                 with db.transaction(self.db_path) as conn:
                     conn.execute("DELETE FROM umamoe_lender_parents")
+                    # Chaque cas est un appel isolé : le plafond par minute de l'instance ne doit pas s'en mêler.
+                    conn.execute("DELETE FROM outbound_calls")
                 self.transport = FakeTransport(answer)
                 with self.assertRaises(ToolError) as caught:
                     self.calc(self.ARGS)

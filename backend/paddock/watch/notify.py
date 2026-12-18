@@ -68,18 +68,51 @@ def alert_text(alert: dict[str, Any]) -> tuple[str, str]:
 def send_text(settings: WatchSettings, title: str, text: str, transport: Transport,
               conn: sqlite3.Connection | None = None) -> bool:
     """Envoie la notification ; renvoie True si le service a répondu 2xx. Ne lève jamais d'exception."""
+    return _deliver(settings, title, text, transport, conn)[0] is None
+
+
+TEST_MESSAGES = {
+    "no_url": "Aucune adresse de notification réglée.",
+    "bad_url": "Adresse de notification invalide : http:// ou https:// attendu.",
+    "token": "Jeton de notification illisible ou mal formé : le ressaisir.",
+    "unreachable": "Service de notification injoignable (réseau, nom ou délai dépassé).",
+}
+
+
+def send_test(settings: WatchSettings, transport: Transport,
+              conn: sqlite3.Connection | None = None) -> dict[str, Any]:
+    """Notification d'essai (Administration > Réglages). Renvoie {"outcome": ok | no_url | bad_url | token |
+    refused | unreachable | error, "message", "status"}, sans l'adresse ni le jeton."""
+    error, status = _deliver(settings, "Paddock : notification d'essai",
+                             "Notification d'essai envoyée depuis Administration > Réglages.", transport, conn)
+    if error is None:
+        return {"outcome": "ok", "message": f"Notification d'essai acceptée par le service (statut {status}).",
+                "status": status}
+    if error in TEST_MESSAGES:
+        return {"outcome": error, "message": TEST_MESSAGES[error], "status": status}
+    if status in (401, 403):
+        return {"outcome": "refused", "message": f"Le service a refusé l'envoi ({status}) : vérifier le jeton.",
+                "status": status}
+    if status is not None:
+        return {"outcome": "error", "message": f"Le service a répondu avec le statut {status}.", "status": status}
+    return {"outcome": "error", "message": "Envoi impossible (erreur du transport).", "status": None}
+
+
+def _deliver(settings: WatchSettings, title: str, text: str, transport: Transport,
+             conn: sqlite3.Connection | None) -> tuple[str | None, int | None]:
+    """(erreur, statut) : erreur None si le service a répondu 2xx."""
     url = settings.notify_url
     if not url:
-        return False
+        return "no_url", None
     if urlsplit(url).scheme not in ("http", "https"):
-        log.warning("Notification non envoyée : PADDOCK_NOTIFY_URL doit commencer par http:// ou https://")
-        return False
+        log.warning("Notification non envoyée : l'adresse doit commencer par http:// ou https://")
+        return "bad_url", None
     headers = {"User-Agent": http.user_agent(), "Content-Type": "text/plain; charset=utf-8", "Title": _ascii(title)}
     if settings.notify_token_file:
         token = _read_token(settings.notify_token_file)
         if token is None:
-            log.warning("Notification non envoyée : jeton illisible (PADDOCK_NOTIFY_TOKEN_FILE)")
-            return False
+            log.warning("Notification non envoyée : jeton illisible")
+            return "token", None
         headers["Authorization"] = f"Bearer {token}"
     started = time.monotonic()
     status: int | None = None
@@ -89,7 +122,7 @@ def send_text(settings: WatchSettings, title: str, text: str, transport: Transpo
         if not 200 <= status < 300:
             error = f"http_{status}"
     except http.TransportError:
-        error = "network"
+        error = "unreachable"
     except Exception:  # noqa: BLE001 : une notification ne doit jamais interrompre la veille
         error = "transport"
     duration = int((time.monotonic() - started) * 1000)
@@ -101,7 +134,7 @@ def send_text(settings: WatchSettings, title: str, text: str, transport: Transpo
                 http.log_call(conn, SERVICE, "POST", status, duration, datetime.now(timezone.utc), error)
         except sqlite3.Error:
             log.warning("Notification : journal des appels indisponible")
-    return error is None
+    return error, status
 
 
 def send_alert(settings: WatchSettings, alert: dict[str, Any], transport: Transport,

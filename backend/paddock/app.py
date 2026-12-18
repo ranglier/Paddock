@@ -174,7 +174,8 @@ def _build_app(cfg: Settings, lock: IO[str], domains: Domains) -> Starlette:
 
     @contextlib.asynccontextmanager
     async def lifespan(app: Starlette):
-        # Veille des versions du jeu (watch/versions.py) : ne fait rien sans PADDOCK_WATCH_ENABLED.
+        # Veille des versions du jeu (watch/versions.py) : relit son réglage à chaque réveil (Administration >
+        # Réglages, ou PADDOCK_WATCH_ENABLED qui prime) ; coupée, elle ne fait aucun appel.
         # Documents de référence (knowledge/fetch.py) : ne vérifie que les sources déclarées et activées.
         # Illustrations (art/images.py) : préchargement lent, sans effet avec PADDOCK_ART_PRELOAD=false.
         tasks = {

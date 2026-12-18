@@ -4,7 +4,11 @@ Route : GET https://uma.moe/api/ver?region=global, documentée sans authentifica
 publique de uma.moe (réponse : app_version, resource_version, updated_at). Règles de bon usage :
 - une fois par jour par défaut, jamais plus d'une fois par heure (plancher codé en dur) ;
 - l'échéance suivante est réservée avant l'appel : un arrêt brutal ne provoque pas de second appel ;
-- aucune relance : toute erreur attend l'échéance normale ; sur 429 ou 503, Retry-After est respecté.
+- aucune relance : toute erreur attend l'échéance normale ; sur 429 ou 503, Retry-After est respecté ;
+- relevé manuel (Administration > Réglages) : échéance ignorée, mais pas Retry-After ni MANUAL_SPACING.
+
+Réglages relus à chaque réveil de la boucle (watch.settings.load) : activer ou couper la veille, ou changer son
+intervalle, prend effet sans redémarrage, au plus tard au réveil suivant (une minute quand elle est coupée).
 """
 
 from __future__ import annotations
@@ -26,6 +30,7 @@ from paddock.watch import http, notify
 from paddock.watch.alerts import ANNOUNCEMENTS_URL, create_alert
 from paddock.watch.http import Response, Transport, TransportError, iso, parse_iso
 from paddock.watch.settings import DEFAULT_INTERVAL_HOURS, MIN_INTERVAL_HOURS, WatchSettings, effective_interval
+from paddock.watch.settings import load as load_settings
 
 log = logging.getLogger("paddock.watch")
 
@@ -35,6 +40,17 @@ REGION = "global"
 VERSION_URL = f"https://uma.moe{ROUTE}?region={REGION}"
 TASK = f"version:{REGION}"
 FIELD_MAX = 64
+# Relevé manuel : pas deux relevés à moins de dix minutes d'intervalle.
+MANUAL_SPACING = timedelta(minutes=10)
+# Boucle : veille coupée, relecture du réglage chaque minute ; activée, réveil au plus tard toutes les 5 minutes.
+DISABLED_POLL_SECONDS = 60.0
+MAX_SLEEP_SECONDS = 300.0
+# Transport des relevés ; None : watch.http.urllib_transport, résolu à chaque appel (remplaçable dans les tests).
+TRANSPORT: Transport | None = None
+
+
+def _transport(transport: Transport | None = None) -> Transport:
+    return transport or TRANSPORT or http.urllib_transport
 
 
 def schedule_state(conn: sqlite3.Connection, task: str = TASK) -> dict[str, Any]:
@@ -103,17 +119,33 @@ def _record(conn: sqlite3.Connection, version: dict[str, Any], now: datetime) ->
 
 
 def check_once(conn: sqlite3.Connection, transport: Transport, now: datetime,
-               interval_hours: float = DEFAULT_INTERVAL_HOURS) -> dict[str, Any]:
-    """Un relevé de version s'il est dû. Renvoie {"status": "ok" | "not_due" | "error", "alert_id", "error",
-    "next_due_at"}. conn : connexion hors transaction (chaque étape est validée à part, l'appel réseau se fait
-    hors verrou) ou dans une transaction de l'appelant."""
+               interval_hours: float = DEFAULT_INTERVAL_HOURS, *, manual: bool = False,
+               jitter_minutes: float = 0.0) -> dict[str, Any]:
+    """Un relevé de version s'il est dû (manual : échéance ignorée, mais pas Retry-After ni MANUAL_SPACING).
+    Renvoie {"status": "ok" | "not_due" | "deferred" | "error", "alert_id", "error", "next_due_at", "message"}.
+    conn : connexion hors transaction (chaque étape est validée à part, l'appel réseau se fait hors verrou) ou dans
+    une transaction de l'appelant. jitter_minutes : décalage aléatoire ajouté à l'échéance réservée."""
     interval = timedelta(hours=effective_interval(interval_hours))
     with http.atomic(conn):
         state = schedule_state(conn)
-        if _not_due(state, now):
-            return {"status": "not_due", "alert_id": None, "error": None,
+        if manual:
+            retry = parse_iso(state["retry_after_until"])
+            last = parse_iso(state["last_attempt_at"])
+            message = None
+            if retry and now < retry:
+                message = f"uma.moe a demandé d'attendre jusqu'au {iso(retry)}"
+            elif last and now - last < MANUAL_SPACING:
+                message = (f"Relevé fait il y a moins de {int(MANUAL_SPACING.total_seconds() // 60)} minutes : "
+                           f"réessayer après {iso(last + MANUAL_SPACING)}")
+            if message:
+                return {"status": "deferred", "alert_id": None, "error": None, "message": message,
+                        "next_due_at": state["next_due_at"]}
+        elif _not_due(state, now):
+            return {"status": "not_due", "alert_id": None, "error": None, "message": None,
                     "next_due_at": max(filter(None, (state["next_due_at"], state["retry_after_until"])))}
         next_due = now + interval
+        if jitter_minutes > 0:
+            next_due += timedelta(seconds=random.uniform(0, jitter_minutes * 60))  # noqa: S311 (étalement)
         conn.execute(
             "INSERT INTO watch_schedule (task, last_attempt_at, next_due_at) VALUES (?, ?, ?)"
             " ON CONFLICT (task) DO UPDATE SET last_attempt_at = excluded.last_attempt_at,"
@@ -158,19 +190,56 @@ def check_once(conn: sqlite3.Connection, transport: Transport, now: datetime,
                          " WHERE task = ?", (error, iso(retry_until) if retry_until else None, iso(next_due), TASK))
     if error:
         log.warning("Veille : relevé de version en échec (%s), prochain essai à %s", error, iso(next_due))
-    return {"status": "error" if error else "ok", "alert_id": alert_id, "error": error,
+    if error:
+        message = {"network": "uma.moe injoignable (réseau, délai dépassé)",
+                   "invalid_response": "réponse illisible de uma.moe"}.get(error, f"uma.moe a répondu {error[5:]}"
+                                                                         if error.startswith("http_") else error)
+    else:
+        message = None
+    return {"status": "error" if error else "ok", "alert_id": alert_id, "error": error, "message": message,
             "next_due_at": iso(next_due)}
 
 
+def reschedule(conn: sqlite3.Connection, interval_hours: float) -> None:
+    """Nouvel intervalle : prochaine échéance recalculée depuis le dernier relevé (Retry-After reste respecté à
+    part). Sans relevé antérieur, rien à faire."""
+    interval = timedelta(hours=effective_interval(interval_hours))
+    with http.atomic(conn):
+        last = parse_iso(schedule_state(conn)["last_attempt_at"])
+        if last is not None:
+            conn.execute("UPDATE watch_schedule SET next_due_at = ? WHERE task = ?", (iso(last + interval), TASK))
+
+
+def check_now(db_path: Path, transport: Transport | None = None, notify_transport: Transport | None = None,
+              now: datetime | None = None) -> dict[str, Any]:
+    """Relevé demandé par un administrateur (« Vérifier maintenant »), veille activée ou non."""
+    settings = load_settings(db_path)
+    now = now or datetime.now(timezone.utc)
+    conn = db.connect(db_path)
+    try:
+        result = check_once(conn, _transport(transport), now, settings.interval_hours, manual=True,
+                            jitter_minutes=settings.jitter_minutes)
+        if result["alert_id"] is not None:
+            try:
+                notify.notify_pending(conn, settings, notify_transport or _transport(transport))
+            except Exception:  # noqa: BLE001 : une notification ne fait jamais échouer le relevé
+                log.warning("Veille : notification impossible")
+    finally:
+        conn.close()
+    return result
+
+
 def _cycle(db_path: Path, settings: WatchSettings, transport: Transport,
-           notify_transport: Transport | None) -> datetime:
+           notify_transport: Transport | None, jitter: bool = False) -> datetime:
     """Un passage de la boucle ; renvoie la prochaine échéance."""
     now = datetime.now(timezone.utc)
     conn = db.connect(db_path)
     try:
-        result = check_once(conn, transport, now, settings.interval_hours)
-        # Alertes nouvelles de toute origine (version, import du référentiel) pas encore notifiées.
-        notify.notify_pending(conn, settings, notify_transport or transport)
+        result = check_once(conn, transport, now, settings.interval_hours,
+                            jitter_minutes=settings.jitter_minutes if jitter else 0.0)
+        if result["status"] != "not_due":
+            # Alertes nouvelles de toute origine (version, import du référentiel) pas encore notifiées.
+            notify.notify_pending(conn, settings, notify_transport or transport)
     finally:
         conn.close()
     return parse_iso(result["next_due_at"]) or now + timedelta(hours=settings.interval_hours)
@@ -178,21 +247,33 @@ def _cycle(db_path: Path, settings: WatchSettings, transport: Transport,
 
 async def run_forever(db_path: Path, settings: WatchSettings | None = None, transport: Transport | None = None,
                       sleep: Callable[[float], Awaitable[Any]] | None = None,
-                      notify_transport: Transport | None = None) -> None:
-    """Boucle de fond lancée au démarrage de l'application. Ne fait rien si la veille n'est pas activée
-    (PADDOCK_WATCH_ENABLED). Dort jusqu'à l'échéance, plus un décalage aléatoire de quelques minutes."""
-    settings = settings or WatchSettings.from_env()
-    if not settings.enabled:
-        log.info("Veille désactivée (PADDOCK_WATCH_ENABLED)")
+                      notify_transport: Transport | None = None,
+                      loader: Callable[[Path], WatchSettings] | None = None) -> None:
+    """Boucle de fond lancée au démarrage de l'application.
+
+    Sans `settings` (cas du serveur) : réglages relus à chaque réveil (loader, watch.settings.load par défaut) ;
+    veille coupée, réveil chaque minute sans appel ; activée, relevé quand il est dû et réveil au plus tard toutes
+    les cinq minutes. Avec `settings` fixés (tests, ancien usage) : rien si la veille n'est pas activée, sinon
+    sommeil jusqu'à l'échéance, décalage aléatoire compris."""
+    if settings is not None and not settings.enabled:
+        log.info("Veille désactivée")
         return
-    transport = transport or http.urllib_transport
+    loader = loader or load_settings
     sleep = sleep or anyio.sleep
     while True:
         try:
-            due = await anyio.to_thread.run_sync(_cycle, db_path, settings, transport, notify_transport)
-        except Exception:  # noqa: BLE001 : la boucle survit à une erreur de base ou de code
+            current = settings or await anyio.to_thread.run_sync(loader, db_path)
+            if current.enabled:
+                due = await anyio.to_thread.run_sync(_cycle, db_path, current, _transport(transport),
+                                                     notify_transport, settings is None)
+                delay = max(60.0, (due - datetime.now(timezone.utc)).total_seconds())
+                if settings is None:
+                    delay = min(MAX_SLEEP_SECONDS, delay)
+                else:
+                    delay += random.uniform(0, settings.jitter_minutes * 60)  # noqa: S311 (étalement)
+            else:
+                delay = DISABLED_POLL_SECONDS
+        except Exception:  # noqa: BLE001 : la boucle survit à une erreur de base, de réglage ou de code
             log.exception("Veille : passage en échec")
-            due = datetime.now(timezone.utc) + timedelta(hours=MIN_INTERVAL_HOURS)
-        delay = max(60.0, (due - datetime.now(timezone.utc)).total_seconds())
-        delay += random.uniform(0, settings.jitter_minutes * 60)  # noqa: S311 (étalement, pas de sécurité)
+            delay = MIN_INTERVAL_HOURS * 3600 if settings is not None else MAX_SLEEP_SECONDS
         await sleep(delay)

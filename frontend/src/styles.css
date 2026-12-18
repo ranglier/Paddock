@@ -795,3 +795,25 @@ pre.log {
 .deck-title { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deck-grid .row-meta { font-size: 13px; }
 .deck-grid .badges { gap: 2px 8px; font-size: 13px; }
+
+/* --- Réglages : sections repliables, champ et bouton sur une ligne -------------------------------------------- */
+.fold > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; min-height: var(--tap);
+}
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary h2 { margin: 0; margin-right: auto; }
+.fold > summary .fold-state { font-size: 14px; color: var(--muted); text-align: right; }
+.fold > summary::after { content: '+'; color: var(--muted); font-size: 20px; width: 16px; text-align: center; }
+.fold[open] > summary::after { content: '-'; }
+.fold[open] > summary { margin-bottom: 4px; }
+.field-row { display: flex; gap: 8px; align-items: center; }
+.field-row input { flex: 1; min-width: 0; }
+.field-row button { flex: none; }
+.field-note { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.field-note.warning { color: var(--warn); }
+.settings-facts { margin-top: 16px; }
+.card.fold-card { margin: 0; padding: 6px 0; border-top: 1px solid var(--line); }
+.card.fold-card:last-child { border-bottom: 1px solid var(--line); }
+.fold[open] { padding-bottom: 18px; }
+.fold .danger.small { margin-top: 8px; }
+.fold > button.small, .fold form + button.small { margin-top: 12px; }

@@ -18,6 +18,7 @@ backend/paddock/
   watch/        veille des changements du jeu
   umamoe/       recherche de parents sur uma.moe, à la demande
   art/          illustrations des umas et des cartes support, cache dans le volume (docs/fr/images.md)
+  settings/     réglages de l'instance (Administration > Réglages) : valeurs et secrets hors de la base
 backend/tests/  tests unittest
 frontend/       interface React, construite par esbuild (docs/fr/interface.md)
 deploy/         déploiement générique : mise à jour (update.sh, paddock-updater.sh, install-updater.sh, systemd/),
@@ -257,10 +258,34 @@ La déconnexion ne coupe donc ni Claude ni le script de synchronisation : ils se
 rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée jusqu'à son échéance, et son rejeu
 (jeton copié) révoque tous les jetons du client de ce compte : Claude doit alors être autorisé de nouveau.
 
+## Réglages de l'instance (`settings/`)
+
+Valeurs ordinaires et secrets réglés par un administrateur, hors de la base, dans `<données>/settings/` (dossier
+0700) : `instance.json` (veille, intervalle, adresse de notification, recherche uma.moe, plafonds) et un fichier par
+secret (`umamoe_api_key`, `notify_token`), en 0600, écrits par renommage atomique, effacés par suppression. Hors de
+la base, donc hors de la sauvegarde ; aucune migration. `settings.store.resolve` donne la valeur effective et son
+origine : la configuration du serveur (variable d'environnement, secret Docker) prime et fixe le réglage, sauf une
+valeur vide ou égale au défaut. Lus à chaque usage : `watch.settings.load(db_path)`, `umamoe.tools.usage_guard`,
+`store.read_secret` (seul accès à la valeur d'un secret, réservé à l'envoi au service).
+
+Routes, réservées aux administrateurs (session et contrôle d'origine comme toute route modifiante) :
+
+| Route | Effet |
+|---|---|
+| `GET /api/admin/settings` | sections `watch`, `notify`, `umamoe` : chaque réglage (`value`, `source`, `locked`, `env`, limites), état des secrets sans leur valeur (`defined`, `set_at`, `locked`), état de la veille, compteurs d'appels uma.moe |
+| `PATCH /api/admin/settings` | réglages ordinaires ; 400 hors limites (rien n'est écrit), 409 si fixé par la configuration |
+| `PUT`, `DELETE /api/admin/settings/secrets/{umamoe_api_key,notify_token}` | remplace ou efface un secret ; la réponse ne le contient jamais |
+| `POST /api/admin/settings/watch/check` | relevé manuel (`versions.check_now`) |
+| `POST /api/admin/settings/notify/test` | notification d'essai (`notify.send_test`) |
+| `POST /api/admin/settings/umamoe/test` | un appel d'essai de la clé (`UmamoeClient.test_key`) |
+
+Aucun outil du connecteur ni du pont ne lit ou ne change un réglage.
+
 ## Tâches de fond
 
-Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu, sans effet tant
-que `PADDOCK_WATCH_ENABLED` n'est pas activé), `knowledge.fetch.run_forever` (vérification des sources de textes
+Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu ; relit son
+réglage à chaque réveil, chaque minute quand la veille est coupée, au plus tard toutes les cinq minutes sinon : activer
+ou couper la veille ne demande aucun redémarrage) et `knowledge.fetch.run_forever` (vérification des sources de textes
 de référence activées ; sans source, une lecture de la base par quart d'heure) et `art.images.run_preload`
 (préchargement lent des illustrations, sans effet avec `PADDOCK_ART_PRELOAD=false`), les garde dans
 `app.state.background_tasks` et les annule à l'arrêt.
