@@ -16,7 +16,7 @@ backend/paddock/
   knowledge/    base de connaissance : sources, faits, règles, hygiène
   prep/         préparations de Champions Meeting
   watch/        veille des changements du jeu
-  umamoe/       recherche de parents sur uma.moe, à la demande
+  umamoe/       recherche de parents et CM Data sur uma.moe, à la demande
   art/          illustrations des umas et des cartes support, cache dans le volume (docs/fr/images.md)
   settings/     réglages de l'instance (Administration > Réglages) : valeurs et secrets hors de la base
 backend/tests/  tests unittest
@@ -60,6 +60,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 014 | `014_art` | état du cache des illustrations (absences, échecs, plafonds, interrupteur) |
 | 015 | `015_roster_captures` | vétéranes saisies depuis une capture d'écran (`roster_veteran_captures`) |
 | 016 | `016_umamoe_lender_parents` | parent partagé d'un prêteur relevé sur uma.moe, gardé avec sa date |
+| 018 | `018_umamoe_cm_data` | CM Data de uma.moe (liste et résumés de snapshots), cache commun à l'instance |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -148,6 +149,7 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 | `watch_status` | watch | lecture | |
 | `watch_ack` | watch | écriture | administrateurs |
 | `parent_search` | umamoe | lecture (journal hors transaction) | |
+| `cm_data` | umamoe | lecture, cache par transactions courtes (`outbound`) | `diagnostic` : administrateurs |
 
 Kinds : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`, `doc_section` (portée
 « ref ») ; `owned_uma`, `owned_support`, `veteran`, `note` (portée « account »).

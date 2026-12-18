@@ -32,7 +32,7 @@ from starlette.routing import Route
 from paddock.core import auth, db
 from paddock.core.web import loads, settings
 from paddock.settings import store
-from paddock.umamoe import client as umamoe_client, tools as umamoe_tools
+from paddock.umamoe import client as umamoe_client, cm_data as umamoe_cm_data, tools as umamoe_tools
 from paddock.watch import http, notify, settings as watch_settings, versions
 from paddock.watch.http import Transport
 
@@ -84,6 +84,7 @@ def state(db_path: Path) -> dict[str, Any]:
             "max_per_hour": umamoe_client.MAX_CALLS_PER_HOUR,
             "usage": guard.usage(now),
             "status": guard.state(),
+            "cm_data": umamoe_cm_data.cache_state(db_path),
         },
     }
 
