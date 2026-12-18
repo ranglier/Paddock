@@ -11,7 +11,7 @@ import re
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import Conflict, NotFound, ToolError
+from paddock.core.toolkit import Conflict, NotFound, SortChoice, ToolError, sql_order
 from paddock.prep import common, rules
 from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
@@ -628,8 +628,16 @@ class Reader:
         return self.attachment(row)
 
 
+# Tris : clé -> expression écrite ici. Date du CM : celle de la cible libre, sinon celle du CM du référentiel.
+PREP_SORTS = {
+    "updated_at": "updated_at", "title": "title COLLATE NOCASE",
+    "cm_date": "COALESCE(json_extract(target_json, '$.start_at'), "
+               "(SELECT c.start_at FROM ref_cms c WHERE c.id = cm_id))",
+}
+
+
 def list_preparations(conn: sqlite3.Connection, account_id: int, filters: dict[str, Any], offset: int,
-                      limit: int) -> dict[str, Any]:
+                      limit: int, sort: SortChoice | None = None) -> dict[str, Any]:
     where, args = ["account_id = ?"], [account_id]
     unknown = sorted(set(filters) - {"state"})
     if unknown:
@@ -642,7 +650,8 @@ def list_preparations(conn: sqlite3.Connection, account_id: int, filters: dict[s
         args.append(state)
     clause = " AND ".join(where)
     total = conn.execute(f"SELECT COUNT(*) FROM prep_preparations WHERE {clause}", args).fetchone()[0]
-    rows = conn.execute(f"SELECT * FROM prep_preparations WHERE {clause} ORDER BY updated_at DESC, id DESC "
+    order = sql_order(sort, PREP_SORTS, "id", default="updated_at DESC, id DESC")
+    rows = conn.execute(f"SELECT * FROM prep_preparations WHERE {clause} ORDER BY {order} "
                         "LIMIT ? OFFSET ?", [*args, limit, offset]).fetchall()
     reader = Reader(conn, account_id)
     return {"items": [reader.summary(r) for r in rows], "total": total, "offset": offset, "limit": limit}

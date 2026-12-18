@@ -46,6 +46,8 @@ def guide_text() -> str:
         lines.append(f"- {kind.name} ({scope}) : {kind.description}")
         for name, description in sorted(kind.filters.items()):
             lines.append(f"  - filtre {name} : {description}")
+        for sort in kind.sorts:
+            lines.append(f"  - tri {sort.key} : {sort.label} ({toolkit.DIRECTION_LABELS[sort.direction]} par défaut)")
     lines += ["", "## Outils propres"]
     if not toolkit.TOOLS:
         lines.append("Aucun pour l'instant.")
@@ -56,5 +58,10 @@ def guide_text() -> str:
     for title, text in toolkit.GUIDE_SECTIONS.items():
         lines += ["", f"## {title}", text]
     lines += ["", "## Pagination", f"list : offset et limit (au plus {toolkit.MAX_LIMIT}, {toolkit.DEFAULT_LIMIT} par "
-              "défaut) ; total donne le nombre d'objets. Préférer filtres et search à de longues listes."]
+              "défaut) ; total donne le nombre d'objets. Préférer filtres et search à de longues listes.",
+              "Tri : sort (une clé « tri » de la famille ci-dessus) et direction (asc ou desc, sinon le sens par "
+              "défaut de la clé). Le tri s'applique à toute la liste filtrée avant la pagination ; égalités "
+              "départagées par identifiant, valeurs absentes en dernier. Sans sort, ordre par défaut de la famille. "
+              "Un tri est un ordre sur une valeur servie, pas un classement : le présenter comme tel. search garde "
+              "son propre ordre et ne trie pas."]
     return "\n".join(lines)

@@ -102,7 +102,8 @@ def _overview(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> d
             total = kind.list(ctx, {}, 0, 1).get("total")
         except ToolError:
             total = None
-        entry = {"scope": kind.scope, "description": kind.description, "filters": kind.filters, "total": total}
+        entry = {"scope": kind.scope, "description": kind.description, "filters": kind.filters, "total": total,
+                 "sorts": [s.key for s in kind.sorts]}
         fresh = freshness_of(ctx, kind)
         if fresh is not None:
             entry["freshness"] = fresh
@@ -154,9 +155,10 @@ def _list(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> dict[
     if unknown:
         known = ", ".join(sorted(kind.filters)) or "aucun"
         raise ToolError(f"Filtre(s) inconnu(s) pour {kind.name} : {', '.join(unknown)} (filtres : {known})")
+    choice = toolkit.resolve_sort(kind, args.get("sort"), args.get("direction"))
     offset, limit = _offset(args.get("offset")), toolkit.clamp_limit(args.get("limit", toolkit.DEFAULT_LIMIT))
-    out = kind.list(ctx, filters, offset, limit)
-    return {"kind": kind.name, "offset": offset, "limit": limit, **out}
+    out = kind.list(ctx, filters, offset, limit, sort=choice) if choice else kind.list(ctx, filters, offset, limit)
+    return {"kind": kind.name, "offset": offset, "limit": limit, **out, "sort": toolkit.sort_summary(choice)}
 
 
 def _get(ctx: ToolContext, args: dict[str, Any], user: dict[str, Any]) -> dict[str, Any]:
@@ -182,10 +184,16 @@ GENERICS: dict[str, Generic] = {g.name: g for g in (
                 "kinds": {"type": "array", "items": {"type": "string"}},
                 "limit": {"type": "integer", "minimum": 1, "maximum": SEARCH_MAX}},
              "required": ["query"]}, _search),
-    Generic("list", "Liste paginée d'une famille de données, avec ses filtres (voir overview ou le guide).",
+    Generic("list", "Liste paginée d'une famille de données, avec ses filtres et un tri facultatif (clés de tri "
+            "de la famille : overview ou le guide ; sans tri, ordre par défaut de la famille). Le tri porte sur toute "
+            "la liste filtrée, avant la pagination ; égalités départagées par identifiant ; valeurs absentes en "
+            "dernier.",
             {"type": "object", "properties": {
                 "kind": _KIND_ARG,
                 "filters": {"type": "object"},
+                "sort": {"type": "string", "description": "clé de tri de la famille (sorts dans overview)"},
+                "direction": {"type": "string", "enum": list(toolkit.SORT_DIRECTIONS),
+                              "description": "sens : asc ou desc ; par défaut celui de la clé"},
                 "offset": {"type": "integer", "minimum": 0},
                 "limit": {"type": "integer", "minimum": 1, "maximum": toolkit.MAX_LIMIT}},
              "required": ["kind"]}, _list),

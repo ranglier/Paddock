@@ -11,8 +11,8 @@ import json
 import sqlite3
 from typing import Any
 
-from paddock.core.toolkit import Conflict, Kind, NotFound, Tool, ToolContext, ToolError, clamp_limit, register_kind, \
-    register_guide_section, register_overview, register_tool, require_account
+from paddock.core.toolkit import Conflict, Kind, NotFound, Sort, SortChoice, Tool, ToolContext, ToolError, \
+    clamp_limit, register_guide_section, register_kind, register_overview, register_tool, require_account, sort_items
 from paddock.core import db
 from paddock.knowledge import fetch, hygiene, model, sources
 from paddock.ref import queries as ref_queries
@@ -168,7 +168,19 @@ def _section_search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, 
 
 # --- kind « note » (faits et règles, données du compte) ---
 
-def _note_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int) -> dict[str, Any]:
+# Tris choisis des notes : clé -> valeur lue sur la note (après l'ordre d'hygiène, qui reste l'ordre par défaut).
+# Titre : celui affiché (titre, ou début du texte pour une note sans titre), casse ignorée. Statut : ordre du
+# vocabulaire (vérifié en jeu, document, guide, heuristique). Dernière revue : date de revue, sinon de création.
+NOTE_SORTS = {
+    "updated_at": lambda n: n["updated_at"],
+    "title": lambda n: (n["title"] or n["body"]).strip().casefold(),
+    "status": lambda n: hygiene.STATUS_RANK.get(n["status"]),
+    "reviewed": lambda n: n.get("reviewed_at") or n.get("created_at"),
+}
+
+
+def _note_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
+               sort: SortChoice | None = None) -> dict[str, Any]:
     account_id = require_account(ctx)
     where = [model.visible_clause(), "n.level IN ('fact', 'rule')"]
     params: list[Any] = [account_id]
@@ -195,12 +207,14 @@ def _note_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: in
         where.append("n.id IN (SELECT rowid FROM knowledge_notes_fts WHERE knowledge_notes_fts MATCH ?)")
         params.append(match)
     rows = ctx.conn.execute(f"SELECT n.* FROM knowledge_notes n WHERE {' AND '.join(where)}", params).fetchall()
-    return _ordered_page(ctx.conn, rows, offset, limit)
+    return _ordered_page(ctx.conn, rows, offset, limit, sort)
 
 
-def _ordered_page(conn: sqlite3.Connection, rows: list[sqlite3.Row], offset: Any, limit: Any) -> dict[str, Any]:
+def _ordered_page(conn: sqlite3.Connection, rows: list[sqlite3.Row], offset: Any, limit: Any,
+                  sort: SortChoice | None = None) -> dict[str, Any]:
     links = model.links_of(conn, [r["id"] for r in rows])
     notes = hygiene.order_notes(conn, [model.note_dict(r, links[r["id"]]) for r in rows])
+    notes = sort_items(notes, sort, NOTE_SORTS, lambda n: n["id"])
     start = max(0, int(offset or 0))
     page = notes[start:start + clamp_limit(limit)]
     return {"items": [_note_out(n, conn=conn) for n in page], "total": len(notes)}
@@ -370,12 +384,16 @@ register_kind(Kind(
 register_kind(Kind(
     name="note", scope="account",
     description="Fait ou règle de la base de connaissance (notes communes et notes du compte), avec source, "
-                "statut, état, rattachements et âge en jours. Triés selon l'hygiène, jamais par pertinence de jeu.",
+                "statut, état, rattachements et âge en jours. Par défaut triés selon l'hygiène, jamais par "
+                "pertinence de jeu ; un tri choisi (sort) porte sur toute la liste filtrée.",
     list=_note_list, get=_note_get, search=_note_search,
     filters={"level": "fact ou rule", "state": "to_validate, validated, to_fix, stale",
              "status": STATUS_HELP, "object_type": "type d'objet rattaché", "object_key": "identifiant de l'objet",
              "query": "mots à chercher"},
     freshness=lambda ctx: {"documents": documents(ctx.conn)},
+    sorts=(Sort("updated_at", "Mise à jour", "desc"), Sort("title", "Titre"),
+           Sort("status", "Statut de la source (vérifié en jeu d'abord)"),
+           Sort("reviewed", "Dernière revue (la plus ancienne d'abord)")),
 ))
 register_tool(Tool(
     name="doc_search",
