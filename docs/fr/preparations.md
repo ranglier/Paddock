@@ -177,7 +177,12 @@ les rattachements et donne leur `revision`.
   ],
   "parents": {
     "owned": {"veteran_id": 5001, "veteran": "<résumé de vétéran>"},
-    "borrowed": {"lender_id": "123456789012", "description": "3 étoiles Stamina, 3 étoiles Medium"}
+    "borrowed": {"lender_id": "123456789012", "card_id": 100201, "description": "3 étoiles Stamina, 3 étoiles Medium"},
+    "affinity": {"available": true, "exact": true, "value": 172, "min": 172, "max": 172,
+                 "rank_certain": 3, "symbol_certain": "double cercle", "rank_possible_max": 3,
+                 "symbol_possible_max": "double cercle", "status": "verified_in_game",
+                 "borrowed_source": {"source": "roster", "date": "…", "card_id": 100201, "…": "…"},
+                 "missing": [], "warnings": []}
   },
   "reasons": "raisons rédigées",
   "position": 1, "revision": 4, "created_at": "…", "updated_at": "…", "detail": true,
@@ -191,7 +196,12 @@ les rattachements et donne leur `revision`.
 - `stat_targets` : seules les stats renseignées.
 - `purchases` : triés par `rank`, puis dans l'ordre saisi.
 - `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
-  dans la base.
+  dans la base. `parents.borrowed.card_id` (facultatif) : carte du parent emprunté, utile quand le prêteur en a
+  prêté plusieurs.
+- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent emprunté), calculée sans appel réseau
+  (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
+  `{"available": false, "missing": [...]}` si un élément manque. Si des victoires manquent : `exact: false`,
+  `value: null`, fourchette `min` / `max`, palier sûr `rank_certain` et palier possible `rank_possible_max`.
 - Noms (`name`, `title`, `type_label`, `factor_name`, `scenario`) : traduits par le référentiel s'il est chargé,
   sinon `null`. `name` est le nom complet du référentiel (pour une carte, il comprend la tenue, comme
   `[Dawn Test] Alpha Runner`), `title` la tenue seule.
@@ -431,12 +441,13 @@ Le dossier d'une cible en un appel (cadrage, section 6 ; étapes 1 à 3 de la m�
 | `target` | `surface` et `distance` (mètres, 1000 à 4000) obligatoires, `distance_category` facultative |
 | `style` | style visé, facultatif (`front`, `pace`, `late`, `end` ; `Pace Chaser` et autres noms anglais acceptés) |
 | `min_aptitude` | lettre minimale des vétérans retenus (`A` par défaut) |
-| `sections` | parmi `target`, `umas`, `supports`, `veterans`, `knowledge` (toutes par défaut) |
-| `page` | `{"<rubrique>": {"offset": 0, "limit": n}}` pour `umas`, `supports`, `veterans`, `knowledge` |
+| `sections` | parmi `target`, `umas`, `supports`, `veterans`, `knowledge`, `affinities` (toutes par défaut) |
+| `page` | `{"<rubrique>": {"offset": 0, "limit": n}}` pour `umas`, `supports`, `veterans`, `knowledge`, `affinities` |
 
 `freshness` et `missing` sont toujours renvoyés.
 
-Plafonds par page (défaut / maximum) : `umas` 10 / 30, `supports` 20 / 60, `veterans` 6 / 15, `knowledge` 10 / 30.
+Plafonds par page (défaut / maximum) : `umas` 10 / 30, `supports` 20 / 60, `veterans` 6 / 15, `knowledge` 10 / 30,
+`affinities` 10 / 30.
 Chaque rubrique se lit seule (`sections`) et page par page. La réponse entière tient dans 60 000 octets (le
 connecteur refuse au-delà de 80 000 caractères) : sinon les rubriques les plus lourdes sont raccourcies
 (`size_trimmed: true`, `limit` = éléments rendus, `next_offset` au premier élément retiré). Mesures sur un roster
@@ -549,6 +560,10 @@ Détails :
   roster (`keep_parent`, `candidate`, `reserve`). `provenance` (`import` ou `capture`) et `capture` (date de la
   capture, état ; `null` pour un vétéran importé) : une vétérane saisie depuis une capture y figure avec `sparks` et
   `lineage` à `null` (inconnus, pas vides) et `scenario_id` à `null` s'il n'a pas été saisi.
+- `affinities` : runs des préparations rattachées à ce CM (`cm_id`) qui ont au moins un parent renseigné, dans
+  l'ordre préparation, candidate, run : `preparation_id`, `preparation_title`, `candidate_id`, `run_id`, `kind`,
+  `label`, `card_id` (uma de la run), `owned_veteran_id`, `borrowed` (`lender_id`, `card_id`) et `affinity` (forme
+  de `parents.affinity`). Aucun appel réseau. Cible libre : rubrique vide avec une note.
 - `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
   (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles
   (niveau `rule`). Tri de l'hygiène (état, statut, échéance, âge), texte coupé à 400 caractères (`truncated`).

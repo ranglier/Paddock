@@ -1,5 +1,5 @@
-"""Client des routes /api/v3/search et /api/v3/count de uma.moe, d'après sa définition d'API publique (openapi.yaml
-du dépôt du service). Seules ces routes documentées sont appelées.
+"""Client des routes /api/v3/search, /api/v3/count et /api/v4/user/profile/{account_id} de uma.moe, d'après sa
+définition d'API publique (openapi.yaml du dépôt du service). Seules ces routes documentées sont appelées.
 
 Règles de bon usage d'un service communautaire tiers :
 - clé du joueur dans l'en-tête X-API-Key, lue dans un fichier de secret ou l'environnement ; jamais journalisée,
@@ -29,6 +29,10 @@ BASE_URL = "https://uma.moe"
 SERVICE = "uma.moe"
 SEARCH_ROUTE = "/api/v3/search"
 COUNT_ROUTE = "/api/v3/count"
+# openapi.yaml, operationId getProfile : « Trainer account ID (9-12 digits) ». Route documentée ; les victoires du
+# parent partagé (inheritance.main_win_saddles…) sont renvoyées d'après le code du service mais absentes du schéma.
+PROFILE_ROUTE = "/api/v4/user/profile/{account_id}"
+PROFILE_ID_DIGITS = (9, 12)
 MAX_CALLS_PER_HOUR = 30
 MAX_CALLS_PER_ACCOUNT_PER_HOUR = 10
 DEFAULT_BLOCK = timedelta(hours=1)
@@ -62,7 +66,12 @@ TEXT_MAX = 64
 
 
 class UmamoeError(Exception):
-    """Erreur présentable telle quelle : message fixe, jamais de clé ni de contenu de réponse."""
+    """Erreur présentable telle quelle : message fixe, jamais de clé ni de contenu de réponse. status : statut HTTP
+    reçu (None : aucune réponse, ou appel refusé avant l'envoi)."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def load_api_key(env: Mapping[str, str] | None = None) -> str | None:
@@ -215,7 +224,8 @@ class UmamoeClient:
     def url(route: str, pairs: list[tuple[str, str]]) -> str:
         return f"{BASE_URL}{route}" + (f"?{urlencode(pairs)}" if pairs else "")
 
-    def _get(self, route: str, pairs: list[tuple[str, str]]) -> Any:
+    def _get(self, route: str, pairs: list[tuple[str, str]], journal_route: str | None = None) -> Any:
+        """journal_route : route notée au journal (gabarit sans paramètre de chemin), route par défaut."""
         now = self._clock()
         self._quota.acquire(now, self._account)
         headers = {"User-Agent": http.user_agent(), "Accept": "application/json", "X-API-Key": self.__key}
@@ -241,19 +251,21 @@ class UmamoeClient:
                 if response.status == 429:
                     self._quota.block(http.retry_after(response, now) or now + DEFAULT_BLOCK)
         if self._journal:
-            self._journal(SERVICE, route, response.status if response else None, duration, error)
+            self._journal(SERVICE, journal_route or route, response.status if response else None, duration, error)
         if error is None:
             return data
         if response is None:
             raise UmamoeError("uma.moe injoignable : réessayer plus tard")
-        if response.status == 429:
+        status = response.status
+        if status == 429:
             raise UmamoeError(f"uma.moe a demandé de ralentir : recherche suspendue jusqu'à "
-                              f"{iso(self._quota.blocked_until or now)}")
-        if response.status in (401, 403):
-            raise UmamoeError("uma.moe a refusé la clé configurée (401/403) : vérifier la clé du serveur")
+                              f"{iso(self._quota.blocked_until or now)}", status)
+        if status in (401, 403):
+            raise UmamoeError("uma.moe a refusé l'accès (401/403) : clé du serveur refusée ou données masquées",
+                              status)
         if error == "invalid_response":
-            raise UmamoeError("Réponse illisible de uma.moe")
-        raise UmamoeError(f"uma.moe a répondu avec le statut {response.status}")
+            raise UmamoeError("Réponse illisible de uma.moe", status)
+        raise UmamoeError(f"uma.moe a répondu avec le statut {status}", status)
 
     def search(self, params: Mapping[str, Any]) -> dict[str, Any]:
         """Réponse SearchResponse (items, total, page, limit, total_pages), telle que renvoyée."""
@@ -267,3 +279,14 @@ class UmamoeClient:
         if not isinstance(data, dict) or not isinstance(data.get("count"), int):
             raise UmamoeError("Réponse illisible de uma.moe")
         return data["count"]
+
+    def profile(self, account_id: str) -> dict[str, Any]:
+        """Profil public d'un joueur (ProfileResponse), tel que renvoyé. account_id : 9 à 12 chiffres."""
+        text = str(account_id).strip()
+        low, high = PROFILE_ID_DIGITS
+        if not (text.isascii() and text.isdigit() and low <= len(text) <= high):
+            raise UmamoeError(f"Identifiant de joueur invalide : {low} à {high} chiffres attendus")
+        data = self._get(PROFILE_ROUTE.format(account_id=text), [], journal_route=PROFILE_ROUTE)
+        if not isinstance(data, dict):
+            raise UmamoeError("Réponse illisible de uma.moe", 200)
+        return data

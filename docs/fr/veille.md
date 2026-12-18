@@ -50,12 +50,60 @@ sa date. L'identifiant de joueur des prêteurs trouvés est renvoyé (il sert à
 stocké. Les filtres `trainer_id` et `trainer_name` ne sont pas proposés : l'identifiant du compte du joueur n'est
 jamais envoyé ni stocké. Sans clé configurée, l'outil répond que la recherche n'est pas configurée.
 
+Option `affinity_with {trainee_card_id, parent_id}` : chaque résultat reçoit l'affinité du trio (uma, vétéran
+possédé, parent partagé du résultat), calculée sans autre appel. Les victoires (`main_win_saddles`,
+`left_win_saddles`, `right_win_saddles`) sont désormais rendues : elles ne figurent pas dans le schéma OpenAPI et
+la base de secours du service les renvoie vides ; vide = inconnu, d'où une fourchette.
+
+## Parent emprunté : profil du prêteur sur uma.moe
+
+Quand l'affinité d'un trio porte sur un parent emprunté que la lignée du roster ne connaît pas
+(`docs/fr/calculs.md`), l'outil `calc` peut lire `GET https://uma.moe/api/v4/user/profile/{account_id}` (route
+documentée, operationId `getProfile`, identifiant de 9 à 12 chiffres). Ce que donne chaque route, d'après le code
+public du service (dépôt `umamoe-backend`, commit `cca2aad` du 17 décembre 2026) :
+
+- `/api/v4/user/profile/{account_id}` (documentée) : `trainer.account_id` ; `inheritance.main_parent_id`,
+  `parent_left_id`, `parent_right_id` (cartes du parent partagé et de ses deux parents, champs documentés) ;
+  `main_win_saddles`, `left_win_saddles`, `right_win_saddles` (victoires des trois, lues en base, champs non
+  documentés) ;
+- `/api/v3/search` (documentée) : mêmes champs ; victoires non documentées, et vides quand la base de secours du
+  service répond ;
+- `/api/v4/user/profile/veterans/{id}` (documentée) : un vétéran publié par un joueur (identifiant UUID) ; non
+  utilisée ;
+- `/api/v4/affinity/tree` et `/api/v4/affinity/data` (non documentées) : relais opaques vers un service de recherche
+  dont le code n'est pas public ; non utilisées.
+
+Correspondances déduites du code du site, non documentées : identifiants = `card_id` ; `left` = position 10 et
+`right` = position 20 de la lignée du parent partagé.
+
+Garde-fous :
+
+- un appel par prêteur et par compte au plus ; la réponse est gardée (`umamoe_lender_parents`) avec sa date et
+  réutilisée ; au-delà de 7 jours elle est signalée périmée, jamais rafraîchie d'office : nouvel appel seulement avec
+  `refresh: true`, à la demande du joueur ;
+- une réponse reçue mais inexploitable (404, profil sans parent visible, forme inattendue) est gardée et bloque un
+  nouvel essai automatique pendant un jour ; une erreur qui ne tient pas au prêteur (réseau, 429, 5xx, clé
+  refusée) n'est pas gardée ;
+- validation stricte : `trainer.account_id` et `inheritance.account_id` égaux au prêteur demandé, cartes et
+  victoires entières, listes bornées, carte connue du référentiel ; sinon la réponse est ignorée et le calcul passe à
+  la source suivante ;
+- `cm_brief`, la fiche de run et `parent_search` n'appellent jamais cette route ; aucun appel en boucle ;
+- plafonds, hôte, absence de redirection et secret de la clé : ceux du client (ci-dessous) ; le journal note la
+  route sans l'identifiant (`/api/v4/user/profile/{account_id}`) ;
+- données marquées source uma.moe, date du relevé, statut `guide`, et la mention « champs non documentés, peuvent
+  changer ».
+
+Limite connue : uma.moe peut servir à une clé jugée abusive des données leurres sans erreur ; pour le profil, le code
+du service brouille les identifiants internes mais pas les cartes ni les victoires. Rien ne permet de détecter un
+leurre : c'est une raison de plus de limiter les appels. Une réponse de plus de 2 Mo (profil chargé de vétérans) est
+tronquée par le transport et donc ignorée.
+
 ## Règles de bon usage de uma.moe
 
 uma.moe est un service communautaire tiers. Paddock s'impose :
 
 - de n'appeler que des routes documentées dans la définition d'API publique de uma.moe : `/api/ver`,
-  `/api/v3/search` et `/api/v3/count` ;
+  `/api/v3/search`, `/api/v3/count` et `/api/v4/user/profile/{account_id}` ;
 - un en-tête `User-Agent` explicite : `Paddock/<version> (+https://github.com/ranglier/paddock)` ;
 - un délai d'attente court (10 secondes) et **aucune relance** : une erreur attend la prochaine échéance normale ;
 - sur un statut 429 ou 503, le respect de `Retry-After` : aucun appel avant la date indiquée (une heure si l'en-tête

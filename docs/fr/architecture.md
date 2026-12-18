@@ -58,6 +58,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 013 | `013_knowledge_doc_sources` | sources des textes de référence (adresses vérifiées périodiquement) |
 | 014 | `014_art` | état du cache des illustrations (absences, échecs, plafonds, interrupteur) |
 | 015 | `015_roster_captures` | vétéranes saisies depuis une capture d'écran (`roster_veteran_captures`) |
+| 016 | `016_umamoe_lender_parents` | parent partagé d'un prêteur relevé sur uma.moe, gardé avec sa date |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
