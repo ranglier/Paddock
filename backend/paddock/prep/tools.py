@@ -235,8 +235,9 @@ borrowed.
   Skills comparés par identifiant exact : version dorée, blanche et unique héritée sont des skills distincts.
 - purchases : achats par type, {model.PURCHASES_MAX} au plus : {{category (clé libre courte), label, rank (ordre \
 d'achat, entier), reason, skills: [{{skill_id, note}}]}}.
-- parents : {{owned: {{veteran_id}}, borrowed: {{lender_id (identifiant du prêteur, chiffres), description}}}} ; \
-chaque clé facultative.
+- parents : {{owned: {{veteran_id}}, borrowed: {{lender_id (identifiant du prêteur, chiffres), card_id, \
+description}}}} ; chaque clé facultative. En lecture, borrowed.lender donne le nom du prêteur et le score de son \
+parent partagé (relevé gardé de uma.moe, fait par calc affinity avec borrowed) : ne pas les recopier dans description.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
 weather, ground_condition, start_at, end_at, date_status estimated|confirmed}}, state draft|in_progress|done, notes.

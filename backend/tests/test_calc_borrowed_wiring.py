@@ -57,6 +57,66 @@ class RunSheetAffinityTest(PrepTestCase):
         self.assertTrue(block["missing"])
         self.assertEqual(self.transport.requests, [])
 
+    def lender_record(self, card_id: int = 900201, **fields) -> None:
+        record = {"lender_id": "618204773951", "outcome": "ok", "card_id": card_id, "left_card_id": None,
+                  "right_card_id": None, "wins": {}, "message": "", "route": umamoe_client.PROFILE_ROUTE,
+                  "http_status": 200, "fetched_at": "2026-12-19T05:00:00Z", "trainer_name": "Prêteur factice",
+                  "parent_rank": 18294, **fields}
+        lender._store(self.db_path, self.account_id, record)
+
+    def borrowed_of_run(self, card_id: int | None = 900201) -> dict:
+        self.run_id = self.build_tree()["run"]
+        run = self.get(f"run:{self.run_id}")["item"]
+        lent = {"lender_id": "618204773951", **({"card_id": card_id} if card_id else {})}
+        self.tool("prep_update", {"node": "run", "id": self.run_id, "base_revision": run["revision"], "changes": {
+            "parents": {"owned": {"veteran_id": 5002}, "borrowed": lent}}})
+        return self.get(f"run:{self.run_id}")["item"]["parents"]["borrowed"]
+
+    def test_run_sheet_shows_lender_name_and_parent_score_from_the_kept_reading(self) -> None:
+        self.lender_record()
+        lent = self.borrowed_of_run()
+        self.assertEqual(lent["lender"], {
+            "name": "Prêteur factice", "parent_rank": 18294, "source": "umamoe", "source_label": lender.SOURCE_LABEL,
+            "status": "guide", "status_label": lent["lender"]["status_label"], "date": "2026-12-19T05:00:00Z"})
+        self.assertTrue(lent["lender"]["status_label"])
+        self.assertEqual(self.transport.requests, [])   # lecture de la fiche : jamais d'appel
+
+    def test_run_sheet_lender_block_absent_without_usable_reading(self) -> None:
+        self.assertIsNone(self.borrowed_of_run()["lender"])                     # aucun relevé gardé
+        self.lender_record(card_id=900101)                                      # le prêteur partage une autre carte
+        run = self.get(f"run:{self.run_id}")["item"]
+        self.assertIsNone(run["parents"]["borrowed"]["lender"])
+        self.lender_record(trainer_name=None, parent_rank=None)                 # relevé d'avant la migration 020
+        run = self.get(f"run:{self.run_id}")["item"]
+        self.assertIsNone(run["parents"]["borrowed"]["lender"])
+        self.lender_record(outcome="unavailable", card_id=None)                 # relevé inexploitable
+        run = self.get(f"run:{self.run_id}")["item"]
+        self.assertIsNone(run["parents"]["borrowed"]["lender"])
+        self.assertEqual(self.transport.requests, [])
+
+    def test_lender_block_read_back_is_ignored_on_write(self) -> None:
+        """Relire une run puis renvoyer parents tel quel ne doit pas échouer ; lender n'est jamais stocké."""
+        self.lender_record()
+        lent = self.borrowed_of_run()
+        run = self.get(f"run:{self.run_id}")["item"]
+        forged = {**lent, "lender": {"name": "Faux nom", "parent_rank": 1}}
+        self.tool("prep_update", {"node": "run", "id": self.run_id, "base_revision": run["revision"], "changes": {
+            "parents": {"owned": {"veteran_id": 5002}, "borrowed": forged}}})
+        with db.transaction(self.db_path, write=False) as conn:
+            stored = conn.execute("SELECT parents_json FROM prep_runs WHERE id = ?", (self.run_id,)).fetchone()[0]
+        self.assertNotIn("lender\"", stored.replace("lender_id", ""))
+        again = self.get(f"run:{self.run_id}")["item"]["parents"]["borrowed"]
+        self.assertEqual(again["lender"]["name"], "Prêteur factice")
+
+    def test_run_sheet_lender_block_is_per_account(self) -> None:
+        self.lender_record()
+        lender._store(self.db_path, self.other_id, {
+            "lender_id": "618204773951", "outcome": "ok", "card_id": 900201, "left_card_id": None,
+            "right_card_id": None, "wins": {}, "message": "", "route": umamoe_client.PROFILE_ROUTE,
+            "http_status": 200, "fetched_at": "2026-12-01T05:00:00Z", "trainer_name": "Autre compte",
+            "parent_rank": 1})
+        self.assertEqual(self.borrowed_of_run()["lender"]["name"], "Prêteur factice")
+
     def test_borrowed_card_id_validated(self) -> None:
         ids = self.build_tree()
         run = self.get(f"run:{ids['run']}")["item"]

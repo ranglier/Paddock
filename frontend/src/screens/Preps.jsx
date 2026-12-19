@@ -639,7 +639,10 @@ function Parents({ run }) {
         <>
           <div className="art-row">
             {p.borrowed.card_id && <UmaArt cardId={p.borrowed.card_id} name="Parent emprunté" size="md" />}
-            <p className="art-text">{p.borrowed.description || <span className="muted">sans description</span>}</p>
+            <p className="art-text">
+              <LenderLine lender={p.borrowed.lender} />
+              {p.borrowed.description || <span className="muted">sans description</span>}
+            </p>
           </div>
           {p.borrowed.lender_id && (
             <>
@@ -651,6 +654,19 @@ function Parents({ run }) {
       ) : <p className="muted small">Non renseigné.</p>}
       {p.affinity && <Affinity a={p.affinity} />}
     </section>
+  );
+}
+
+// Nom du prêteur et score de son parent partagé (relevé gardé de uma.moe), pour le retrouver dans le jeu.
+function LenderLine({ lender }) {
+  if (!lender) return null;
+  const parts = [lender.name && `Prêteur ${lender.name}`,
+    lender.parent_rank && `score ${lender.parent_rank.toLocaleString('fr-FR')}`].filter(Boolean);
+  return (
+    <>
+      <strong>{parts.join(' · ')}</strong><br />
+      <span className="muted small">uma.moe · {formatDay(lender.date)} · {lender.status_label}</span><br />
+    </>
   );
 }
 

@@ -171,6 +171,8 @@ def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> d
         out["owned"] = {"veteran_id": common.require_veteran(conn, account_id, owned.get("veteran_id"))}
     borrowed = value.get("borrowed")
     if borrowed is not None:
+        # lender : bloc de lecture (nom du prêteur, score du parent), toléré au retour d'une run relue, jamais stocké.
+        borrowed = {k: v for k, v in borrowed.items() if k != "lender"} if isinstance(borrowed, dict) else borrowed
         _known(borrowed, ("lender_id", "description", "card_id"), "parents.borrowed")
         lender = borrowed.get("lender_id")
         lender = "" if lender is None else str(lender).strip()
@@ -520,12 +522,21 @@ class Reader:
             "stat_targets": json.loads(row["stat_targets_json"]),
             "keep_rule": [rules.decorate(c, self.names) for c in json.loads(row["keep_rule_json"])],
             "purchases": purchases,
-            "parents": {"owned": owned, "borrowed": parents.get("borrowed"),
+            "parents": {"owned": owned, "borrowed": self.borrowed_parent(parents.get("borrowed")),
                         "affinity": self.parents_affinity(card_id, parents)},
             "reasons": row["reasons"], "position": row["position"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"], "detail": True,
             **self._veterans_block(row["id"], preview),
         }
+
+    def borrowed_parent(self, lent: dict[str, Any] | None) -> dict[str, Any] | None:
+        """Parent emprunté de la run, complété par lender : nom du prêteur et score du parent partagé tirés du
+        relevé gardé de uma.moe (paddock.umamoe.lender.identity), sans appel réseau ; lender None sans relevé."""
+        if not lent:
+            return lent
+        from paddock.umamoe import lender
+        record = lender.read_cached(self.conn, self.account_id, lent["lender_id"]) if lent.get("lender_id") else None
+        return {**lent, "lender": lender.identity(record, lent.get("card_id"))}
 
     def parents_affinity(self, card_id: int | None, parents: dict[str, Any]) -> dict[str, Any] | None:
         """Affinité du trio de la run (paddock.calc.borrowed.trio), sans appel réseau ; None sans aucun parent."""

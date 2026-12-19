@@ -203,6 +203,42 @@ class UmamoeResolutionTest(BorrowedTestBase):
         stored = self.conn().execute("SELECT lender_id, outcome FROM umamoe_lender_parents").fetchall()
         self.assertEqual([tuple(r) for r in stored], [(str(LENDER_C), "ok")])
 
+    def test_lender_name_and_parent_score_are_kept(self) -> None:
+        """Nom du prêteur (trainer.name) et score du parent partagé (inheritance.parent_rank) : champs documentés,
+        gardés avec le relevé pour retrouver le parent en jeu."""
+        self.transport = FakeTransport(profile_answer(parent_rank=18294))
+        self.calc(self.ARGS)
+        with db.transaction(self.db_path, write=False) as conn:
+            record = lender.read_cached(conn, self.account_id, str(LENDER_C))
+        self.assertEqual((record["trainer_name"], record["parent_rank"]), ("Prêteur factice", 18294))
+
+    def test_odd_name_or_score_never_blocks_the_reading(self) -> None:
+        cases = [({"parent_rank": "18294"}, None, None), ({"parent_rank": True}, None, None),
+                 ({"parent_rank": -5}, None, None), ({"parent_rank": 10 ** 9}, None, None),
+                 ({}, {"name": 12}, None), ({}, {"name": "  "}, None), ({}, {}, None),
+                 ({}, {"name": "A\u0000B\nC" + "x" * 80}, "ABC" + "x" * 37)]
+        for extra, trainer, name in cases:
+            with self.subTest(extra=extra, trainer=trainer):
+                with db.transaction(self.db_path) as conn:
+                    conn.execute("DELETE FROM umamoe_lender_parents")
+                    conn.execute("DELETE FROM outbound_calls")
+                umamoe_client.QUOTA.reset()
+                answer = profile_answer(**extra)
+                if trainer is not None:
+                    body = json.loads(answer.body)
+                    body["trainer"] = {"account_id": str(LENDER_C), **trainer}
+                    answer = Response(200, {}, json.dumps(body).encode())
+                self.transport = FakeTransport(answer)
+                result = self.calc(self.ARGS)
+                self.assertEqual(result["borrowed"]["source"], "umamoe")   # le calcul d'affinité n'est pas gêné
+                with db.transaction(self.db_path, write=False) as conn:
+                    record = lender.read_cached(conn, self.account_id, str(LENDER_C))
+                self.assertEqual(record["outcome"], "ok")
+                if trainer is not None:
+                    self.assertEqual(record["trainer_name"], name)
+                if extra:
+                    self.assertIsNone(record["parent_rank"])
+
     def test_refresh_only_on_request(self) -> None:
         self.transport = FakeTransport(profile_answer(), profile_answer(main=900301))
         self.calc(self.ARGS)
