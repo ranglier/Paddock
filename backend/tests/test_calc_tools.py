@@ -35,7 +35,7 @@ class CalcToolTest(DbTestCase):
 
     def test_unknown_or_bad_arguments(self) -> None:
         with self.assertRaises(ToolError):
-            self.call({"name": "skill_activation", "args": {}})
+            self.call({"name": "unknown_calculation", "args": {}})
         with self.assertRaises(ToolError):
             self.call({"name": "speed_skill_gain", "args": {"speed_mps": 1}})
         with self.assertRaises(ToolError):
@@ -72,5 +72,5 @@ class CalcToolTest(DbTestCase):
     def test_list_of_calculations(self) -> None:
         result = self.call({"name": "list"})
         names = [c["name"] for c in result["calculations"]]
-        self.assertEqual(names, ["affinity", "speed_skill_gain", "aptitude_effect"])
+        self.assertEqual(names, ["affinity", "speed_skill_gain", "aptitude_effect", "skill_activation"])
         self.assertTrue(all(c["status"] for c in result["calculations"]))

@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react';
 import { bridge, formatDate, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Copy, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, PageHead, Pager, STAT_LABELS,
-  Segments, TableWrap, freshnessAt, useLoad,
+  APTITUDE_LABELS, Back, Copy, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, MoreInfo, PageHead, Pager,
+  STAT_LABELS, Segments, TableWrap, freshnessAt, useLoad,
 } from '../ui.jsx';
 import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
@@ -428,6 +428,37 @@ function Purchases({ run }) {
   );
 }
 
+// Contrôles du deck (bloc deck_check, docs/fr/preparations.md) : constats du serveur, écarts d'abord, le reste replié.
+function DeckCheck({ check }) {
+  const facts = check?.facts || [];
+  if (!facts.length) return null;
+  const notices = facts.filter((f) => f.level === 'notice');
+  const infos = facts.filter((f) => f.level !== 'notice');
+  return (
+    <div className="deck-check">
+      <h3>Contrôles du deck</h3>
+      {notices.length ? notices.map((f, i) => (
+        <div key={`n-${f.code}-${i}`} className="notice warn small">
+          <p>{f.text}</p>
+          <p className="fact-source">{f.source}</p>
+        </div>
+      )) : <p className="muted small">Aucun écart relevé.</p>}
+      {infos.length > 0 && (
+        <MoreInfo label={`Autres constats (${infos.length})`}>
+          <ul className="rows deck-facts">
+            {infos.map((f, i) => (
+              <li key={`i-${f.code}-${i}`}>
+                <span>{f.text}</span>
+                <span className="fact-source">{f.source}</span>
+              </li>
+            ))}
+          </ul>
+        </MoreInfo>
+      )}
+    </div>
+  );
+}
+
 function DeckAndStats({ run }) {
   const targets = run.stat_targets || {};
   const shown = STATS.filter((k) => targets[k] !== undefined && targets[k] !== null);
@@ -456,6 +487,7 @@ function DeckAndStats({ run }) {
         ) : <p className="muted">Deck non renseigné.</p>}
         {run.scenario_id && <p className="row-meta">Scénario : {run.scenario?.name || `scénario ${run.scenario_id}`}
         </p>}
+        <DeckCheck check={run.deck_check} />
       </section>
     </>
   );
