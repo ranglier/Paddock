@@ -65,7 +65,8 @@ Quand l'affinité d'un trio porte sur un parent emprunté que la lignée du rost
 documentée, operationId `getProfile`, identifiant de 9 à 12 chiffres). Ce que donne chaque route, d'après le code
 public du service (dépôt `umamoe-backend`, commit `cca2aad` du 17 décembre 2026) :
 
-- `/api/v4/user/profile/{account_id}` (documentée) : `trainer.account_id` ; `inheritance.main_parent_id`,
+- `/api/v4/user/profile/{account_id}` (documentée) : `trainer.account_id`, `trainer.name` (pseudonyme public du
+  prêteur) ; `inheritance.parent_rank` (score du parent partagé) ; `inheritance.main_parent_id`,
   `parent_left_id`, `parent_right_id` (cartes du parent partagé et de ses deux parents, champs documentés) ;
   `main_win_saddles`, `left_win_saddles`, `right_win_saddles` (victoires des trois, lues en base, champs non
   documentés) ;
@@ -90,6 +91,9 @@ Garde-fous :
 - validation stricte : `trainer.account_id` et `inheritance.account_id` égaux au prêteur demandé, cartes et
   victoires entières, listes bornées, carte connue du référentiel ; sinon la réponse est ignorée et le calcul passe à
   la source suivante ;
+- le nom du prêteur et le score du parent partagé sont gardés avec le relevé (migration 020) et montrés dans la
+  fiche de run pour retrouver le parent dans le jeu ; une valeur absente ou hors forme vaut « inconnue » et ne fait
+  pas rejeter le relevé ; un relevé antérieur à la migration ne les a pas : `refresh: true` les ajoute (un appel) ;
 - `cm_brief`, la fiche de run et `parent_search` n'appellent jamais cette route ; aucun appel en boucle ;
 - plafonds, hôte, absence de redirection et secret de la clé : ceux du client (ci-dessous) ; le journal note la
   route sans l'identifiant (`/api/v4/user/profile/{account_id}`) ;

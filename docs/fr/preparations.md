@@ -268,7 +268,10 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
 - `purchases` : triés par `rank`, puis dans l'ordre saisi.
 - `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
   dans la base. `parents.borrowed.card_id` (facultatif) : carte du parent emprunté, utile quand le prêteur en a
-  prêté plusieurs.
+  prêté plusieurs. `parents.borrowed.lender` (lecture seule, jamais à renvoyer en écriture) : nom du prêteur
+  (`name`) et score de son parent partagé (`parent_rank`), pour le retrouver dans le jeu, avec `source`, `status`
+  (`guide`) et `date` du relevé ; tirés du relevé gardé de uma.moe (`docs/fr/veille.md`), sans appel réseau ; `null`
+  sans relevé, ou si le prêteur partage aujourd'hui une autre carte que `card_id`.
 - `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent emprunté), calculée sans appel réseau
   (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
   `{"available": false, "missing": [...]}` si un élément manque. Si des victoires manquent : `exact: false`,

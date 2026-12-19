@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from paddock.core import db
+from paddock.core.vocab import STATUSES
 from paddock.settings import store
 from paddock.umamoe import client as umamoe
 from paddock.watch import http
@@ -41,6 +42,8 @@ UNDOCUMENTED = ("Victoires lues dans des champs non documentés (inheritance.mai
 CARD_MAX = 10_000_000
 SADDLE_MAX = 1_000_000
 WINS_MAX = 200
+NAME_MAX = 40
+RANK_MAX = 1_000_000
 WIN_KEYS = {"main": "main_win_saddles", "left": "left_win_saddles", "right": "right_win_saddles"}
 # Statuts gardés comme « inexploitable » : réponse reçue et définitive pour ce prêteur. Les autres (429, 5xx, 401,
 # 403, réseau) ne sont pas gardés : ils tiennent au service ou à la clé, pas au prêteur.
@@ -67,6 +70,21 @@ def _wins(inheritance: dict[str, Any], key: str) -> list[int] | None:
     return list(dict.fromkeys(values)) or None
 
 
+def _name(value: Any) -> str | None:
+    """Pseudonyme affichable (caractères de contrôle retirés, NAME_MAX au plus) ; None si absent ou hors forme."""
+    if not isinstance(value, str):
+        return None
+    text = "".join(ch for ch in value if ch.isprintable()).strip()
+    return text[:NAME_MAX] or None
+
+
+def _rank(value: Any) -> int | None:
+    """Score du parent partagé ; None si absent ou hors forme : il n'entre dans aucun calcul."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 < value < RANK_MAX:
+        return None
+    return value
+
+
 def parse_inheritance(inheritance: Any, account: str | None = None) -> dict[str, Any]:
     """Parent partagé d'un enregistrement Inheritance (profil ou recherche) : cartes et victoires (None si
     inconnues). Lève ShapeError à la moindre valeur hors forme."""
@@ -78,7 +96,8 @@ def parse_inheritance(inheritance: Any, account: str | None = None) -> dict[str,
     left = _int(inheritance.get("parent_left_id", 0), "parent_left_id", 0, CARD_MAX)
     right = _int(inheritance.get("parent_right_id", 0), "parent_right_id", 0, CARD_MAX)
     return {"card_id": card, "left_card_id": left or None, "right_card_id": right or None,
-            "wins": {name: _wins(inheritance, key) for name, key in WIN_KEYS.items()}}
+            "wins": {name: _wins(inheritance, key) for name, key in WIN_KEYS.items()},
+            "parent_rank": _rank(inheritance.get("parent_rank"))}
 
 
 def parse_profile(data: Any, lender: str) -> dict[str, Any] | None:
@@ -89,7 +108,7 @@ def parse_profile(data: Any, lender: str) -> dict[str, Any] | None:
         raise ShapeError("trainer.account_id : autre joueur que celui demandé")
     if data.get("inheritance") is None:
         return None
-    return parse_inheritance(data["inheritance"], lender)
+    return {**parse_inheritance(data["inheritance"], lender), "trainer_name": _name(data["trainer"].get("name"))}
 
 
 def _settings(db_path: Path) -> tuple[dict[str, Any], str | None]:
@@ -108,13 +127,29 @@ def _record(row: sqlite3.Row) -> dict[str, Any]:
     return {"lender_id": row["lender_id"], "outcome": row["outcome"], "card_id": row["card_id"],
             "left_card_id": row["left_card_id"], "right_card_id": row["right_card_id"],
             "wins": json.loads(row["wins_json"] or "{}"), "message": row["message"], "route": row["route"],
-            "http_status": row["http_status"], "fetched_at": row["fetched_at"]}
+            "http_status": row["http_status"], "fetched_at": row["fetched_at"],
+            "trainer_name": row["trainer_name"], "parent_rank": row["parent_rank"]}
 
 
 def read_cached(conn: sqlite3.Connection, account_id: int, lender: str) -> dict[str, Any] | None:
     row = conn.execute("SELECT * FROM umamoe_lender_parents WHERE account_id = ? AND lender_id = ?",
                        (account_id, lender)).fetchone()
     return _record(row) if row is not None else None
+
+
+def identity(record: dict[str, Any] | None, card_id: int | None = None) -> dict[str, Any] | None:
+    """Nom du prêteur et score de son parent partagé, tirés d'un relevé gardé, avec source, statut et date.
+    None sans relevé conforme, sans l'une ni l'autre valeur, ou si le prêteur partage une autre carte que card_id
+    (le score serait celui d'un autre parent)."""
+    if record is None or record["outcome"] != "ok":
+        return None
+    if card_id is not None and record["card_id"] != card_id:
+        return None
+    if record.get("trainer_name") is None and record.get("parent_rank") is None:
+        return None
+    return {"name": record.get("trainer_name"), "parent_rank": record.get("parent_rank"), "source": "umamoe",
+            "source_label": SOURCE_LABEL, "status": STATUS, "status_label": STATUSES[STATUS],
+            "date": record["fetched_at"]}
 
 
 def is_stale(record: dict[str, Any], now: datetime | None = None) -> bool:
@@ -135,10 +170,11 @@ def _store(db_path: Path, account_id: int, record: dict[str, Any]) -> None:
     with db.transaction(db_path) as conn:
         conn.execute(
             "INSERT OR REPLACE INTO umamoe_lender_parents (account_id, lender_id, outcome, card_id, left_card_id, "
-            "right_card_id, wins_json, message, route, http_status, fetched_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, "
-            "?, ?)", (account_id, record["lender_id"], record["outcome"], record["card_id"], record["left_card_id"],
-                      record["right_card_id"], json.dumps(record["wins"]), record["message"], record["route"],
-                      record["http_status"], record["fetched_at"]))
+            "right_card_id, wins_json, message, route, http_status, fetched_at, trainer_name, parent_rank) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (account_id, record["lender_id"], record["outcome"], record["card_id"], record["left_card_id"],
+             record["right_card_id"], json.dumps(record["wins"]), record["message"], record["route"],
+             record["http_status"], record["fetched_at"], record.get("trainer_name"), record.get("parent_rank")))
 
 
 def fetch(db_path: Path, account_id: int, lender: str, *, transport: http.Transport | None = None,
