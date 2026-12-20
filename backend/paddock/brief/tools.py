@@ -42,7 +42,8 @@ register_tool(Tool(
                                       "distance": {"type": "integer", "minimum": 1000, "maximum": 4000},
                                       "distance_category": {"type": "string",
                                                             "enum": list(common.DISTANCE_CATEGORIES)},
-                                      "style": {"type": "string"}}},
+                                      "style": {"type": "string", "description": "comme style ci-dessous "
+                                                                                 "(front, pace, late, end)"}}},
             "style": {"type": "string", "description": "front, pace, late, end (ou Pace Chaser…)"},
             "min_aptitude": {"type": "string", "enum": list(common.LETTERS),
                              "description": "lettre minimale des vétérans retenus (A par défaut)"},

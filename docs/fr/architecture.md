@@ -149,7 +149,7 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 | `note_create`, `note_update`, `note_review` | knowledge | écriture | |
 | `watch_status` | watch | lecture | |
 | `watch_ack` | watch | écriture | administrateurs |
-| `parent_search` | umamoe | lecture (journal hors transaction) | |
+| `parent_search` | umamoe | lecture (journal et relevés de prêteurs hors transaction) | |
 | `cm_data` | umamoe | lecture, cache par transactions courtes (`outbound`) | `diagnostic` : administrateurs |
 
 Kinds : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`, `doc_section` (portée
