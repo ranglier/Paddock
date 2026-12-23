@@ -8,6 +8,7 @@ import { EntityArt, hasArt } from './art.jsx';
 import { EntityBadges } from './badges.jsx';
 import { Icon } from './icons.jsx';
 import { EntityLink, PinButton } from './links.jsx';
+import { noResultText } from './messages.js';
 import { readStore, writeStore } from './storage.js';
 import { ErrorBox } from './ui.jsx';
 
@@ -28,9 +29,16 @@ function useDebounced(value, ms) {
   return out;
 }
 
-function Results({ data, kinds, onPick }) {
+function Results({ data, kinds, family, onAll, onPick }) {
   const items = data.items || [];
-  if (!items.length) return <p className="muted">Aucun résultat.</p>;
+  if (!items.length) {
+    return (
+      <>
+        <p className="muted">{noResultText(family)}</p>
+        {family && <button type="button" className="small" onClick={onAll}>Chercher dans toutes les familles</button>}
+      </>
+    );
+  }
   return kinds.map(([kind, title]) => {
     const list = items.filter((it) => it.kind === kind);
     if (!list.length) return null;
@@ -65,7 +73,8 @@ function Results({ data, kinds, onPick }) {
   });
 }
 
-export default function GlobalSearch({ open, onClose }) {
+// Montée à chaque ouverture (App.jsx) : texte et famille repartent de zéro, les recherches récentes restent.
+export default function GlobalSearch({ onClose }) {
   const [text, setText] = useState('');
   const [only, setOnly] = useState('');
   const [state, setState] = useState({ loading: false, data: null, error: null });
@@ -77,28 +86,24 @@ export default function GlobalSearch({ open, onClose }) {
   const kinds = only ? SEARCH_GROUPS.filter(([k]) => k === only) : SEARCH_GROUPS;
 
   useEffect(() => {
-    if (!open) return undefined;
     const previous = document.activeElement;
     input.current?.focus();
-    input.current?.select();
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = '';
       if (previous && previous.focus) previous.focus();
     };
-  }, [open]);
+  }, []);
 
   useEffect(() => {
-    if (!open || q.length < 2) { setState({ loading: false, data: null, error: null }); return; }
+    if (q.length < 2) { setState({ loading: false, data: null, error: null }); return; }
     const mine = ++ticket.current;
     setState((s) => ({ ...s, loading: true, error: null }));
     bridge.search(q, kinds.map(([k]) => k), LIMIT)
       .then((data) => { if (mine === ticket.current) setState({ loading: false, data, error: null }); })
       .catch((error) => { if (mine === ticket.current) setState({ loading: false, data: null, error }); });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, only, open]);
-
-  if (!open) return null;
+  }, [q, only]);
 
   const remember = () => {
     if (q.length < 2) return;
@@ -165,7 +170,10 @@ export default function GlobalSearch({ open, onClose }) {
           )}
           {state.error && <ErrorBox error={state.error} />}
           {state.loading && !state.data && <p className="muted" role="status">Recherche…</p>}
-          {state.data && q.length >= 2 && <Results data={state.data} kinds={kinds} onPick={pick} />}
+          {state.data && q.length >= 2 && (
+            <Results data={state.data} kinds={kinds} family={only && kinds[0][1]} onAll={() => setOnly('')}
+              onPick={pick} />
+          )}
           {state.data?.truncated && (
             <p className="muted small">Liste tronquée : choisissez une famille ci-dessus pour voir plus de
               résultats.</p>
