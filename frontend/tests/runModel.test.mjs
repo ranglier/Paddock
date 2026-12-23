@@ -1,0 +1,101 @@
+// Fiche de run : ce que montrent « Lancer la run », « Acheter les skills » et l'accueil. Données inventées.
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import {
+  buyList, conditionMarks, conditionText, lendersOf, readBought, runTitles, splitCardName, writeBought,
+} from '../src/screens/runModel.js';
+import { setStorageAccount } from '../src/storage.js';
+
+const flags = (position = [], other = []) => ({ depends_on_position: position, depends_on_other_runner: other,
+  random_point: [] });
+
+beforeEach(() => {
+  const data = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => data.get(k) ?? null,
+    setItem: (k, v) => data.set(k, String(v)), removeItem: (k) => data.delete(k) } };
+  setStorageAccount(1);
+});
+
+test('prêteurs : le principal puis les remplaçants, un par ligne, le prêteur utilisé marqué', () => {
+  const rows = lendersOf({ parents: {
+    borrowed: { lender_id: '11', lender_name: 'Alpha', card_id: 5, uma: { name: 'Uma A' }, score: 18000,
+      description: 'texte', chosen_lender_id: '22',
+      alternates: [{ lender_id: '22', lender_name: 'Beta', score: 17000, affinity: 151, note: 'si plein' }] },
+    affinity: { available: true, exact: true, value: 160 } } });
+  assert.deepEqual(rows.map((r) => [r.id, r.name, r.score, r.affinity, r.main, r.chosen]),
+    [['11', 'Alpha', 18000, '160', true, false], ['22', 'Beta', 17000, '151', false, true]]);
+  assert.equal(rows[0].uma, 'Uma A');
+  assert.equal(rows[1].uma, null);
+  assert.equal(rows[1].note, 'si plein');
+});
+
+test('prêteurs : une run enregistrée avant les champs structurés se complète par le relevé gardé', () => {
+  const [row, ...rest] = lendersOf({ parents: {
+    borrowed: { lender_id: '11', description: 'texte', lender: { name: 'Relevé', parent_rank: 18294,
+      date: '2026-12-19T05:00:00Z' } },
+    affinity: { available: true, exact: false, min: 140, max: 160 } } });
+  assert.deepEqual([row.name, row.score, row.affinity, row.fromReading, rest.length],
+    ['Relevé', 18294, '140 à 160', true, 0]);
+});
+
+test('prêteurs : score saisi gardé, relevé différent signalé ; rien sans parent emprunté', () => {
+  const [row] = lendersOf({ parents: { borrowed: { lender_id: '11', score: 18000,
+    lender: { name: 'Relevé', parent_rank: 18294 } } } });
+  assert.deepEqual([row.score, row.readScore, row.affinity], [18000, 18294, null]);
+  assert.deepEqual(lendersOf({ parents: { owned: null, borrowed: null } }), []);
+  assert.deepEqual(lendersOf({}), []);
+});
+
+test('repères de condition : le fait seulement, rien si inconnu', () => {
+  assert.deepEqual(conditionMarks({ flags: flags(['order_rate']) }), ['dépend de la position']);
+  assert.deepEqual(conditionMarks({ flags: flags([], ['near_count']) }), ['dépend d\'une autre coureuse']);
+  assert.deepEqual(conditionMarks({ flags: flags(['bashin_diff_behind'], ['bashin_diff_behind']) }),
+    ['dépend de la position', 'dépend d\'une autre coureuse']);
+  assert.deepEqual(conditionMarks({ flags: flags() }), []);
+  assert.deepEqual(conditionMarks({ flags: null }), []);
+  assert.deepEqual(conditionMarks({}), []);
+});
+
+test('condition lisible : précondition et blocs, tels que servis', () => {
+  assert.deepEqual(conditionText({ conditions: [{ precondition: null, condition: 'order==1' },
+    { precondition: 'phase==1', condition: 'order>2' }] }), ['order==1', 'phase==1 puis order>2']);
+  assert.deepEqual(conditionText({ conditions: null }), []);
+});
+
+test('achats : ordre des rangs, coût, skills de la règle marqués, raisons à part', () => {
+  const list = buyList({
+    keep_rule: [{ type: 'skills_all', skill_ids: [2] }, { type: 'stat_min', stat: 'speed', min: 1 }],
+    purchases: [
+      { category: 'b', label: 'Second', rank: 2, reason: '', skills: [{ skill_id: 3, name: 'Trois', note: '' }] },
+      { category: 'a', label: '', rank: 1, reason: 'parce que', skills: [
+        { skill_id: 2, name: 'Deux', note: 'dès que possible', need_skill_point: 160 }] }] });
+  assert.deepEqual(list.map((c) => c.title), ['a', 'Second']);
+  assert.deepEqual(list[0].skills.map((s) => [s.id, s.name, s.cost, s.inRule]), [[2, 'Deux', 160, true]]);
+  assert.deepEqual(list[0].why, ['parce que', 'Deux : dès que possible']);
+  assert.deepEqual([list[1].why, list[1].skills[0].cost, list[1].skills[0].inRule], [[], null, false]);
+  assert.deepEqual(buyList({}), []);
+});
+
+test('coches : gardées par compte et par run', () => {
+  writeBought(77, { 2: true, 3: false });
+  assert.deepEqual(readBought(77), { 2: true });
+  assert.deepEqual(readBought(78), {});
+  setStorageAccount(2);
+  assert.deepEqual(readBought(77), {});
+  setStorageAccount(1);
+  writeBought(77, {});
+  assert.deepEqual(readBought(77), {});
+  globalThis.window.localStorage.setItem('paddock:1:bought.77', '"abîmé"');
+  assert.deepEqual(readBought(77), {});
+});
+
+test('titres : deux runs de même nom se distinguent, une run sans nom a son numéro', () => {
+  assert.deepEqual(runTitles([{ id: 1, label: 'Run A' }, { id: 2, label: 'Run B' }]), ['Run A', 'Run B']);
+  assert.deepEqual(runTitles([{ id: 1, label: 'Run A' }, { id: 2, label: 'Run A ' }, { id: 3, label: '' }]),
+    ['Run A (n° 1)', 'Run A (n° 2)', 'Run 3']);
+});
+
+test('nom de carte : tenue et personnage séparés', () => {
+  assert.deepEqual(splitCardName('[Tenue] Nom Long'), { title: '[Tenue]', name: 'Nom Long' });
+  assert.deepEqual(splitCardName('Nom seul'), { title: null, name: 'Nom seul' });
+});

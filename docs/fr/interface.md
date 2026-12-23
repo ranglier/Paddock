@@ -1,7 +1,8 @@
 # Interface : système visuel et composants
 
 Mode d'emploi de l'interface (`frontend/src`) pour qui ajoute ou refond un écran. React 19, esbuild, aucune autre
-dépendance. Construction : `cd frontend && node build.mjs` (voir `installation.md`).
+dépendance. Construction : `cd frontend && node build.mjs` (voir `installation.md`). Tests des fonctions sans affichage
+(`frontend/tests`, exécuteur de Node, aucune dépendance) : `cd frontend && npm test`.
 
 ## Principes
 
@@ -127,7 +128,7 @@ composants : c'est la page à ouvrir pour valider ou ajuster les teintes.
 - `<MoreInfo label>` : détail replié derrière « En savoir plus »
 
 Autres briques : `useLoad`, `Loaded`, `Loading`, `ErrorBox`, `Empty`, `Fresh`, `freshnessAt`, `nameOf`, `Stars`,
-`Segments`, `Back`, `TableWrap`, `Pager`, `Copy`.
+`Segments`, `Back`, `TableWrap`, `Pager`, `Copy`, `CopyButton` (bouton seul, `label` pour les lecteurs d'écran).
 
 ### Codes du jeu (`badges.jsx`)
 
@@ -190,17 +191,50 @@ téléphone, 168 x 184 px dès 720 px, image entière (`contain`). Les stats res
 (vérifié à 390 x 844). Image absente : rien, le titre reprend la largeur. Une seule illustration par fiche ; pas de
 vignette dans les tableaux.
 
-Deck (fiche de vétéran, fiche de run) : grille `deck-grid` de `<DeckTile id name>` (liste ordonnée ou non) : trois
+Deck d'une fiche de vétéran : grille `deck-grid` de `<DeckTile id name>` (liste ordonnée ou non) : trois
 colonnes sur téléphone, six dès 720 px ; vignette `md`, nom du personnage sur deux lignes réservées, tenue en gris
 sur une ligne (le nom « [Tenue] Nom » est coupé), puis ce que l'écran passe en enfants (LB, niveau, type). Chaque
 case mène à la fiche de la carte.
 
+Deck d'une fiche de run : six lignes compactes (`deck-lines`, voir « Fiche de run »).
+
 Carte à emprunter (`borrowed` sur `<DeckTile>`, source `borrowed` d'une run) : vignette cernée de rose
 (`--borrow`) et mention « à emprunter », repère repris du jeu. C'est la seule exception à l'accent unique.
 
+### Fiche de run (`screens/Preps.jsx`, `RunSheet` ; `screens/RunViews.jsx`)
+
+Lue sur téléphone, le jeu ouvert à côté, à deux moments. Deux onglets de même largeur (`run-tabs`, `Segments`) juste
+sous le titre, chacun avec son adresse, donc atteignable en un geste depuis l'Accueil :
+
+- « Lancer la run » (`#/preps/<id>/run/<id>`, `LaunchView`), dans l'ordre des écrans du jeu : scénario, uma ; parent
+  possédé, son score du jeu en évidence ; prêteurs, un par ligne (nom, score, uma, affinité, « utilisé pour cette
+  run »), bouton Copier et identifiant à droite, le principal puis les remplaçants ; deck en six lignes (type,
+  personnage, tenue, niveau ou « à emprunter »). Un nom ou un score repris du relevé uma.moe le dit, avec sa date. La
+  description du parent est repliée quand il y a des remplaçants structurés, visible sinon (anciennes runs).
+- « Acheter les skills » (`…/skills`, `BuyView`) : règle de conservation, puis achats dans l'ordre des rangs, une ligne
+  par skill : case, nom (« règle » s'il figure dans la règle de conservation), coût de base hors indices. Raison de la
+  catégorie et notes des skills repliées derrière « pourquoi ».
+
+Repère de condition (`cond-mark`) : « dépend de la position », « dépend d'une autre coureuse », en gris souligné de
+points, sans couleur ni pictogramme ; au toucher, la condition brute et le lien vers la fiche du skill. C'est le fait
+servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si le serveur ne le donne pas.
+
+Coches : `bought.<run>` de `storage.js`, par compte et par run, rangées par identifiant de skill ; gardées après
+rechargement, jamais envoyées ; « Effacer les coches » les retire.
+
+Dessous, commun aux deux onglets : « Raisons » et « Parents : aptitudes et affinité » repliées (`Fold`), contrôles du
+deck, cibles de stats, vétérans obtenus et lien « Comparer ». Aucun bouton principal sur cet écran. Mise en forme des
+données : `screens/runModel.js`, sans affichage, testé.
+
+### Accueil : préparations en cours (`screens/Home.jsx`)
+
+Un cadre par préparation à l'état « en cours » (cinq au plus, la plus récemment modifiée d'abord ; à défaut, le dernier
+brouillon). Chaque run : titre entier (retour à la ligne), uma, rôle et style, puis deux boutons neutres vers ses deux
+vues. Deux runs de même titre portent leur numéro.
+
 ### Contrôles du deck (`screens/Preps.jsx`, `DeckCheck`)
 
-Sur la fiche de run, sous le deck (même section), lus dans le bloc `deck_check` servi par `get`
+Sur la fiche de run, sous les deux vues, lus dans le bloc `deck_check` servi par `get`
 (docs/fr/preparations.md) : titre « Contrôles du deck », puis chaque fait `notice` dans un `notice warn` compact (point
 d'attention, texte du serveur, source en petit gris), ou « Aucun écart relevé. » en gris ; les faits `info` sont
 repliés derrière `MoreInfo` (« Autres constats (n) »), une ligne par fait avec sa source. Aucune couleur par fait,
@@ -298,6 +332,8 @@ touche « / » (hors champ de saisie) et Ctrl+K ou Cmd+K. Fenêtre
 plein écran sur téléphone, centrée sur PC ; Échap ferme, flèches haut et bas parcourent les résultats. Appelle
 `GET /api/search` sur `skill`, `uma`, `support_card`, `veteran`, `preparation`, `note` (`SEARCH_GROUPS`), 50
 résultats au plus, groupés par famille avec leurs badges et l'étoile d'épingle ; une puce restreint à une famille.
+Chaque ouverture repart de zéro (texte vide, toutes les familles) ; sans résultat, la famille qui filtre est rappelée,
+avec « Chercher dans toutes les familles ».
 Recherches récentes gardées par compte. Un écran qui veut ouvrir la recherche reçoit `onSearch` d'`App`
 (App la passe à la barre latérale).
 

@@ -2,7 +2,6 @@
 // run_compare, cm_brief. Les libellés français viennent du serveur quand il les donne.
 export const PREP_KIND = 'preparation';
 export const PREP_STATES = { draft: 'brouillon', in_progress: 'en cours', done: 'terminée' };
-export const PREP_OPEN_STATES = ['draft', 'in_progress'];
 export const ATTACH_LABELS = { candidate: 'candidate', reserve: 'réserve', discarded: 'écarté' };
 export const RESULT_LABELS = { met: 'remplie', not_met: 'non remplie', unknown: 'inconnue' };
 

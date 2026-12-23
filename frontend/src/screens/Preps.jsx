@@ -3,15 +3,16 @@
 import { useEffect, useState } from 'react';
 import { bridge, formatDate, formatDay } from '../api.js';
 import {
-  APTITUDE_LABELS, Back, Copy, Empty, ErrorBox, Fresh, Grade, Loaded, Loading, MoreInfo, PageHead, Pager,
-  STAT_LABELS, Segments, TableWrap, freshnessAt, useLoad,
+  APTITUDE_LABELS, Back, Empty, ErrorBox, Fresh, Loaded, Loading, MoreInfo, PageHead, Pager,
+  Segments, TableWrap, freshnessAt, useLoad,
 } from '../ui.jsx';
 import {
   ATTACH_LABELS, PREP_KIND, PREP_STATES, RESULT_LABELS, cardName, prepStateLabel, prepTitle,
 } from './prepModel.js';
-import { AptitudeList, CardTypeBadge, StatLine, StatPill } from '../badges.jsx';
+import { AptitudeList, StatLine, StatPill } from '../badges.jsx';
 import { EntityLink } from '../links.jsx';
-import { DeckTile, UmaArt } from '../art.jsx';
+import { UmaArt } from '../art.jsx';
+import { BuyView, LaunchView, describeCondition } from './RunViews.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
@@ -20,9 +21,6 @@ const WEATHER = { sunny: 'ensoleillé', cloudy: 'nuageux', rainy: 'pluvieux', sn
 const SEASON = { spring: 'printemps', summer: 'été', fall: 'automne', winter: 'hiver' };
 const GROUND = { firm: 'Firm', good: 'Good', soft: 'Soft', heavy: 'Heavy' };
 const DIRECTION = { right: 'droite', left: 'gauche' };
-
-// Achats cochés pendant le jeu : gardés dans la mémoire de la page, jamais envoyés au serveur.
-const checked = new Map();
 
 function targetLine(t) {
   if (!t) return '';
@@ -347,87 +345,6 @@ function findRun(prep, runId) {
   return null;
 }
 
-const skillNames = (skills, ids) => (skills?.length ? skills.map((s) => s.name || `skill ${s.skill_id}`)
-  : (ids || []).map((i) => `skill ${i}`)).join(', ');
-
-// Description mécanique d'une condition de la règle de conservation.
-export function describeCondition(c) {
-  switch (c.type) {
-    case 'aptitude_min': return `${APTITUDE_LABELS[c.aptitude] || c.aptitude} ${c.min} ou mieux`;
-    case 'stat_min': return `${STAT_LABELS[c.stat] || c.stat} ${c.min} ou plus`;
-    case 'skills_all': return `tous ces skills : ${skillNames(c.skills, c.skill_ids)}`;
-    case 'skills_count': return `au moins ${c.min} parmi : ${skillNames(c.skills, c.skill_ids)}`;
-    case 'factor_min': return `étincelle ${c.factor_name || `groupe ${c.factor_group_id}`} en propre, `
-      + `${c.min_stars} étoile(s) ou plus`;
-    default: return c.type;
-  }
-}
-
-function KeepRule({ rule }) {
-  return (
-    <section className="card" aria-labelledby="keep-title">
-      <h2 id="keep-title">Garder la run si elle a…</h2>
-      {rule?.length ? (
-        <ul className="plain">
-          {rule.map((c, i) => (
-            <li key={i}>
-              <strong>{c.label || describeCondition(c)}</strong>
-              {c.label && <span className="muted small"> : {describeCondition(c)}</span>}
-            </li>
-          ))}
-        </ul>
-      ) : <p className="muted">Aucune règle de conservation saisie.</p>}
-    </section>
-  );
-}
-
-function Purchases({ run }) {
-  const key = String(run.id);
-  const [marks, setMarks] = useState(() => checked.get(key) || {});
-  const toggle = (k) => {
-    const next = { ...marks, [k]: !marks[k] };
-    checked.set(key, next);
-    setMarks(next);
-  };
-  const clear = () => { checked.set(key, {}); setMarks({}); };
-  const list = run.purchases || [];
-  return (
-    <section className="card" aria-labelledby="buy-title">
-      <h2 id="buy-title">Achats de skills, dans l'ordre</h2>
-      {list.length === 0 ? <p className="muted">Aucun achat planifié.</p> : (
-        <ol className="order">
-          {list.map((cat, ci) => (
-            <li key={`${cat.category}-${ci}`}>
-              <h3>{cat.label || cat.category}</h3>
-              {cat.reason && <p className="muted small pre">{cat.reason}</p>}
-              <ul className="checks buys">
-                {(cat.skills || []).map((s, si) => {
-                  const k = `${ci}:${s.skill_id}:${si}`;
-                  return (
-                    <li key={k}>
-                      <label>
-                        <input type="checkbox" checked={Boolean(marks[k])} onChange={() => toggle(k)} />
-                        <span>{s.name || `skill ${s.skill_id}`}
-                          {s.note && <span className="muted small"> · {s.note}</span>}</span>
-                      </label>
-                    </li>
-                  );
-                })}
-              </ul>
-            </li>
-          ))}
-        </ol>
-      )}
-      {Object.values(marks).some(Boolean) && (
-        <button type="button" className="small" onClick={clear}>Effacer les coches</button>
-      )}
-      {list.length > 0 && (
-        <p className="muted small">Coches gardées sur cet appareil le temps de la page, jamais envoyées.</p>
-      )}
-    </section>
-  );
-}
-
 // Contrôles du deck (bloc deck_check, docs/fr/preparations.md) : constats du serveur, écarts d'abord, le reste replié.
 function DeckCheck({ check }) {
   const facts = check?.facts || [];
@@ -436,7 +353,7 @@ function DeckCheck({ check }) {
   const infos = facts.filter((f) => f.level !== 'notice');
   return (
     <div className="deck-check">
-      <h3>Contrôles du deck</h3>
+      <h2>Contrôles du deck</h2>
       {notices.length ? notices.map((f, i) => (
         <div key={`n-${f.code}-${i}`} className="notice warn small">
           <p>{f.text}</p>
@@ -459,37 +376,27 @@ function DeckCheck({ check }) {
   );
 }
 
-function DeckAndStats({ run }) {
+function StatTargets({ run }) {
   const targets = run.stat_targets || {};
-  const shown = STATS.filter((k) => targets[k] !== undefined && targets[k] !== null);
+  const some = STATS.some((k) => targets[k] !== undefined && targets[k] !== null);
   return (
-    <>
-      <section className="card">
-        <h2>Cibles de stats</h2>
-        {shown.length ? <StatLine stats={targets} label="Cibles de stats" large />
-          : <p className="muted">Aucune cible de stats.</p>}
-      </section>
-      <section className="card">
-        <h2>Deck</h2>
-        {run.deck?.length ? (
-          <ul className="deck-grid">
-            {run.deck.map((d) => (
-              <DeckTile key={d.support_card_id} id={d.support_card_id} name={cardName(d, d.support_card_id)}
-                borrowed={d.source === 'borrowed'}>
-                <div className="badges">
-                  {d.type_label && <CardTypeBadge typeLabel={d.type_label} />}
-                  <span className="row-meta">{d.source === 'borrowed' ? 'à emprunter'
-                    : d.owned ? `niv. ${d.owned.level}, LB ${d.owned.limit_break_count}` : 'possédée'}</span>
-                </div>
-              </DeckTile>
-            ))}
-          </ul>
-        ) : <p className="muted">Deck non renseigné.</p>}
-        {run.scenario_id && <p className="row-meta">Scénario : {run.scenario?.name || `scénario ${run.scenario_id}`}
-        </p>}
-        <DeckCheck check={run.deck_check} />
-      </section>
-    </>
+    <section className="card">
+      <h2>Cibles de stats</h2>
+      {some ? <StatLine stats={targets} label="Cibles de stats" large />
+        : <p className="muted">Aucune cible de stats.</p>}
+    </section>
+  );
+}
+
+// Section repliée par défaut : ce qui explique la run et ne sert pas pendant le jeu.
+function Fold({ title, children }) {
+  return (
+    <section className="card fold-card">
+      <details className="fold">
+        <summary><h2>{title}</h2></summary>
+        {children}
+      </details>
+    </section>
   );
 }
 
@@ -615,58 +522,20 @@ function AttachForm({ run, onChanged }) {
   );
 }
 
-function Parents({ run }) {
-  const p = run.parents || {};
+// Ce que « Lancer la run » ne montre pas des parents : aptitudes du parent possédé, affinité du trio et sa source.
+function ParentDetails({ run }) {
+  const { owned, borrowed, affinity } = run.parents || {};
+  if (!owned && !borrowed) return null;
   return (
-    <section className="card">
-      <h2>Parents</h2>
-      <h3>Parent possédé</h3>
-      {p.owned ? (
-        <p className="art-row">
-          <UmaArt cardId={p.owned.veteran?.card_id} name={cardName(p.owned.veteran, p.owned.veteran?.card_id)} />
-          <span className="art-text">
-          <a href={`#/roster/veterans/${p.owned.veteran_id}`}>Vétéran {p.owned.veteran_id}</a><br />
-          <VeteranSummary v={p.owned.veteran} />
-          </span>
-        </p>
-      ) : <p className="muted small">Non renseigné.</p>}
-      {p.owned?.veteran?.aptitudes && (
-        <p className="small apts">{Object.entries(p.owned.veteran.aptitudes).map(([k, g]) => (
-          <span key={k} className="apt">{APTITUDE_LABELS[k] || k} <Grade value={g} /></span>))}</p>
-      )}
-      <h3>Parent emprunté</h3>
-      {p.borrowed ? (
+    <Fold title="Parents : aptitudes et affinité">
+      {owned?.veteran?.aptitudes && (
         <>
-          <div className="art-row">
-            {p.borrowed.card_id && <UmaArt cardId={p.borrowed.card_id} name="Parent emprunté" size="md" />}
-            <p className="art-text">
-              <LenderLine lender={p.borrowed.lender} />
-              {p.borrowed.description || <span className="muted">sans description</span>}
-            </p>
-          </div>
-          {p.borrowed.lender_id && (
-            <>
-              <p className="muted small">Identifiant du prêteur, à saisir dans le jeu</p>
-              <Copy value={p.borrowed.lender_id} />
-            </>
-          )}
+          <h3>Aptitudes du parent possédé</h3>
+          <AptitudeList aptitudes={owned.veteran.aptitudes} />
         </>
-      ) : <p className="muted small">Non renseigné.</p>}
-      {p.affinity && <Affinity a={p.affinity} />}
-    </section>
-  );
-}
-
-// Nom du prêteur et score de son parent partagé (relevé gardé de uma.moe), pour le retrouver dans le jeu.
-function LenderLine({ lender }) {
-  if (!lender) return null;
-  const parts = [lender.name && `Prêteur ${lender.name}`,
-    lender.parent_rank && `score ${lender.parent_rank.toLocaleString('fr-FR')}`].filter(Boolean);
-  return (
-    <>
-      <strong>{parts.join(' · ')}</strong><br />
-      <span className="muted small">uma.moe · {formatDay(lender.date)} · {lender.status_label}</span><br />
-    </>
+      )}
+      {affinity && <Affinity a={affinity} several={Boolean(borrowed?.alternates?.length)} />}
+    </Fold>
   );
 }
 
@@ -674,11 +543,11 @@ const BORROWED_SOURCES = { roster: 'lignée d\'un vétéran du roster', umamoe: 
 
 // Affinité du trio de la run : valeur exacte, ou fourchette avec le palier sûr ; source du parent emprunté et
 // ce qui manque (servis par l'API, rien n'est déduit ici).
-function Affinity({ a }) {
+function Affinity({ a, several }) {
   const src = a.borrowed_source;
   return (
     <>
-      <h3>Affinité</h3>
+      <h3>Affinité{several ? ' avec le prêteur principal' : ''}</h3>
       {a.available ? (
         <p>
           {a.exact
@@ -700,7 +569,7 @@ function Affinity({ a }) {
   );
 }
 
-function RunSheet({ prepId, runId }) {
+function RunSheet({ prepId, runId, view }) {
   // La préparation ne montre que les premiers rattachements de chaque run : la run entière se lit par run:<id>.
   const load = useLoad(() => Promise.all([bridge.get(PREP_KIND, prepId), bridge.get(PREP_KIND, `run:${runId}`)])
     .then(([prep, node]) => ({ prep, run: node.item })), [prepId, runId]);
@@ -717,15 +586,19 @@ function RunSheet({ prepId, runId }) {
               title={run.label || `Run ${run.id}`}
               subtitle={[cardName(run.uma, run.card_id, 'uma'), run.kind === 'parent' ? 'run parent' : null,
                 candidate.style ? APTITUDE_LABELS[candidate.style] : null].filter(Boolean).join(' · ')} />
-            <KeepRule rule={run.keep_rule} />
-            <Purchases run={run} />
-            <DeckAndStats run={run} />
-            {run.reasons && (
-              <section className="card">
-                <h2>Raisons</h2>
-                <p className="pre">{run.reasons}</p>
-              </section>
+            <div className="run-tabs">
+              <Segments base={`preps/${prepId}/run/${run.id}`} current={view} label="Moment de la run"
+                items={[['', 'Lancer la run'], ['skills', 'Acheter les skills']]} />
+            </div>
+            {view === 'skills' ? <BuyView key={run.id} run={run} /> : <LaunchView run={run} candidate={candidate} />}
+            <div className="folds">
+              {run.reasons && <Fold title="Raisons"><p className="pre">{run.reasons}</p></Fold>}
+              <ParentDetails run={run} />
+            </div>
+            {run.deck_check?.facts?.length > 0 && (
+              <section className="card"><DeckCheck check={run.deck_check} /></section>
             )}
+            <StatTargets run={run} />
             <section className="card">
               <div className="card-head">
                 <h2>Vétérans obtenus</h2>
@@ -742,7 +615,6 @@ function RunSheet({ prepId, runId }) {
               ) : <p className="muted">Aucun vétéran rattaché.</p>}
               <AttachForm run={run} onChanged={load.reload} />
             </section>
-            <Parents run={run} />
             <PrepFreshness freshness={prep.freshness} />
             <p className="muted small">Run modifiée le {formatDate(run.updated_at)}.</p>
           </>
@@ -863,6 +735,8 @@ export default function Preps({ path }) {
     return <PrepList key={filter} filter={filter} />;
   }
   if (second === 'run' && third && fourth === 'compare') return <Compare prepId={first} runId={third} />;
-  if (second === 'run' && third) return <RunSheet prepId={first} runId={third} />;
+  if (second === 'run' && third) {
+    return <RunSheet prepId={first} runId={third} view={fourth === 'skills' ? 'skills' : ''} />;
+  }
   return <PrepTree id={first} />;
 }

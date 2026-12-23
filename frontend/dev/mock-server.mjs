@@ -222,7 +222,17 @@ const vetSummary = (id) => {
 const attach = (runId, vid, label, note = '') => ({ run_id: runId, veteran_id: vid, label, note, revision: 1,
   label_text: { candidate: 'candidate', reserve: 'réserve', discarded: 'écarté' }[label], created_at: ago(1),
   updated_at: ago(1), veteran: vetSummary(vid) });
-const sk = (id) => ({ skill_id: id, name: skillName(id) });
+// Faits d'un skill dans une run lue en entier (docs/fr/preparations.md, « Faits des skills »), conditions inventées.
+const CONDITIONS = { 80002: 'corner!=0&order_rate<=50', 80003: 'is_lastspurt==1&bashin_diff_behind<=1',
+  80004: 'near_count>=1' };
+const sk = (id) => {
+  const condition = CONDITIONS[id] || 'phase==1';
+  const has = (...names) => names.filter((n) => condition.includes(n));
+  return { skill_id: id, name: skillName(id), need_skill_point: SKILLS.find((s) => s.id === id)?.need_skill_point,
+    conditions: [{ precondition: null, condition }],
+    flags: { depends_on_position: has('order_rate', 'bashin_diff_behind'),
+      depends_on_other_runner: has('bashin_diff_behind', 'near_count'), random_point: [] } };
+};
 const RUN = {
   id: 77, candidate_id: 40, preparation_id: 1, kind: 'build', label: 'Run principale', card_id: 900301,
   uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
@@ -297,7 +307,17 @@ const RUN = {
       skills: [sk(80003)] },
     { category: 'other', label: 'Reste des points', rank: 3, reason: '', skills: [sk(80001), sk(80004)] }],
   parents: { owned: { veteran_id: 101, veteran: vetSummary(101) },
-    borrowed: { lender_id: '000000000001', description: '3 étoiles Stamina, 2 étoiles Medium (inventé)',
+    affinity: { available: true, exact: true, value: 158, min: 158, max: 158, symbol_certain: 'double cercle',
+      status_label: 'vérifié en jeu', missing: [], borrowed_source: { source: 'umamoe', date: '2026-12-19T05:00:00Z',
+        status_label: 'guide' } },
+    borrowed: { lender_id: '000000000001', lender_name: 'Prêteur inventé', card_id: 900201,
+      uma: { name: umaName(900201) }, score: 18000, chosen_lender_id: '000000000002',
+      alternates: [
+        { lender_id: '000000000002', lender_name: 'Remplaçante inventée', card_id: 900101,
+          uma: { name: umaName(900101) }, score: 17450, affinity: 151, note: 'Si le premier est plein (inventé).',
+          lender: null },
+        { lender_id: '000000000003', uma: null, lender: null }],
+      description: '3 étoiles Stamina, 2 étoiles Medium (inventé)',
       lender: { name: 'Prêteur inventé', parent_rank: 18294, source: 'umamoe', status: 'guide',
         status_label: 'guide', date: '2026-12-19T05:00:00Z' } } },
   reasons: 'Raisons rédigées par Claude (texte inventé pour la démonstration).',
@@ -316,6 +336,15 @@ const deckSummary = (run) => {
     facts_total: run.deck_check.facts.length,
     more: `contrôles du deck en entier : get (kind preparation, id run:${run.id})` };
 };
+// Deuxième run de la même uma, enregistrée avant les prêteurs structurés, parent emprunté non résolu.
+const RUN_BEFORE = { ...RUN, id: 78, position: 2, reasons: '', veterans: [],
+  label: 'Run principale avec un titre volontairement très long, pour vérifier le retour à la ligne sur téléphone',
+  parents: { owned: RUN.parents.owned,
+    borrowed: { lender_id: '000000000004', description: 'Remplaçants nommés dans le texte (inventé).', uma: null,
+      lender: { name: 'Relevé inventé', parent_rank: 18294, source: 'umamoe', status: 'guide', status_label: 'guide',
+        date: '2026-12-19T05:00:00Z' } },
+    affinity: { available: false, missing: ['Lignée de ce parent emprunté encore inconnue de Paddock (démo).'] } } };
+const RUNS = [RUN, RUN_BEFORE];
 const runOut = (run, preview) => ({ ...run, deck_check: preview ? deckSummary(run) : run.deck_check,
   veterans: preview ? run.veterans.slice(0, PREVIEW) : run.veterans,
   veterans_total: run.veterans.length, veterans_more: preview && run.veterans.length > PREVIEW
@@ -370,10 +399,10 @@ const PREPS = EMPTY ? [] : [{
   description: { racecourse: 'Hippodrome inventé', surface: 'turf', distance: 2200, distance_category: 'medium',
     direction: 'right', season: 'winter', weather: 'sunny', ground_condition: 'firm', start_at: null, end_at: null,
     date_status: null } },
-  counts: { candidates: 3, runs: 1, veterans: 2 },
+  counts: { candidates: 3, runs: 2, veterans: 2 },
   candidates: [{ id: 40, preparation_id: 1, card_id: 900301,
     uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
-    owned: true, role: 'as', style: 'pace', position: 1, revision: 1, runs: [RUN] },
+    owned: true, role: 'as', style: 'pace', position: 1, revision: 1, runs: RUNS },
   { id: 41, preparation_id: 1, card_id: 900201, uma: { name: umaName(900201), title: null }, owned: true,
     role: 'debuffer', style: 'late', position: 2, revision: 1, runs: [] },
   { id: 42, preparation_id: 1, card_id: 900101, uma: { name: umaName(900101), title: null }, owned: true,
@@ -382,7 +411,7 @@ const PREPS = EMPTY ? [] : [{
 }, { id: 2, title: 'Brouillon de démonstration', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
   created_at: ago(3), updated_at: ago(3), target: { cm_id: null, cm: null, description: {} },
   counts: { candidates: 0, runs: 0, veterans: 0 }, candidates: [], freshness: {} },
-{ id: 3, title: 'Équipe en doublon (démonstration)', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
+{ id: 3, title: 'Équipe en doublon (démonstration)', state: 'in_progress', state_label: 'en cours', notes: '', revision: 1,
   created_at: ago(2), updated_at: ago(2), target: { cm_id: null, cm: null, description: { surface: 'turf',
     distance: 1600, distance_category: 'mile' } },
   counts: { candidates: 2, runs: 0, veterans: 0 }, candidates: [
@@ -550,8 +579,8 @@ function getKind(kind, id) {
     case PREP_KIND: {
       const node = String(id).match(/^(run|candidate):(\d+)$/);
       if (node && node[1] === 'run') {
-        return Number(node[2]) === RUN.id ? { node: 'run', item: runOut(RUN, false), freshness: PREPS[0].freshness }
-          : null;
+        const run = RUNS.find((r) => r.id === Number(node[2]));
+        return run ? { node: 'run', item: runOut(run, false), freshness: PREPS[0].freshness } : null;
       }
       const p = PREPS.find((x) => x.id === n);
       return p && prepOut(p);

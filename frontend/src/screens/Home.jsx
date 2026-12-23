@@ -1,13 +1,15 @@
-// Accueil : la préparation en cours d'abord (et ses runs, pour le jeu), puis les alertes s'il y en a, puis le reste,
-// plus bas et plus petit (épinglés, fraîcheur des données). Des faits datés, aucun classement.
+// Accueil : les préparations en cours d'abord (et leurs runs, pour le jeu), puis les alertes s'il y en a, puis le
+// reste, plus bas et plus petit (épinglés, fraîcheur des données). Des faits datés, aucun classement.
 import { bridge, formatAge, formatDate, formatDay } from '../api.js';
 import { EntityArt, UmaArt, hasArt } from '../art.jsx';
-import { KindBadge } from '../badges.jsx';
+import { APTITUDE_LABELS, KindBadge } from '../badges.jsx';
 import { Icon } from '../icons.jsx';
 import { EntityLink, usePins } from '../links.jsx';
 import { ErrorBox, Loading, PageHead, freshnessAt, useLoad } from '../ui.jsx';
-import { PREP_KIND, PREP_OPEN_STATES, cardName, prepStateLabel, prepTitle } from './prepModel.js';
+import { PREP_KIND, cardName, prepStateLabel, prepTitle } from './prepModel.js';
+import { runTitles } from './runModel.js';
 
+const PREPS_SHOWN = 5;
 const KIND_LABELS = { skill: 'skills', support_card: 'cartes support', uma: 'umas', factor: 'facteurs' };
 
 function targetLine(t) {
@@ -15,19 +17,70 @@ function targetLine(t) {
   return [t.cm_name || t.cm?.name, t.racecourse, t.distance && `${t.distance} m`].filter(Boolean).join(' · ');
 }
 
-// Préparation en cours la plus récemment modifiée, avec ses runs en accès direct (fiche de run pendant le jeu).
-function CurrentPrep() {
+// Une run : son titre entier, ce qui la distingue des autres, et ses deux vues en un geste.
+function RunCard({ run, title, candidate, prepId }) {
+  const href = `#/preps/${prepId}/run/${run.id}`;
+  const about = [candidate.role, candidate.style && APTITUDE_LABELS[candidate.style],
+    run.kind === 'parent' ? `parent : ${cardName(run.uma, run.card_id, 'uma')}` : null].filter(Boolean).join(' · ');
+  const named = `${title}, ${cardName(candidate.uma, candidate.card_id, 'uma')}`;
+  return (
+    <li>
+      <div className="art-row">
+        <UmaArt cardId={candidate.card_id} name={cardName(candidate.uma, candidate.card_id)} />
+        <div className="run-text">
+          <strong>{title}</strong>
+          <span className="small muted">{cardName(candidate.uma, candidate.card_id, 'uma')}</span>
+          {about && <span className="small muted">{about}</span>}
+        </div>
+      </div>
+      <div className="run-actions">
+        <a className="button" href={href} aria-label={`Lancer la run : ${named}`}>Lancer la run</a>
+        <a className="button" href={`${href}/skills`} aria-label={`Acheter les skills : ${named}`}>Acheter les
+          skills</a>
+      </div>
+    </li>
+  );
+}
+
+function PrepNow({ tree }) {
+  const runs = (tree.candidates || []).flatMap((candidate) => (candidate.runs || [])
+    .map((run) => ({ run, candidate })));
+  const titles = runTitles(runs.map((r) => r.run));
+  const id = `prep-title-${tree.id}`;
+  return (
+    <section className="panel prep-now" aria-labelledby={id}>
+      <span className="eyebrow">Préparation {prepStateLabel(tree)}</span>
+      <h2 id={id}><a href={`#/preps/${tree.id}`}>{prepTitle(tree)}</a></h2>
+      <p className="target">
+        {targetLine(tree.target)}
+        {tree.target?.cm?.end_at && <> · jusqu'au {formatDay(tree.target.cm.end_at)}</>}
+      </p>
+      {runs.length ? (
+        <ul className="run-links" aria-label="Runs planifiées">
+          {runs.map(({ run, candidate }, i) => (
+            <RunCard key={run.id} run={run} title={titles[i]} candidate={candidate} prepId={tree.id} />
+          ))}
+        </ul>
+      ) : <p className="small muted">Aucune run planifiée dans cette préparation.</p>}
+      <p className="prep-foot">Modifiée le {formatDate(tree.updated_at)}</p>
+    </section>
+  );
+}
+
+// Préparations en cours, la plus récemment modifiée d'abord ; sans aucune, le dernier brouillon.
+function CurrentPreps() {
   const load = useLoad(async () => {
-    const list = await bridge.list(PREP_KIND, {}, 0, 50);
-    const open = (list.items || []).filter((p) => PREP_OPEN_STATES.includes(p.state))
-      .sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
-    const tree = open.length ? await bridge.get(PREP_KIND, open[0].id) : null;
-    return { open, tree };
+    const byState = (state, limit) => bridge.list(PREP_KIND, { state, sort: 'updated_at' }, 0, limit);
+    let list = await byState('in_progress', PREPS_SHOWN);
+    if (!list.items?.length) list = await byState('draft', 1);
+    const items = list.items || [];
+    const trees = await Promise.all(items.map((p) => bridge.get(PREP_KIND, p.id)));
+    return { trees, others: (list.total || 0) - items.length };
   }, []);
   if (load.error) return <ErrorBox error={load.error} onRetry={load.reload} />;
   if (load.loading && !load.data) return <section className="panel"><Loading /></section>;
-  const { open, tree } = load.data;
-  if (!tree) {
+  const { trees, others } = load.data;
+  if (!trees.length) {
     return (
       <section className="panel prep-now" aria-labelledby="prep-title">
         <span className="eyebrow">Préparation</span>
@@ -37,40 +90,11 @@ function CurrentPrep() {
       </section>
     );
   }
-  const runs = (tree.candidates || []).flatMap((c) => (c.runs || []).map((r) => ({ ...r, candidate: c })));
-  const others = open.length - 1;
   return (
-    <section className="panel prep-now" aria-labelledby="prep-title">
-      <span className="eyebrow">Préparation {prepStateLabel(tree)}</span>
-      <h2 id="prep-title"><a href={`#/preps/${tree.id}`}>{prepTitle(tree)}</a></h2>
-      <p className="target">
-        {targetLine(tree.target)}
-        {tree.target?.cm?.end_at && <> · jusqu'au {formatDay(tree.target.cm.end_at)}</>}
-      </p>
-      {runs.length ? (
-        <ul className="run-links" aria-label="Runs planifiées">
-          {runs.map((r) => (
-            <li key={r.id}>
-              <a href={`#/preps/${tree.id}/run/${r.id}`}>
-                <UmaArt cardId={r.candidate.card_id} name={cardName(r.candidate.uma, r.candidate.card_id)} />
-                <span className="run-text">
-                  <strong>{r.label || `Run ${r.id}`}</strong>
-                  <span className="small muted">
-                    {cardName(r.candidate.uma, r.candidate.card_id, 'uma')}
-                    {r.kind === 'parent' ? ' · parent' : ''}
-                    {' · '}{r.veterans_total ?? r.veterans?.length ?? 0} vétéran(s)
-                  </span>
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : <p className="small muted">Aucune run planifiée dans cette préparation.</p>}
-      <p className="prep-foot">
-        <a href="#/preps">{others > 0 ? `${others} autre(s) préparation(s) en cours` : 'Toutes les préparations'}</a>
-        {' · '}modifiée le {formatDate(tree.updated_at)}
-      </p>
-    </section>
+    <>
+      {trees.map((tree) => <PrepNow key={tree.id} tree={tree} />)}
+      {others > 0 && <p className="muted small"><a href="#/preps">{others} autre(s) préparation(s)</a></p>}
+    </>
   );
 }
 
@@ -247,7 +271,7 @@ export default function Home({ user }) {
     <>
       <PageHead title={`Bonjour ${user.display_name || user.username}`}
         subtitle={`${today.charAt(0).toUpperCase()}${today.slice(1)}`} />
-      <CurrentPrep />
+      <CurrentPreps />
       <Alerts roster={roster.data} reference={reference.data} />
       <Pins />
       <Freshness roster={roster} reference={reference} isAdmin={user.role === 'admin'} />
