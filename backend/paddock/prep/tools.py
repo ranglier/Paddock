@@ -123,6 +123,7 @@ def run_compare(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 ID = {"type": "integer", "minimum": 1}
 REVISION = {"type": "integer", "minimum": 1, "description": "révision du nœud lue par get (contrôle de concurrence)"}
+DATE_HELP = "date ISO : AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ"
 TARGET_SCHEMA = {
     "type": "object", "description": "cible libre ; en modification, chaque clé fournie remplace, null efface",
     "properties": {
@@ -134,7 +135,8 @@ TARGET_SCHEMA = {
         "season": {"type": ["string", "null"], "enum": [*model.SEASONS, None]},
         "weather": {"type": ["string", "null"], "enum": [*model.WEATHERS, None]},
         "ground_condition": {"type": ["string", "null"], "enum": [*model.GROUND_CONDITIONS, None]},
-        "start_at": {"type": ["string", "null"]}, "end_at": {"type": ["string", "null"]},
+        "start_at": {"type": ["string", "null"], "description": DATE_HELP},
+        "end_at": {"type": ["string", "null"], "description": DATE_HELP},
         "date_status": {"type": ["string", "null"], "enum": [*model.DATE_STATUSES, None]},
     },
     "additionalProperties": False,
@@ -237,10 +239,12 @@ borrowed.
 d'achat, entier), reason, skills: [{{skill_id, note}}]}}.
 - parents : {{owned: {{veteran_id}}, borrowed: {{lender_id (identifiant du prêteur, chiffres), card_id, \
 description}}}} ; chaque clé facultative. En lecture, borrowed.lender donne le nom du prêteur et le score de son \
-parent partagé (relevé gardé de uma.moe, fait par calc affinity avec borrowed) : ne pas les recopier dans description.
+parent partagé (relevé gardé de uma.moe, fait par calc affinity avec borrowed ou par parent_search) : ne pas les \
+recopier dans description.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
-weather, ground_condition, start_at, end_at, date_status estimated|confirmed}}, state draft|in_progress|done, notes.
+weather, ground_condition, start_at, end_at (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ), date_status \
+estimated|confirmed}}, state draft|in_progress|done, notes.
 Rattachement : prep_attach_veteran {{run_id, veteran_id, label candidate|reserve|discarded, note}} ; run_compare \
 confronte les vétérans rattachés aux cibles et à la règle.
 Équipe (team dans get d'une préparation) : déduite, sans saisie. members : les trois premières candidates (ordre \

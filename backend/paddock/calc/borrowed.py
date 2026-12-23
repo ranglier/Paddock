@@ -175,10 +175,12 @@ def from_umamoe(conn: sqlite3.Connection, record: dict[str, Any] | None,
         missing.append("victoires du parent emprunté")
     if remote.is_stale(record):
         notes.append(f"Relevé de plus de {remote.FRESH_FOR.days} jours : nouveau relevé sur demande (refresh).")
+    from_search = record.get("route") == umamoe.SEARCH_ROUTE
     provenance = {
-        "source": "umamoe", "source_label": remote.SOURCE_LABEL, "status": remote.STATUS,
-        "status_label": STATUSES[remote.STATUS], "date": when, "date_meaning": "date du relevé sur uma.moe",
-        "url": umamoe.BASE_URL + umamoe.PROFILE_ROUTE.format(account_id=record["lender_id"]),
+        "source": "umamoe", "source_label": remote.source_label(record), "status": remote.STATUS,
+        "status_label": STATUSES[remote.STATUS], "date": when,
+        "date_meaning": "date de la recherche sur uma.moe" if from_search else "date du relevé sur uma.moe",
+        "url": None if from_search else umamoe.BASE_URL + umamoe.PROFILE_ROUTE.format(account_id=record["lender_id"]),
         "route_documented": True, "fields_documented": False,
         "card_id": record["card_id"], "grandparent_card_ids": [record.get("left_card_id"),
                                                                record.get("right_card_id")],
@@ -375,8 +377,5 @@ def from_search_record(conn: sqlite3.Connection, record: Any, requested_at: str)
         parsed = remote.parse_inheritance(record.get("inheritance"), lender or None)
     except remote.ShapeError as exc:
         return f"résultat de forme inattendue ({exc})"
-    outcome = from_umamoe(conn, {"lender_id": lender, "outcome": "ok", "fetched_at": requested_at, **parsed}, None)
-    if isinstance(outcome, tuple):
-        outcome[1]["url"] = None
-        outcome[1]["date_meaning"] = "date de la recherche sur uma.moe"
-    return outcome
+    return from_umamoe(conn, {"lender_id": lender, "outcome": "ok", "fetched_at": requested_at,
+                              "route": umamoe.SEARCH_ROUTE, **parsed}, None)

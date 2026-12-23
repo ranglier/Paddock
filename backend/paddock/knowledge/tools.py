@@ -364,11 +364,14 @@ def notes_to_review(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     return {"items": [_note_out(n, conn=ctx.conn) for n in page], "total": len(queue)}
 
 
+LINK_KEY_HELP = ("identifiant selon type : skill = id du kind skill ; uma = id du kind uma (carte) ou chara_id (kind "
+                 "character) ; support_card = id du kind support_card ; cm = id du kind cm ; track = track_id de "
+                 "l'hippodrome (bloc course de cm_brief) ; general = clé libre courte")
 OBJECTS_SCHEMA = {
     "type": "array", "maxItems": MAX_OBJECTS,
     "items": {"type": "object", "required": ["type", "key"], "properties": {
         "type": {"type": "string", "enum": list(model.OBJECT_TYPES)},
-        "key": {"type": ["string", "integer"], "description": "identifiant du jeu ou clé libre"}}},
+        "key": {"type": ["string", "integer"], "description": LINK_KEY_HELP}}},
 }
 STATUS_HELP = "verified_in_game (vérifié en jeu), document, guide, heuristic (heuristique)"
 
@@ -426,7 +429,8 @@ register_tool(Tool(
         "id": {"type": "integer"}, "base_updated_at": {"type": "string"},
         "text": {"type": "string"}, "title": {"type": "string"},
         "status": {"type": "string", "enum": list(model.STATUSES)},
-        "source_label": {"type": "string"}, "source_url": {"type": "string"}, "source_date": {"type": "string"},
+        "source_label": {"type": "string"}, "source_url": {"type": "string"},
+        "source_date": {"type": "string", "description": "AAAA-MM-JJ"},
         "links": OBJECTS_SCHEMA}},
     handler=note_update, write=True,
 ))
@@ -453,7 +457,8 @@ register_tool(Tool(
     description="Notes du compte à revoir (proposées, à corriger, signalées, trop anciennes), d'abord celles liées "
                 "au contexte donné (un CM et des objets). À proposer au joueur en début de préparation.",
     input_schema={"type": "object", "properties": {
-        "context": {"type": "object", "properties": {"cm": {"type": ["string", "integer"]},
+        "context": {"type": "object", "properties": {"cm": {"type": ["string", "integer"],
+                                                            "description": "id du CM (kind cm)"},
                                                      "objects": OBJECTS_SCHEMA}},
         "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}},
     handler=notes_to_review,

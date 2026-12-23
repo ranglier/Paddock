@@ -32,3 +32,32 @@ class GuideTest(unittest.TestCase):
     def test_section_registration(self) -> None:
         with self.assertRaises(ValueError):
             toolkit.register_guide_section("Préparations : formats des champs", "doublon")
+
+
+class ParameterFormatTest(unittest.TestCase):
+    """Formats qu'un Claude ne peut pas deviner : écrits dans le schéma de l'outil lui-même."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        load_domains()
+
+    @staticmethod
+    def prop(tool: str, *path: str) -> dict:
+        node = toolkit.TOOLS[tool].input_schema
+        for key in path:
+            node = node["items"] if key == "[]" else node["properties"][key]
+        return node
+
+    def test_note_link_keys_say_which_identifier(self) -> None:
+        for tool, path in (("note_create", ("links", "[]", "key")), ("notes_for", ("objects", "[]", "key")),
+                           ("notes_to_review", ("context", "objects", "[]", "key"))):
+            text = self.prop(tool, *path)["description"]
+            for word in ("kind skill", "kind cm", "track_id", "general"):
+                self.assertIn(word, text, tool)
+        self.assertIn("kind cm", self.prop("notes_to_review", "context", "cm")["description"])
+
+    def test_dates_and_styles_have_their_format(self) -> None:
+        self.assertIn("AAAA-MM-JJ", self.prop("note_update", "source_date")["description"])
+        for key in ("start_at", "end_at"):
+            self.assertIn("AAAA-MM-JJ", self.prop("prep_create", "target", key)["description"])
+        self.assertIn("front", self.prop("cm_brief", "target", "style")["description"])

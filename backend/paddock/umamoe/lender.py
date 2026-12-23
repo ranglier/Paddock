@@ -7,6 +7,11 @@ sont sérialisées par le service d'après son code (modèle Inheritance, commit
 figurent pas dans le schéma : champs non documentés, susceptibles de changer. Correspondance déduite du code du
 site : left = position 10, right = position 20 de la lignée du parent partagé ; identifiants = card_id.
 
+Relevé tiré d'une recherche (keep_search_records) : chaque résultat de /api/v3/search porte le même schéma
+Inheritance (cartes du parent et de ses deux parents, victoires non documentées) ; il est gardé dans la même table,
+par compte, avec route = /api/v3/search et la date de la recherche, et sert ensuite sans appel (fiche de run, calc
+affinity). Il ne remplace pas un relevé conforme du même parent qui connaît plus de victoires.
+
 Sobriété : un appel par prêteur et par compte au plus ; la réponse (conforme ou non) est gardée ; nouvel appel
 seulement sur demande explicite (refresh). Plafonds et garde-fous : ceux du client (paddock.umamoe.client).
 Une liste de victoires vide ou absente est traitée comme inconnue : le service la renvoie vide quand sa base de
@@ -33,6 +38,8 @@ log = logging.getLogger("paddock.umamoe")
 
 TRANSPORT: http.Transport = http.urllib_transport
 SOURCE_LABEL = "uma.moe, profil public du prêteur (données communautaires, à citer)"
+SEARCH_LABEL = "uma.moe, résultat de la recherche de parents (données communautaires, à citer)"
+LENDER_MAX_DIGITS = 20
 STATUS = "guide"
 FRESH_FOR = timedelta(days=7)
 RETRY_AFTER_FAILURE = timedelta(days=1)
@@ -137,6 +144,11 @@ def read_cached(conn: sqlite3.Connection, account_id: int, lender: str) -> dict[
     return _record(row) if row is not None else None
 
 
+def source_label(record: dict[str, Any]) -> str:
+    """Libellé de la source d'un relevé : profil public, ou résultat d'une recherche de parents."""
+    return SEARCH_LABEL if record.get("route") == umamoe.SEARCH_ROUTE else SOURCE_LABEL
+
+
 def identity(record: dict[str, Any] | None, card_id: int | None = None) -> dict[str, Any] | None:
     """Nom du prêteur et score de son parent partagé, tirés d'un relevé gardé, avec source, statut et date.
     None sans relevé conforme, sans l'une ni l'autre valeur, ou si le prêteur partage une autre carte que card_id
@@ -148,7 +160,7 @@ def identity(record: dict[str, Any] | None, card_id: int | None = None) -> dict[
     if record.get("trainer_name") is None and record.get("parent_rank") is None:
         return None
     return {"name": record.get("trainer_name"), "parent_rank": record.get("parent_rank"), "source": "umamoe",
-            "source_label": SOURCE_LABEL, "status": STATUS, "status_label": STATUSES[STATUS],
+            "source_label": source_label(record), "status": STATUS, "status_label": STATUSES[STATUS],
             "date": record["fetched_at"]}
 
 
@@ -168,13 +180,17 @@ def retry_allowed(record: dict[str, Any], now: datetime | None = None) -> bool:
 
 def _store(db_path: Path, account_id: int, record: dict[str, Any]) -> None:
     with db.transaction(db_path) as conn:
-        conn.execute(
-            "INSERT OR REPLACE INTO umamoe_lender_parents (account_id, lender_id, outcome, card_id, left_card_id, "
-            "right_card_id, wins_json, message, route, http_status, fetched_at, trainer_name, parent_rank) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            (account_id, record["lender_id"], record["outcome"], record["card_id"], record["left_card_id"],
-             record["right_card_id"], json.dumps(record["wins"]), record["message"], record["route"],
-             record["http_status"], record["fetched_at"], record.get("trainer_name"), record.get("parent_rank")))
+        _write(conn, account_id, record)
+
+
+def _write(conn: sqlite3.Connection, account_id: int, record: dict[str, Any]) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO umamoe_lender_parents (account_id, lender_id, outcome, card_id, left_card_id, "
+        "right_card_id, wins_json, message, route, http_status, fetched_at, trainer_name, parent_rank) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (account_id, record["lender_id"], record["outcome"], record["card_id"], record["left_card_id"],
+         record["right_card_id"], json.dumps(record["wins"]), record["message"], record["route"],
+         record["http_status"], record["fetched_at"], record.get("trainer_name"), record.get("parent_rank")))
 
 
 def fetch(db_path: Path, account_id: int, lender: str, *, transport: http.Transport | None = None,
@@ -217,3 +233,41 @@ def fetch(db_path: Path, account_id: int, lender: str, *, transport: http.Transp
                 record.update(parsed, outcome="ok")
     _store(db_path, account_id, record)
     return record
+
+
+def _known_wins(wins: dict[str, Any] | None) -> int:
+    return sum(1 for value in (wins or {}).values() if value is not None)
+
+
+def _search_record(item: Any, fetched_at: str) -> dict[str, Any] | None:
+    """Relevé d'un résultat de recherche, ou None si le résultat est hors forme (rien n'en est gardé)."""
+    if not isinstance(item, dict):
+        return None
+    lender = str(item.get("account_id") or "").strip()
+    if not (lender.isascii() and lender.isdigit() and len(lender) <= LENDER_MAX_DIGITS):
+        return None
+    try:
+        parsed = parse_inheritance(item.get("inheritance"), lender)
+    except ShapeError:
+        return None
+    return {"lender_id": lender, "outcome": "ok", **parsed, "trainer_name": _name(item.get("trainer_name")),
+            "message": "", "route": umamoe.SEARCH_ROUTE, "http_status": 200, "fetched_at": fetched_at}
+
+
+def keep_search_records(db_path: Path, account_id: int, items: list[Any], fetched_at: str) -> int:
+    """Garde, pour ce compte, le relevé de lignée de chaque prêteur d'une recherche ; renvoie le nombre gardé.
+    Un relevé conforme existant du même parent (mêmes trois cartes) qui connaît plus de victoires est conservé."""
+    kept = 0
+    with db.transaction(db_path) as conn:
+        for item in items:
+            record = _search_record(item, fetched_at)
+            if record is None:
+                continue
+            current = read_cached(conn, account_id, record["lender_id"])
+            same = current is not None and current["outcome"] == "ok" and all(
+                current[k] == record[k] for k in ("card_id", "left_card_id", "right_card_id"))
+            if same and _known_wins(current["wins"]) > _known_wins(record["wins"]):
+                continue
+            _write(conn, account_id, record)
+            kept += 1
+    return kept

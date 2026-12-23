@@ -45,18 +45,86 @@ et, par `card_data.available_skill_set_id`, l'uma.
 
 ## Recherche de parents sur uma.moe
 
-L'outil `parent_search` interroge `GET https://uma.moe/api/v3/search` avec les filtres documentés par la définition
-d'API de uma.moe (personnages, sparks, étoiles…). Il renvoie au plus 20 résultats, l'adresse de la requête à citer et
-sa date, et le statut « guide » (données communautaires, jamais « vérifié »). L'identifiant de joueur des prêteurs
-trouvés est renvoyé (il sert à les ajouter dans le jeu) mais n'est pas stocké. Les filtres `trainer_id` et
-`trainer_name` ne sont pas proposés : l'identifiant du compte du joueur n'est jamais envoyé ni stocké. Une seule page
-par appel : une autre page se demande explicitement (`page`). Sans clé, ou recherche coupée par un administrateur,
-l'outil renvoie une erreur qui mène à **Administration > Réglages** (section uma.moe).
+L'outil `parent_search` interroge `GET https://uma.moe/api/v3/search`. Il renvoie au plus 20 résultats, l'adresse de
+la requête à citer et sa date, et le statut « guide » (données communautaires, jamais « vérifié »). Les filtres
+`trainer_id` et `trainer_name` ne sont pas proposés : l'identifiant du compte du joueur n'est jamais envoyé. Une seule
+page par appel : une autre page se demande explicitement (`page`, à partir de 0). Sans clé, ou recherche coupée par
+un administrateur, l'outil renvoie une erreur qui mène à **Administration > Réglages** (section uma.moe).
+
+### Format des filtres et de la réponse
+
+Sources : définition d'API (`openapi.yaml`) et code du dépôt `uma-moe/umamoe-backend` (commit `cca2aad` du
+17 décembre 2026 : `src/handlers/search.rs`, `src/models/inheritance.rs`, `src/handlers/sharing.rs`), code du dépôt
+`uma-moe/umamoe-frontend` (commit `6e3f8e3` du 18 décembre 2026 : `src/lib/inheritance/search/inheritance-search.ts`,
+`src/lib/inheritance/sparks/inheritance-factors.ts` et son test, `src/lib/game-data/factors/factors.ts`). Ces
+dépôts n'ont pas de fichier de licence : rien n'en est copié, le format est décrit ici. La définition d'API décrit
+mal les étincelles (« character IDs ») : le code fait foi. Le code lu est la base de secours de la recherche ; le
+service de recherche principal de uma.moe n'est pas public.
+
+Statuts ci-dessous : **établi** (lu dans le code), **observé** (un appel réel, le 20 décembre 2026), **non vérifié**.
+
+Étincelles (établi) : une valeur vaut « identifiant de base du facteur » × 10 + étoiles ; identifiant de base =
+valeur // 10, étoiles = valeur % 10 (frontend `decodeFactor`, backend `format_sparks_summary`). L'identifiant de base
+finit par 0 ; pour 1 à 3 étoiles, la valeur est l'identifiant du facteur dans `master.mdb` (kind `factor` de Paddock,
+`id`) : test du frontend `decodeFactor(109)` = identifiant de base 10 à 9 étoiles, que le référentiel de Paddock
+porte en facteurs 101 à 103 ; observé pour `3303` (groupe 33, 3 étoiles), accepté par le service.
+
+| Champ de la réponse | Sens | Statut |
+|---|---|---|
+| `main_blue_factors`, `main_pink_factors`, `main_green_factors` | facteur propre du parent partagé (un entier, 0 = aucun) | établi |
+| `main_white_factors` | facteurs blancs propres du parent partagé | établi |
+| `blue_sparks`, `pink_sparks`, `green_sparks`, `white_sparks` | lignée : le parent et ses deux parents, regroupés par facteur, étoiles additionnées (1 à 9) | établi (test du frontend : `blue_sparks [109]` avec `main`, `left`, `right` à 103) |
+| `left_*_factors`, `right_*_factors` | facteurs propres des deux parents ; absents du schéma et de la base de secours | établi (modèle), présence non vérifiée |
+| `main_parent_id`, `parent_left_id`, `parent_right_id` | cartes d'uma (`card_id`) ; 0 = absent | établi |
+| `total` | chaîne : nombre, ou `over 10000` au-delà de 10 000 résultats d'une recherche filtrée | établi (schéma et code) |
+| `affinity_score` | affinité calculée par uma.moe pour `player_chara_id` (ou `desired_main_chara_id`) | établi ; formule non relue |
+| `parent_rank`, `parent_rarity`, `win_count`, `white_count` | valeurs du service | sens en jeu non vérifié |
+
+| Filtre | Format | Statut |
+|---|---|---|
+| `main_parent_id`, `exclude_main_parent_id`, `parent_id`, `exclude_parent_id` | cartes d'uma ; plusieurs = OU | établi |
+| `parent_left_id`, `parent_right_id` | comparés aux deux côtés, comme `parent_id` | établi |
+| `blue_sparks`… `white_sparks` | chaînes ; chaque chaîne = groupe de valeurs séparées par des virgules (OU), chaînes en ET ; total de la lignée 1 à 9 ; joker `1` à `9` = n'importe quel facteur avec ce total | établi ; joker étendu aux seuls identifiants de base 1 à 100 (les bleues) dans la base de secours |
+| `main_parent_blue_sparks`… `main_parent_white_sparks`, `main_white_factors` | mêmes groupes, facteur propre, 1 à 3 étoiles ; joker `1` à `3` = au moins ce nombre d'étoiles | établi |
+| `blue_sparks_9star`… | une valeur 109 à 609 dans le champ | établi ; utile pour les bleues seulement (non vérifié pour les autres) |
+| `optional_white_sparks`, `optional_main_white_factors` | identifiants de base ; au moins un présent, puis tri `white_sparks_score` | établi |
+| `min_main_blue_factors`… | compare la valeur codée, pas un nombre | établi |
+| `min_*_stars_sum`, `max_*_stars_sum` | somme des étoiles de la lignée dans la couleur | établi |
+| `parent_rank`, `parent_rarity` | inversés dans le code : `parent_rank` filtre `parent_rarity`, `parent_rarity` filtre `parent_rank - 1` | établi |
+| `sort_by` | `affinity_score` (défaut, aussi pour une valeur inconnue), `win_count`, `white_count`, `parent_rank`, `last_updated`, `follower_num`, `trending`, `main_*_factors`, `main_white_count`, `white_sparks_score`, `main_white_factors_score`, `experience`, `limit_break_count` | établi ; `*_stars_sum` envoyés par le site, non vérifiés |
+| `sort_order` | `desc` par défaut, `asc` par défaut pour `follower_num` | établi |
+| `search_type` | n'entre que dans la clé de cache de la base de secours | établi ; effet sur le service principal non vérifié |
+| `max_follower_num` | 999 par défaut (prêteur qui accepte encore des amis) | établi |
+| `player_chara_id_2` | lu mais inutilisé par la base de secours | non vérifié |
+
+Contrôles de Paddock avant l'appel (`paddock.umamoe.factors.check_filter`) : chiffres et virgules seulement, chiffre
+d'étoiles de 1 à 3 (facteur propre) ou de 1 à 9 (lignée), pas de joker pour les blanches, identifiants de base
+finissant par 0 ; sinon erreur avec le format attendu, et aucun appel n'est dépensé.
+
+### Réponse de `parent_search`
+
+Par résultat : `trainer_id` (identifiant du prêteur), `inheritance` (valeurs brutes, listes bornées à 30), `cards`
+(`main`, `left`, `right` : carte nommée par le référentiel, `null` si 0, `unknown` si le référentiel ne la connaît
+pas), `sparks` (`own`, `lineage`, et `left`, `right` si le service les renvoie ; chaque étincelle : `color`, `value`
+brute, `name`, `stars`, `unknown` si le facteur est absent du référentiel), `affinity` avec `affinity_with`. Le nom
+d'un facteur se lit sur une ligne du référentiel dont l'identifiant a le même identifiant de base. Bloc `reference` :
+date du référentiel utilisé.
 
 Option `affinity_with {trainee_card_id, parent_id}` : chaque résultat reçoit l'affinité du trio (uma, vétéran
 possédé, parent partagé du résultat), calculée sans autre appel. Les victoires (`main_win_saddles`,
-`left_win_saddles`, `right_win_saddles`) sont désormais rendues : elles ne figurent pas dans le schéma OpenAPI et
-la base de secours du service les renvoie vides ; vide = inconnu, d'où une fourchette.
+`left_win_saddles`, `right_win_saddles`) ne figurent pas dans le schéma OpenAPI et la base de secours du service ne
+les sélectionne pas ; vide = inconnu, d'où une fourchette.
+
+### Relevé de lignée gardé
+
+Chaque résultat conforme est gardé pour le compte dans `umamoe_lender_parents` (même table que le relevé du profil,
+`route = /api/v3/search`, date de la recherche) : cartes du parent et de ses deux parents, victoires si connues,
+pseudonyme du prêteur et `parent_rank`. La fiche de run et `calc affinity` résolvent ensuite ce prêteur sans appel ;
+les champs gardés sont exactement ceux qui servent déjà à l'affinité de `affinity_with`. Mêmes règles que le profil :
+par compte, 7 jours de fraîcheur, `refresh: true` pour un nouveau relevé du profil. Un relevé conforme du même parent
+(mêmes trois cartes) qui connaît plus de victoires n'est pas remplacé. L'identifiant du prêteur est donc stocké
+(règle du dépôt : celui des prêteurs l'est) ; si le joueur retrouve son propre parent dans les résultats, son
+identifiant l'est aussi, sans que Paddock puisse le savoir.
 
 ## Parent emprunté : profil du prêteur sur uma.moe
 
@@ -94,7 +162,8 @@ Garde-fous :
 - le nom du prêteur et le score du parent partagé sont gardés avec le relevé (migration 020) et montrés dans la
   fiche de run pour retrouver le parent dans le jeu ; une valeur absente ou hors forme vaut « inconnue » et ne fait
   pas rejeter le relevé ; un relevé antérieur à la migration ne les a pas : `refresh: true` les ajoute (un appel) ;
-- `cm_brief`, la fiche de run et `parent_search` n'appellent jamais cette route ; aucun appel en boucle ;
+- `cm_brief`, la fiche de run et `parent_search` n'appellent jamais cette route (`parent_search` garde seulement les
+  relevés tirés de sa propre réponse) ; aucun appel en boucle ;
 - plafonds, hôte, absence de redirection et secret de la clé : ceux du client (ci-dessous) ; le journal note la
   route sans l'identifiant (`/api/v4/user/profile/{account_id}`) ;
 - données marquées source uma.moe, date du relevé, statut `guide`, et la mention « champs non documentés, peuvent
