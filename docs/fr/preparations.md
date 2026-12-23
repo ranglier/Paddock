@@ -13,6 +13,8 @@
 - `get` d'une préparation renvoie le bloc `team` : l'équipe déduite des rattachements (section « Bloc team »).
 - Chaque run détaillée porte le bloc `deck_check` : contrôles du deck faits de constats, en entier par `get` de
   `run:<id>`, résumé dans `get` d'une préparation (section « Bloc deck_check »).
+- `parents.borrowed` : prêteurs structurés (`lender_name`, `score`, `alternates`, `chosen_lender_id`), sans migration :
+  la colonne `parents_json` les porte, une run déjà enregistrée se lit telle quelle (section « Prêteurs »).
 
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
@@ -81,6 +83,7 @@ ne la donne pour une course). Une catégorie fournie explicitement l'emporte.
 | `notes`, `reasons`, raison d'un achat | 10 000 caractères |
 | note d'un rattachement, note d'un skill acheté, description d'un parent emprunté | 2 000 caractères |
 | deck | 6 cartes au plus, sans doublon |
+| prêteurs remplaçants d'une run (`alternates`) | 10 au plus, note de 500 caractères |
 | règle de conservation | 20 conditions au plus, 50 skills par liste |
 | achats | 20 catégories au plus, 50 skills par catégorie |
 | cibles de stats | entiers de 0 à 3 000 |
@@ -248,7 +251,13 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
   ],
   "parents": {
     "owned": {"veteran_id": 5001, "veteran": "<résumé de vétéran>"},
-    "borrowed": {"lender_id": "123456789012", "card_id": 100201, "description": "3 étoiles Stamina, 3 étoiles Medium"},
+    "borrowed": {"lender_id": "123456789012", "lender_name": "Dresseur factice", "card_id": 900201, "score": 18000,
+                 "uma": {"name": "[Iron Test] Beta Comet", "title": "[Iron Test]"}, "lender": null,
+                 "description": "3 étoiles Stamina, 3 étoiles Medium",
+                 "alternates": [{"lender_id": "123456789013", "lender_name": "Autre factice", "card_id": 900101,
+                                 "score": 17000, "affinity": 151, "note": "si le premier est plein",
+                                 "uma": {"…": "…"}, "lender": null}],
+                 "chosen_lender_id": "123456789013"},
     "affinity": {"available": true, "exact": true, "value": 172, "min": 172, "max": 172,
                  "rank_certain": 3, "symbol_certain": "double cercle", "rank_possible_max": 3,
                  "symbol_possible_max": "double cercle", "status": "verified_in_game",
@@ -267,12 +276,8 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
 - `stat_targets` : seules les stats renseignées.
 - `purchases` : triés par `rank`, puis dans l'ordre saisi.
 - `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
-  dans la base. `parents.borrowed.card_id` (facultatif) : carte du parent emprunté, utile quand le prêteur en a
-  prêté plusieurs. `parents.borrowed.lender` (lecture seule, jamais à renvoyer en écriture) : nom du prêteur
-  (`name`) et score de son parent partagé (`parent_rank`), pour le retrouver dans le jeu, avec `source`, `status`
-  (`guide`) et `date` du relevé ; tirés du relevé gardé de uma.moe (`docs/fr/veille.md`), sans appel réseau ; `null`
-  sans relevé, ou si le prêteur partage aujourd'hui une autre carte que `card_id`.
-- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent emprunté), calculée sans appel réseau
+  dans la base. Contenu de `parents.borrowed` : section « Prêteurs » ci-dessous.
+- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent du prêteur principal), calculée sans appel réseau
   (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
   `{"available": false, "missing": [...]}` si un élément manque. Si des victoires manquent : `exact: false`,
   `value: null`, fourchette `min` / `max`, palier sûr `rank_certain` et palier possible `rank_possible_max`.
@@ -281,6 +286,31 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
 - Noms (`name`, `title`, `type_label`, `factor_name`, `scenario`) : traduits par le référentiel s'il est chargé,
   sinon `null`. `name` est le nom complet du référentiel (pour une carte, il comprend la tenue, comme
   `[Dawn Test] Alpha Runner`), `title` la tenue seule.
+
+### Prêteurs (`parents.borrowed`)
+
+| Champ | Sens |
+|---|---|
+| `lender_id` | identifiant du prêteur principal, à saisir dans le jeu (texte de 1 à 20 chiffres) |
+| `lender_name` | nom du dresseur, tel qu'affiché dans le jeu (200 caractères) |
+| `card_id` | uma du parent emprunté (carte), utile aussi quand le prêteur en a prêté plusieurs |
+| `score` | score du parent dans le jeu (entier) : c'est par lui qu'on le retrouve |
+| `description` | texte libre (étincelles, remarques) |
+| `alternates` | remplaçants, dans l'ordre d'essai (champs : `lender_id`, `card_id`, `score`, `affinity`, `note`…) |
+| `chosen_lender_id` | prêteur réellement utilisé : le principal ou l'un des remplaçants, refusé sinon |
+
+- Tout est facultatif, sauf `lender_id` d'un remplaçant. Un champ absent ou `null` n'est pas stocké et n'apparaît pas
+  en lecture : une run enregistrée avant ces champs garde sa forme (`lender_id`, `description`).
+- Un prêteur ne figure qu'une fois (principal et remplaçants confondus).
+- En lecture seulement, sur le principal et chaque remplaçant : `uma` (nom de la carte, `null` si inconnue) et `lender`
+  (nom du prêteur `name` et score de son parent partagé `parent_rank`, avec `source`, `status` `guide` et `date`,
+  tirés du relevé gardé de uma.moe, `docs/fr/veille.md`, sans appel réseau ; `null` sans relevé, ou si le prêteur
+  partage aujourd'hui une autre carte que `card_id`). Ces deux blocs sont tolérés au retour et jamais stockés.
+- Remplaçant : `lender_id`, `lender_name`, `card_id`, `score`, `affinity` (entier de 0 à 999), `note`. `affinity` est
+  une valeur saisie (résultat de `calc affinity` ou de `parent_search`), pas un calcul
+  de la lecture ; `parents.affinity` et le fait `borrowed_parent` du contrôle de deck portent sur le principal.
+- Ces identifiants ne sont visibles que du compte qui les a saisis. Celui du compte de jeu du joueur n'est jamais
+  enregistré.
 
 ### Bloc `deck_check` (contrôles du deck d'une run)
 
@@ -524,8 +554,8 @@ vétéran peut être rattaché à plusieurs runs. Réponse : `{"item": <rattache
   quand le référentiel est chargé (au moins un import) ; sans référentiel, il est accepté tel quel.
 - Un vétéran (rattachement, parent possédé) doit appartenir au compte, toujours.
 - Une carte du deck en source `owned` doit figurer dans le roster du compte (sinon : la déclarer `borrowed`).
-- `lender_id` : identifiant de joueur du prêteur, chiffres seulement (texte de 1 à 20 chiffres). Visible du seul
-  compte qui l'a saisi.
+- Prêteurs : identifiants en chiffres seulement (texte de 1 à 20 chiffres), `chosen_lender_id` parmi le principal et
+  les remplaçants. Visibles du seul compte qui les a saisis.
 
 ### Règle de conservation
 

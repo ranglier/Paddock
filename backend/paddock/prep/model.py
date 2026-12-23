@@ -34,6 +34,10 @@ LONG = 10000
 NOTE = 2000
 DECK_MAX = 6
 PURCHASES_MAX = 20
+ALTERNATES_MAX = 10        # prêteurs remplaçants d'une run
+LENDER_NOTE = 500          # note d'un remplaçant
+PARENT_SCORE_MAX = 999_999
+AFFINITY_MAX = 999
 STAT_MAX = 3000
 # Bornes d'une préparation (essai de bout en bout : get n'était pas borné). Une run complète pèse 2 à 4 Ko, un
 # rattachement environ 0,7 Ko ; le connecteur refuse une réponse de plus de 80 000 octets (core/mcp.py).
@@ -162,6 +166,74 @@ def validate_purchases(conn: sqlite3.Connection, value: Any) -> list[dict[str, A
     return out
 
 
+# Blocs de lecture d'un prêteur (relevé gardé, nom de l'uma) : tolérés au retour d'une run relue, jamais stockés.
+LENDER_READ_KEYS = ("lender", "uma")
+LENDER_KEYS = ("lender_id", "lender_name", "card_id", "score")
+
+
+def _lender_id(value: Any, field: str) -> str | None:
+    text = "" if value is None else str(value).strip()
+    if text and not (text.isascii() and text.isdigit() and len(text) <= 20):
+        raise ToolError(f"{field} : identifiant de joueur en chiffres attendu (20 au plus)")
+    return text or None
+
+
+def _lender(value: Any, extra: tuple[str, ...], where: str) -> dict[str, Any]:
+    """Champs communs au prêteur principal et à un remplaçant ; seuls les champs renseignés sont gardés."""
+    if isinstance(value, dict):
+        value = {k: v for k, v in value.items() if k not in LENDER_READ_KEYS}
+    _known(value, (*LENDER_KEYS, *extra), where)
+    out: dict[str, Any] = {"lender_id": _lender_id(value.get("lender_id"), f"{where}.lender_id")}
+    name = common.text(value.get("lender_name"), f"{where}.lender_name", SHORT).strip()
+    if name:
+        out["lender_name"] = name
+    if value.get("card_id") is not None:
+        # Carte du parent emprunté : désigne le bon parent quand le prêteur en a partagé plusieurs.
+        out["card_id"] = common.integer(value["card_id"], f"{where}.card_id", 1)
+    if value.get("score") is not None:
+        out["score"] = common.integer(value["score"], f"{where}.score", 1, PARENT_SCORE_MAX)
+    return out
+
+
+def validate_borrowed(conn: sqlite3.Connection, value: Any) -> dict[str, Any]:
+    """Prêteur principal, remplaçants (alternates) et prêteur réellement utilisé (chosen_lender_id, l'un d'eux)."""
+    where = "parents.borrowed"
+    out = _lender(value, ("description", "alternates", "chosen_lender_id"), where)
+    out["description"] = common.text(value.get("description"), f"{where}.description", NOTE)
+    raw = value.get("alternates")
+    if raw is not None and not isinstance(raw, list):
+        raise ToolError(f"{where}.alternates : liste de remplaçants attendue")
+    if raw and len(raw) > ALTERNATES_MAX:
+        raise ToolError(f"{where}.alternates : {ALTERNATES_MAX} remplaçants au plus")
+    alternates = []
+    seen = {out["lender_id"]} - {None}
+    for n, item in enumerate(raw or [], start=1):
+        spot = f"{where}.alternates, remplaçant {n}"
+        entry = _lender(item, ("affinity", "note"), spot)
+        if entry["lender_id"] is None:
+            raise ToolError(f"{spot} : lender_id obligatoire (identifiant du prêteur, chiffres)")
+        if entry["lender_id"] in seen:
+            raise ToolError(f"{spot} : le même prêteur figure deux fois")
+        seen.add(entry["lender_id"])
+        if "card_id" in entry:
+            common.check_ref(conn, "uma", entry["card_id"])
+        if item.get("affinity") is not None:
+            entry["affinity"] = common.integer(item["affinity"], f"{spot}.affinity", 0, AFFINITY_MAX)
+        note = common.text(item.get("note"), f"{spot}.note", LENDER_NOTE)
+        if note.strip():
+            entry["note"] = note
+        alternates.append(entry)
+    if alternates:
+        out["alternates"] = alternates
+    chosen = _lender_id(value.get("chosen_lender_id"), f"{where}.chosen_lender_id")
+    if chosen:
+        if chosen not in seen:
+            raise ToolError(f"{where}.chosen_lender_id : ce prêteur n'est ni le principal ni un remplaçant ; "
+                            "l'ajouter d'abord à alternates")
+        out["chosen_lender_id"] = chosen
+    return out
+
+
 def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> dict[str, Any]:
     _known(value, ("owned", "borrowed"), "parents")
     out: dict[str, Any] = {"owned": None, "borrowed": None}
@@ -171,19 +243,7 @@ def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> d
         out["owned"] = {"veteran_id": common.require_veteran(conn, account_id, owned.get("veteran_id"))}
     borrowed = value.get("borrowed")
     if borrowed is not None:
-        # lender : bloc de lecture (nom du prêteur, score du parent), toléré au retour d'une run relue, jamais stocké.
-        borrowed = {k: v for k, v in borrowed.items() if k != "lender"} if isinstance(borrowed, dict) else borrowed
-        _known(borrowed, ("lender_id", "description", "card_id"), "parents.borrowed")
-        lender = borrowed.get("lender_id")
-        lender = "" if lender is None else str(lender).strip()
-        if lender and not (lender.isdigit() and len(lender) <= 20):
-            raise ToolError("parents.borrowed.lender_id : identifiant de joueur en chiffres attendu (20 au plus)")
-        out["borrowed"] = {"lender_id": lender or None,
-                           "description": common.text(borrowed.get("description"), "parents.borrowed.description",
-                                                      NOTE)}
-        if borrowed.get("card_id") is not None:
-            # Carte du parent emprunté : désigne le bon parent quand le prêteur en a partagé plusieurs.
-            out["borrowed"]["card_id"] = common.integer(borrowed["card_id"], "parents.borrowed.card_id", 1)
+        out["borrowed"] = validate_borrowed(conn, borrowed)
     return out
 
 
@@ -530,13 +590,21 @@ class Reader:
         }
 
     def borrowed_parent(self, lent: dict[str, Any] | None) -> dict[str, Any] | None:
-        """Parent emprunté de la run, complété par lender : nom du prêteur et score du parent partagé tirés du
-        relevé gardé de uma.moe (paddock.umamoe.lender.identity), sans appel réseau ; lender None sans relevé."""
+        """Parent emprunté de la run et ses remplaçants, chacun complété par uma (nom de la carte) et lender."""
         if not lent:
             return lent
+        out = self._lender(lent)
+        if lent.get("alternates"):
+            out["alternates"] = [self._lender(item) for item in lent["alternates"]]
+        return out
+
+    def _lender(self, lent: dict[str, Any]) -> dict[str, Any]:
+        """lender : nom du prêteur et score du parent partagé tirés du relevé gardé de uma.moe pour ce compte
+        (paddock.umamoe.lender.identity), sans appel réseau ; None sans relevé."""
         from paddock.umamoe import lender
         record = lender.read_cached(self.conn, self.account_id, lent["lender_id"]) if lent.get("lender_id") else None
-        return {**lent, "lender": lender.identity(record, lent.get("card_id"))}
+        return {**lent, "uma": self.names.uma(lent.get("card_id")),
+                "lender": lender.identity(record, lent.get("card_id"))}
 
     def parents_affinity(self, card_id: int | None, parents: dict[str, Any]) -> dict[str, Any] | None:
         """Affinité du trio de la run (paddock.calc.borrowed.trio), sans appel réseau ; None sans aucun parent."""
