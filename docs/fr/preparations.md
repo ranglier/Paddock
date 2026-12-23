@@ -279,9 +279,10 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
 - `purchases` : triés par `rank`, puis dans l'ordre saisi.
 - `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
   dans la base. Contenu de `parents.borrowed` : section « Prêteurs » ci-dessous.
-- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent du prêteur principal), calculée sans appel réseau
-  (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
-  `{"available": false, "missing": [...]}` si un élément manque. Si des victoires manquent : `exact: false`,
+- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent du prêteur principal), calculée sans
+  appel réseau (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
+  `{"available": false, "missing": [...]}` si un élément manque (phrases pour le joueur ; `detail` : message
+  technique quand le parent emprunté n'est pas résolu). Si des victoires manquent : `exact: false`,
   `value: null`, fourchette `min` / `max`, palier sûr `rank_certain` et palier possible `rank_possible_max`.
 - `deck_check` : contrôles du deck (section suivante) ; résumé dans `get` d'une préparation, absent d'une run réduite
   (`detail: false`).
@@ -378,7 +379,8 @@ nouvelle du deck saisi, du référentiel et du roster du compte (`backend/paddoc
 Chaque fait porte `code`, `level`, `text` (phrase française prête à afficher), `source` et ses données. `level` vaut
 `info`, ou `notice` quand le fait s'écarte de l'attendu ; ce n'est jamais un jugement de qualité. `notices` : nombre
 de faits `notice`. Ordre : taille du deck, carte du scénario, carte interdite, personnages, une ligne par carte (ordre
-du deck), types, skills de la règle de conservation, ceux qui dépendent de la position, skills propres verrouillés, parent emprunté.
+du deck), types, skills de la règle de conservation, ceux qui dépendent de la position, skills propres
+verrouillés, parent emprunté.
 
 Les faits, avec leur cas `notice` et leur source :
 

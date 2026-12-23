@@ -32,6 +32,18 @@ ROSTER_LABEL = "Lignée d'un vétéran du compte entraîné avec ce parent (expo
 DECLARED_LABEL = "Parent décrit dans l'appel (saisie de Claude ou du joueur), non vérifié"
 
 
+class UnresolvedParent(LookupError):
+    """Aucune source ne connaît ce parent. player : phrase pour le joueur, le message reste technique (Claude)."""
+    player = ("Lignée de ce parent emprunté encore inconnue de Paddock : aucune vétérane du roster entraînée avec lui, "
+              "aucun relevé uma.moe utilisable. Claude peut faire ce relevé ; l'affinité sera alors calculée.")
+
+
+class SeveralParents(ValueError):
+    """Le roster connaît plusieurs parents de ce prêteur et la carte n'est pas précisée."""
+    player = ("Plusieurs parents de ce prêteur sont connus dans le roster : l'uma du parent emprunté reste à préciser "
+              "dans la run.")
+
+
 def _int(value: Any, name: str) -> int | None:
     if value is None or value == "":
         return None
@@ -109,7 +121,7 @@ def from_roster(conn: sqlite3.Connection, account_id: int, lender: str,
             return f"aucun parent de carte {card_id} de ce prêteur dans la lignée des vétérans (cartes vues : " \
                    f"{', '.join(map(str, cards))})"
     elif len(cards) > 1:
-        raise ValueError(f"Prêteur {lender} : plusieurs parents connus dans le roster (cartes "
+        raise SeveralParents(f"Prêteur {lender} : plusieurs parents connus dans le roster (cartes "
                          f"{', '.join(map(str, cards))}) : préciser borrowed.card_id")
     variants: dict[tuple, dict[str, Any]] = {}
     for r in rows:
@@ -268,8 +280,8 @@ def resolve(conn: sqlite3.Connection, account_id: int, value: Any,
         found = from_declared(conn, spec["declared"])
     if found is None:
         detail = " ; ".join(f"{t['source']} : {t['result']}" for t in tried)
-        raise LookupError(f"Parent emprunté non résolu ({detail}). Décrire le parent dans borrowed.declared "
-                          "(card_id, wins, grandparents) ou activer la recherche uma.moe.")
+        raise UnresolvedParent(f"Parent emprunté non résolu ({detail}). Décrire le parent dans borrowed.declared "
+                               "(card_id, wins, grandparents) ou activer la recherche uma.moe.")
     parent, provenance = found
     provenance.setdefault("missing", [])
     if provenance["source"] == "roster" and len(parent["grandparents"]) < 2:
@@ -337,12 +349,15 @@ def unavailable(reasons: list[str]) -> dict[str, Any]:
 
 def trio(conn: sqlite3.Connection, account_id: int, trainee_card_id: int, owned_veteran_id: int,
          borrowed: dict[str, Any]) -> dict[str, Any]:
-    """Affinité courte d'un trio (uma, vétéran possédé, parent emprunté), sans aucun appel réseau."""
+    """Affinité courte d'un trio (uma, vétéran possédé, parent emprunté), sans aucun appel réseau. Parent non résolu :
+    missing porte une phrase pour le joueur (fiche de run), detail le message technique."""
     from paddock.calc import affinity, loaders
     try:
         data = loaders.load_affinity(conn, account_id, {"trainee_card_id": trainee_card_id,
                                                         "parent1_id": owned_veteran_id,
                                                         "borrowed": {**borrowed, "fetch": False}})
+    except (UnresolvedParent, SeveralParents) as exc:
+        return {**unavailable([exc.player]), "detail": str(exc)}
     except (LookupError, ValueError) as exc:
         return unavailable([str(exc)])
     data.pop("freshness", None)

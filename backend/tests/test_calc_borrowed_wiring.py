@@ -11,14 +11,15 @@ from unittest import mock
 
 from paddock.brief import brief
 from paddock.brief import tools as brief_tools  # noqa: F401  (déclare cm_brief)
+from paddock.calc import borrowed
 from paddock.core import db
 from paddock.core.toolkit import TOOLS, ToolContext, ToolError
 from paddock.umamoe import client as umamoe_client
 from paddock.umamoe import lender
 from paddock.umamoe import tools as umamoe_tools
 from paddock.watch.http import Response
-from tests.test_prep_support import PrepTestCase
-from tests.test_roster_support import LENDER_A
+from tests.test_prep_support import PrepTestCase, account_export, custom_veteran
+from tests.test_roster_support import LENDER_A, ancestor
 from tests.test_watch_versions import FakeTransport
 
 KEY = "cle-factice-0123456789"
@@ -56,6 +57,25 @@ class RunSheetAffinityTest(PrepTestCase):
         self.assertFalse(block["available"])
         self.assertTrue(block["missing"])
         self.assertEqual(self.transport.requests, [])
+        # Le message est lu par le joueur sur la fiche de run : ni nom de paramètre, ni nom interne de source.
+        for text in block["missing"]:
+            for word in ("borrowed", "declared", "card_id", "roster :", "umamoe", "grandparents"):
+                self.assertNotIn(word, text)
+        self.assertIn("lignée", block["missing"][0].lower())
+        self.assertIn("borrowed.declared", block["detail"])     # le détail technique reste lisible par Claude
+
+    def test_lender_with_several_parents_is_said_in_plain_words(self) -> None:
+        lineage = [ancestor(10, 900101), ancestor(20, 900101, owner=LENDER_A)]
+        self.import_roster(account_export([custom_veteran(5002, card_id=900201), custom_veteran(5003),
+                                           custom_veteran(5001, succession_chara_array=lineage),
+                                           custom_veteran(5004, succession_chara_array=[
+                                               ancestor(10, 900101), ancestor(20, 900201, owner=LENDER_A)])]))
+        with db.transaction(self.db_path, write=False) as conn:
+            block = borrowed.trio(conn, self.account_id, 900101, 5002, {"lender_id": str(LENDER_A), "card_id": None})
+        self.assertFalse(block["available"])
+        self.assertNotIn("card_id", block["missing"][0])
+        self.assertIn("plusieurs parents", block["missing"][0].lower())
+        self.assertIn("card_id", block["detail"])
 
     def lender_record(self, card_id: int = 900201, **fields) -> None:
         record = {"lender_id": "618204773951", "outcome": "ok", "card_id": card_id, "left_card_id": None,

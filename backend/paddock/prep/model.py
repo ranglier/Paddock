@@ -593,8 +593,8 @@ class Reader:
         }
 
     def skill_facts(self, keep_rule: list[dict[str, Any]], purchases: list[dict[str, Any]]) -> dict[str, Any]:
-        """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux. Au-delà
-        de SKILL_FACTS_BUDGET caractères, conditions et flags valent None et skills_trimmed le dit."""
+        """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux.
+        Au-delà de SKILL_FACTS_BUDGET caractères, conditions et flags valent None et skills_trimmed le dit."""
         skills = [s for block in (*keep_rule, *purchases) for s in block.get("skills") or []]
         left, trimmed = SKILL_FACTS_BUDGET, 0
         for skill in skills:
