@@ -11,6 +11,8 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import NotFound, ToolError
+from paddock.ref import conditions as ref_conditions
+from paddock.ref import queries as ref_queries
 
 STYLES = ("front", "pace", "late", "end")
 SURFACES = ("turf", "dirt")
@@ -143,6 +145,10 @@ def check_ref(conn: sqlite3.Connection, what: str, ident: int) -> None:
         raise ToolError(f"{message.format(ident)} dans le référentiel")
 
 
+SKILL_FLAGS = ("depends_on_position", "depends_on_other_runner", "random_point")
+NO_SKILL_CONDITION = {"conditions": None, "flags": None}
+
+
 class Names:
     """Noms traduits par le référentiel, avec cache pour la durée d'un appel."""
 
@@ -168,6 +174,25 @@ class Names:
     def skill(self, skill_id: int | None) -> str | None:
         row = self._one("skill", skill_id, "SELECT name FROM ref_skills WHERE id = ?")
         return row["name"] if row else None
+
+    def skill_cost(self, skill_id: int | None) -> int | None:
+        """Coût de base en points de skill (need_skill_point), hors indices ; None si inconnu."""
+        row = self._one("skill_cost", skill_id, "SELECT need_skill_point FROM ref_skills WHERE id = ?")
+        return row["need_skill_point"] if row else None
+
+    def skill_condition(self, skill_id: int) -> dict[str, Any]:
+        """Condition brute (blocs) et drapeaux tirés des seuls noms de variables (paddock.ref.conditions.profile) ;
+        conditions et flags None si le skill est absent du référentiel."""
+        if self.skill(skill_id) is None:
+            return dict(NO_SKILL_CONDITION)
+        key = ("skill_condition", skill_id)
+        if key not in self._cache:
+            blocks = ref_queries.skill_blocks(self.conn, skill_id)
+            profile = ref_conditions.profile(blocks)
+            self._cache[key] = {
+                "conditions": [{"precondition": pre or None, "condition": cond} for pre, cond in blocks],
+                "flags": {k: profile[k] for k in SKILL_FLAGS}}
+        return self._cache[key]
 
     def scenario(self, scenario_id: int | None) -> dict[str, Any] | None:
         return self._one("scenario", scenario_id, "SELECT name FROM ref_scenarios WHERE id = ?")

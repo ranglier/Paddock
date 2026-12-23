@@ -249,6 +249,9 @@ sa ligne et son bouton Copier.
   En lecture s'ajoutent uma (nom de la carte) et lender (nom et score du parent partagé, relevé gardé de uma.moe) : \
 jamais stockés, ignorés en écriture. parents.affinity porte sur le prêteur principal.
   Ne jamais écrire l'identifiant du compte de jeu du joueur lui-même.
+Lecture d'une run entière (get run:<id>) : chaque skill de keep_rule et de purchases porte need_skill_point (coût de \
+base, hors indices), conditions (condition brute, par bloc) et flags (depends_on_position, depends_on_other_runner, \
+random_point : variables de la condition). Des faits, pas une fiabilité ; get d'une préparation ne les reprend pas.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
 weather, ground_condition, start_at, end_at (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ), date_status \

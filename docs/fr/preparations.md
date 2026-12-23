@@ -15,6 +15,8 @@
   `run:<id>`, résumé dans `get` d'une préparation (section « Bloc deck_check »).
 - `parents.borrowed` : prêteurs structurés (`lender_name`, `score`, `alternates`, `chosen_lender_id`), sans migration :
   la colonne `parents_json` les porte, une run déjà enregistrée se lit telle quelle (section « Prêteurs »).
+- `get` de `run:<id>` : chaque skill des achats et de la règle de conservation porte son coût de base, sa condition
+  brute et trois drapeaux (section « Faits des skills ») ; fait `keep_position` dans `deck_check`.
 
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
@@ -287,6 +289,26 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
   sinon `null`. `name` est le nom complet du référentiel (pour une carte, il comprend la tenue, comme
   `[Dawn Test] Alpha Runner`), `title` la tenue seule.
 
+### Faits des skills
+
+Dans `get` de `run:<id>` (et la réponse de `prep_add` ou `prep_update` sur une run), chaque skill de `purchases` et des
+conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
+
+```json
+{"skill_id": 290001, "name": "Front Push", "note": "", "need_skill_point": 180,
+ "conditions": [{"precondition": null, "condition": "running_style==2&order_rate<=50"}],
+ "flags": {"depends_on_position": ["order_rate"], "depends_on_other_runner": [], "random_point": []}}
+```
+
+- `need_skill_point` : coût de base du référentiel, hors indices ; `null` si inconnu.
+- `conditions` : condition brute de chaque bloc. `flags` : variables de la condition rangées par leur seul nom
+  (`condition_profile`, listes dans `referentiel.md`) ; une liste vide veut dire « aucune ». Ni l'un ni l'autre ne dit
+  qu'un skill est fiable ou non. Les deux valent `null` pour un skill absent du référentiel.
+- Taille : 15 000 caractères de conditions au plus par run (règle d'abord, puis achats) ; au-delà, `conditions` et
+  `flags` valent `null` et `skills_trimmed` (sinon `null`) dit où les lire.
+- `get` d'une préparation ou de `candidate:<id>` ne les reprend pas (budget de la réponse), comme le détail de
+  `deck_check`.
+
 ### Prêteurs (`parents.borrowed`)
 
 | Champ | Sens |
@@ -356,7 +378,7 @@ nouvelle du deck saisi, du référentiel et du roster du compte (`backend/paddoc
 Chaque fait porte `code`, `level`, `text` (phrase française prête à afficher), `source` et ses données. `level` vaut
 `info`, ou `notice` quand le fait s'écarte de l'attendu ; ce n'est jamais un jugement de qualité. `notices` : nombre
 de faits `notice`. Ordre : taille du deck, carte du scénario, carte interdite, personnages, une ligne par carte (ordre
-du deck), types, skills de la règle de conservation, skills propres verrouillés, parent emprunté.
+du deck), types, skills de la règle de conservation, ceux qui dépendent de la position, skills propres verrouillés, parent emprunté.
 
 Les faits, avec leur cas `notice` et leur source :
 
@@ -384,6 +406,9 @@ Les faits, avec leur cas `notice` et leur source :
   propre de l'uma (`own_skill` : `need_rank`, `available`, `null` si l'éveil est inconnu ; `own_skill` `null` si ce
   n'est pas un skill propre). `notice` si c'est un skill propre verrouillé par l'éveil actuel. Source :
   `single_mode_hint_gain`, `available_skill_set.need_rank`, éveil du roster.
+- `keep_position` : skills de la règle de conservation dont la condition porte sur la position (`skills` : `terms`, les
+  termes concernés, par exemple `order_rate<=50`), toujours `info` ; absent s'il n'y en a pas. Source :
+  `skill_data`, noms de variables de la condition (statut : lecture des données).
 - `locked_skills` : skills propres dont le rang requis dépasse l'éveil du compte (`talent_level` ; 10 listés au plus,
   `total`) ; éveil inconnu si l'uma n'est pas dans le roster. `notice` dès un skill. Règle : disponible si
   `need_rank` est au plus l'éveil, 0 d'emblée (statut : lecture des données).

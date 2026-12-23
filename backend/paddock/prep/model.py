@@ -46,6 +46,8 @@ RUNS_MAX = 6
 ATTACHED_MAX = 60
 ATTACHED_PREVIEW = 5
 GET_BUDGET = 55_000
+# Conditions des skills d'une run lue en entier (caractères) : une vingtaine de skills en pèse 6 000 à 8 000.
+SKILL_FACTS_BUDGET = 15_000
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?Z?)?")
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
@@ -569,6 +571,8 @@ class Reader:
         for purchase in purchases:
             purchase["skills"] = [{"skill_id": s["skill_id"], "name": self.names.skill(s["skill_id"]),
                                    "note": s["note"]} for s in purchase["skills"]]
+        keep_rule = [rules.decorate(c, self.names) for c in json.loads(row["keep_rule_json"])]
+        facts = {} if preview else self.skill_facts(keep_rule, purchases)
         parents = json.loads(row["parents_json"]) or {}
         owned = parents.get("owned")
         if owned:
@@ -580,14 +584,29 @@ class Reader:
             "scenario_id": row["scenario_id"], "scenario": {"name": scenario["name"]} if scenario else None,
             "deck": deck, "deck_check": self.deck_check(row, card_id, prep_id, preview),
             "stat_targets": json.loads(row["stat_targets_json"]),
-            "keep_rule": [rules.decorate(c, self.names) for c in json.loads(row["keep_rule_json"])],
-            "purchases": purchases,
+            "keep_rule": keep_rule, "purchases": purchases, **facts,
             "parents": {"owned": owned, "borrowed": self.borrowed_parent(parents.get("borrowed")),
                         "affinity": self.parents_affinity(card_id, parents)},
             "reasons": row["reasons"], "position": row["position"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"], "detail": True,
             **self._veterans_block(row["id"], preview),
         }
+
+    def skill_facts(self, keep_rule: list[dict[str, Any]], purchases: list[dict[str, Any]]) -> dict[str, Any]:
+        """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux. Au-delà
+        de SKILL_FACTS_BUDGET caractères, conditions et flags valent None et skills_trimmed le dit."""
+        skills = [s for block in (*keep_rule, *purchases) for s in block.get("skills") or []]
+        left, trimmed = SKILL_FACTS_BUDGET, 0
+        for skill in skills:
+            facts = self.names.skill_condition(skill["skill_id"])
+            size = len(json.dumps(facts, ensure_ascii=False))
+            if size > left:
+                facts, left, trimmed = common.NO_SKILL_CONDITION, 0, trimmed + 1
+            left = max(0, left - size)
+            skill.update(need_skill_point=self.names.skill_cost(skill["skill_id"]), **facts)
+        message = (f"Condition non reprise pour {trimmed} skill(s), réponse trop grosse : la lire par get (kind skill)"
+                   if trimmed else None)
+        return {"skills_trimmed": message}
 
     def borrowed_parent(self, lent: dict[str, Any] | None) -> dict[str, Any] | None:
         """Parent emprunté de la run et ses remplaçants, chacun complété par uma (nom de la carte) et lender."""

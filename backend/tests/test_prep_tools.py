@@ -274,7 +274,8 @@ class WithoutReferenceTest(PrepTestCase):
         self.assertIsNone(cand["uma"])
         run = self.tool("prep_add", {"node": "run", "parent_id": cand["id"], "fields": {
             "kind": "build", "scenario_id": 42, "keep_rule": [{"type": "skills_all", "skill_ids": [123]}]}})["item"]
-        self.assertEqual(run["keep_rule"][0]["skills"], [{"skill_id": 123, "name": None}])
+        self.assertEqual(run["keep_rule"][0]["skills"], [
+            {"skill_id": 123, "name": None, "need_skill_point": None, "conditions": None, "flags": None}])
         got = self.get(prep_id)
         self.assertEqual(got["target"]["cm"], {"id": 99, "found": False})
         with self.assertRaisesRegex(toolkit.NotFound, "Vétéran 9999 introuvable"):

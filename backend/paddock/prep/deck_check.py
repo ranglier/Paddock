@@ -13,6 +13,7 @@ import sqlite3
 from typing import Any
 
 from paddock.prep import common
+from paddock.ref import conditions as ref_conditions
 from paddock.ref import queries as ref_queries
 
 DECK_SIZE = 6
@@ -38,6 +39,8 @@ SRC_CARD = ("roster du compte (niveau, niveau maximal selon le limit break : exp
 SRC_TYPES = "référentiel : type des cartes (master.mdb)"
 SRC_HINTS = ("indices : master.mdb, single_mode_hint_gain (identifiant exact du skill) ; skill propre : "
              "available_skill_set.need_rank comparé à l'éveil du roster (statut : lecture des données)")
+SRC_POSITION = ("condition des skills : master.mdb, skill_data ; dépendance à la position : tirée des noms de "
+                "variables de la condition (statut : lecture des données)")
 SRC_LOCKED = "master.mdb, available_skill_set.need_rank ; éveil : roster du compte (statut : lecture des données)"
 SRC_PARENT_ROSTER = ("lignée d'un vétéran du compte entraîné avec ce parent (export du jeu) ; catégorie de la cible : "
                      "description de la préparation, sinon course du CM ; groupe de facteur 31 à 34 = distance "
@@ -257,6 +260,24 @@ class DeckChecker:
                              own_skill=own_skill))
         return out
 
+    def keep_position(self, keep_rule: list[dict[str, Any]]) -> dict[str, Any] | None:
+        """Skills de la règle de conservation dont la condition porte sur la position ; None s'il n'y en a pas."""
+        skills = []
+        for skill_id in keep_skill_ids(keep_rule):
+            names = set((self.names.skill_condition(skill_id)["flags"] or {}).get("depends_on_position") or [])
+            if not names:
+                continue
+            terms = [f"{t[0]}{t[1]}{t[2]}" for pre, cond in ref_queries.skill_blocks(self.conn, skill_id)
+                     for branch in ref_conditions.effective_branches(pre, cond) for t in branch
+                     if isinstance(t, tuple) and t[0] in names]
+            skills.append({"skill_id": skill_id, "name": self.names.skill(skill_id),
+                           "terms": list(dict.fromkeys(terms))})
+        if not skills:
+            return None
+        shown = ", ".join(f"{s['name'] or 'skill ' + str(s['skill_id'])} ({', '.join(s['terms'])})" for s in skills)
+        return _fact("keep_position", False, "Skills de la règle de conservation dont la condition dépend de la "
+                     f"position : {shown}", SRC_POSITION, skills=skills)
+
     def locked(self, talent: int | None, own_rows: list[sqlite3.Row]) -> dict[str, Any]:
         if talent is None:
             return _fact("locked_skills", False, "Éveil de l'uma inconnu (uma absente du roster) : skills propres "
@@ -331,6 +352,9 @@ class DeckChecker:
         facts.append(self.types(deck_ids, infos))
         facts += self.keep_skills(run["keep_rule"], deck_ids, talent,
                                   {r["skill_id"]: r["need_rank"] for r in own_rows})
+        position = self.keep_position(run["keep_rule"])
+        if position:
+            facts.append(position)
         facts.append(self.locked(talent, own_rows))
         parent = self.borrowed_parent((run.get("parents") or {}).get("borrowed"), distance_category)
         if parent:
