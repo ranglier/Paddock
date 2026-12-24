@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import json
+import tempfile
+import unittest
+from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from paddock.core import db, toolkit
 from paddock.core.toolkit import Conflict, NotFound, ToolError
+from paddock.races import tools as races_tools  # noqa: F401  (déclare les outils)
 from paddock.trials import model
 from paddock.trials import tools as trials_tools  # noqa: F401  (déclare les outils)
 from tests.test_prep_support import PrepTestCase, account_export, custom_veteran
@@ -242,6 +247,44 @@ class CaptureTest(TrialsTestCase):
         self.assertEqual(out["removed_from_trials"], [{"category": "medium", "position": 1}])
         slot = self.slot("medium", 1)
         self.assertEqual((slot["veteran"], slot["style"], slot["revision"]), (None, "late", 2))
+
+
+    def test_race_and_place_both_follow_the_capture(self) -> None:
+        """Même saisie relevée en course et posée dans l'équipe : la fusion et la suppression traitent les deux."""
+        self.import_roster(with_veterans(real(7001, rank_score=12500)))
+        prep = self.tool("prep_create", {"title": "CM"})["preparation"]["id"]
+        for number, (tool, extra, expected) in enumerate((("capture_confirm", {"veteran_id": 7001}, 7001),
+                                                          ("capture_delete", {}, None)), start=1):
+            with self.subTest(tool=tool):
+                made = self.capture()
+                self.put("medium", number, veteran_id=made["id"])
+                entry = self.tool("entry_create", {"preparation_id": prep, "date": "2026-12-01", "source": "video",
+                    "races": [{"number": 1, "team": [{"veteran_id": made["id"], "place": 2}]}]})["entry"]
+                self.tool(tool, {"id": made["id"], "base_revision": 1, **extra})
+                runner = self.conn().execute(
+                    "SELECT t.trained_chara_id, t.card_id FROM race_runners t JOIN race_results r ON r.id = t.race_id "
+                    "WHERE r.entry_id = ?", (entry["id"],)).fetchone()
+                self.assertEqual(tuple(runner), (expected, 900101))
+                vet = self.slot("medium", number)["veteran"]
+                self.assertEqual(vet and vet["id"], expected)
+
+
+class MigrationTest(unittest.TestCase):
+    def test_applies_on_a_base_already_at_021(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "paddock.db"
+            before = [f for f in db.migration_files() if f[0] <= 21]
+            with mock.patch.object(db, "migration_files", return_value=before):
+                db.migrate(path)
+            with db.transaction(path) as conn:
+                self.assertEqual(max(db.applied_migrations(conn)), 21)
+                account = db.insert(conn, "users", {"username": "a", "password_hash": "x"})
+            db.migrate(path)
+            with db.transaction(path) as conn:
+                self.assertIn(22, db.applied_migrations(conn))
+                conn.execute("INSERT INTO trials_slots (account_id, category, position) VALUES (?, 'mile', 1)",
+                             (account,))
+                self.assertEqual(conn.execute("PRAGMA foreign_key_check").fetchall(), [])
 
 
 class QueueTest(TrialsTestCase):
