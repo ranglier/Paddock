@@ -8,7 +8,8 @@ import { EntityLink } from '../links.jsx';
 import { CopyButton, MoreInfo } from '../ui.jsx';
 import { cardName } from './prepModel.js';
 import {
-  buyList, conditionMarks, conditionText, lendersOf, readBought, splitCardName, writeBought,
+  buyList, conditionMarks, conditionText, lendersOf, readBought, splitCardName, uniqueChain,
+  writeBought,
 } from './runModel.js';
 
 const points = (n) => Number(n).toLocaleString('fr-FR');
@@ -161,6 +162,28 @@ function ConditionMark({ skill, id }) {
   );
 }
 
+// Ce que la condition de l'unique demande en skills déclenchés, et ce que la run prévoit : une ligne à déplier.
+function UniqueChain({ chain }) {
+  const facts = uniqueChain(chain);
+  if (!facts) return null;
+  return (
+    <details className="cond-mark unique-chain">
+      <summary>{facts.line}</summary>
+      {facts.conditions.map((line, i) => <code key={i} className="cond">{line}</code>)}
+      {facts.skills.length > 0 && (
+        <ul className="plain">
+          {facts.skills.map((s) => (
+            <li key={s.id}><EntityLink kind="skill" id={s.id}>{s.name}</EntityLink>
+              {s.marks.length > 0 && <span className="muted small"> · {s.marks.join(' · ')}</span>}</li>
+          ))}
+          {facts.more > 0 && <li className="muted small">et {facts.more} de plus</li>}
+        </ul>
+      )}
+      {facts.notes.map((text, i) => <p key={i} className="muted small">{text}</p>)}
+    </details>
+  );
+}
+
 function KeepCondition({ c }) {
   if (!c.skills?.length) {
     return (
@@ -229,6 +252,7 @@ export function BuyView({ run }) {
   const done = [...ids].filter((id) => bought[id]).length;
   return (
     <>
+      <UniqueChain chain={run.unique_chain} />
       <KeepRule rule={run.keep_rule} />
       <section className="card" aria-labelledby="buy-title">
         <div className="card-head">

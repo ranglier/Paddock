@@ -82,6 +82,7 @@ def run_compare(conn: sqlite3.Connection, account_id: int, run_id: Any, offset: 
         "opponents": field.for_run(conn, account_id, row["preparation_id"]),
         "keep_rule": [rules.decorate(c, names) for c in keep_rule],
         "expected_skills": expected,
+        "unique_chain": reader.unique_chain(row, card_id),
         "veterans": {"items": items, "total": total, "offset": offset, "limit": limit},
         "freshness": reader.freshness(),
     }
