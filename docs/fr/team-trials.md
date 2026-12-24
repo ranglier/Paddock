@@ -26,8 +26,8 @@ seule fois sur les 15, toutes tenues confondues ; Dirt se court toujours sur des
 - `trials_slots` : clé (`account_id`, `category`, `position` de 1 à 3) ; `trained_chara_id` facultatif, `style`, `note`,
   `revision`, dates. Une place sans ligne est vide, en révision 0.
 - `trials_queue` : `id`, `account_id`, `category`, `slot` facultatif, `run_id` facultatif (vidé si la run est
-  supprimée), `title`, `reason`, `state` (`todo`, `done`, `dropped`), `position` (`NULL` pour une ligne close),
-  `closed_at`, `revision`, dates.
+  supprimée ; la révision avance alors), `title`, `reason`, `state` (`todo`, `done`, `dropped`), `position` (`NULL`
+  pour une ligne close), `closed_at`, `revision`, dates.
 
 Toute lecture et toute écriture filtre sur le compte. Une vétérane sortie du jeu reste posée, avec `status` `left`. Une
 saisie par capture remplacée par la vraie vétérane lui cède sa place ; supprimée, elle libère la place (style et note
@@ -37,7 +37,9 @@ restent). Dans les deux cas la révision de la place augmente.
 
 | Outil | Arguments | Réponse |
 |---|---|---|
-| `trials_team` | `closed_offset`, `closed_limit` (20 au plus) ; ou `line_id` seul | équipe et file ; ou une ligne |
+| `trials_team` | `closed_offset`, `closed_limit` (20 au plus) | équipe et file |
+| `trials_team` | `line_id` | `line` : une ligne en entier, close ou non |
+| `trials_team` | `category`, `position` | `slot` : une place en entier |
 | `trials_slot_set` | `category`, `position`, `base_revision` ; `veteran_id`, `style`, `note` | `slot`, `duplicates` |
 | `trials_queue_add` | `title`, `category` ; `slot`, `reason`, `run_id`, `position` | `item`, `order` |
 | `trials_queue_update` | `id`, `base_revision`, `changes` | `item`, `order` |
@@ -65,7 +67,8 @@ Poser une vétérane, puis ajouter une ligne en tête de file :
   "categories": [{
     "category": "mile", "label": "Mile", "surface": "turf", "distance": "mile",
     "slots": [{
-      "category": "mile", "position": 2, "revision": 1, "style": "pace", "note": "", "updated_at": "…",
+      "category": "mile", "position": 2, "revision": 1, "style": "pace", "note": "", "note_cut": false,
+      "updated_at": "…",
       "veteran": {
         "id": 5001, "card_id": 900101, "chara_id": 9001, "name": "[Dawn Test] Alpha Runner", "title": "[Dawn Test]",
         "rank_score": 12000, "stats": {"speed": 1100, "stamina": 800, "power": 900, "guts": 400, "wiz": 600},
@@ -76,12 +79,13 @@ Poser une vétérane, puis ajouter une ligne en tête de file :
     "coverage": {"veteran_characters": 2, "owned_characters": 0}}],
   "filled": 1, "empty": 14, "duplicates": [], "chara_unknown": [],
   "queue": {"items": [{
-    "id": 3, "position": 1, "category": "mile", "slot": 2, "title": "Refaire le Mile 2", "reason": "…",
-    "reason_cut": false, "state": "todo", "state_label": "à faire",
+    "id": 3, "position": 1, "category": "mile", "slot": 2, "title": "Refaire le Mile 2", "title_cut": false,
+    "reason": "…", "reason_cut": false, "state": "todo", "state_label": "à faire",
     "run": {"id": 77, "label": "principale", "kind": "build", "preparation_id": 12, "preparation_title": "…",
-            "card_id": 900101, "uma": "[Dawn Test] Alpha Runner"},
+            "card_id": 900101, "uma": "[Dawn Test] Alpha Runner", "cut": false},
     "revision": 1, "created_at": "…", "updated_at": "…", "closed_at": null}], "total": 1, "limit": 30},
-  "closed": {"items": [], "total": 0, "offset": 0, "limit": 10},
+  "closed": {"items": [], "total": 0, "offset": 0, "limit": 10, "next_offset": null},
+  "trimmed": null,
   "rule": "…", "scoring": "…", "freshness": {"family": "veterans", "last_import_at": "…"}
 }
 ```
@@ -98,9 +102,14 @@ Poser une vétérane, puis ajouter une ligne en tête de file :
   vétéranes en jeu (saisies par capture comprises), `owned_characters` parmi les umas possédées, avec les aptitudes de
   base de la carte. `null` sans référentiel.
 - `queue.items` : ordre posé ; `position` est le rang parmi les lignes à faire. `closed` : lignes closes, la plus
-  récente d'abord, sans leur raison.
-- Taille : moins de 60 000 caractères. Au-delà de 58 000, les raisons sont raccourcies (`reason_cut` `true`) ;
-  `trials_team` avec `line_id` donne la ligne entière.
+  récente d'abord, sans leur raison (`has_reason` dit s'il y en a une) ; `next_offset` : `closed_offset` de la suite,
+  `null` à la fin.
+- Taille : moins de 60 000 caractères. Au-delà de 58 000, raccourcis successifs, jusqu'à ce que la réponse tienne :
+  raisons (400, 150, puis 0 caractères), lignes closes (5, puis 3), notes (60), intitulé de la préparation et de la run
+  (40), notes (0), puis intitulés des lignes et noms (40). Le nombre de places et de lignes étant limité, la dernière
+  étape borne la réponse. `trimmed` liste les étapes appliquées (`reasons`, `closed`, `notes`, `runs`, `titles`), `null`
+  d'ordinaire ; un texte coupé porte `reason_cut`, `note_cut`, `title_cut` ou `run.cut`. Relire la ligne ou la place
+  entière avant de réécrire un texte coupé.
 
 ## Non couvert
 

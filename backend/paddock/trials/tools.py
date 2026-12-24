@@ -14,10 +14,15 @@ from paddock.trials import model
 
 def trials_team(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
     reader = model.Reader(ctx.conn, require_account(ctx))
-    unknown = sorted(set(args) - {"line_id", "closed_offset", "closed_limit"})
+    expected = ("line_id", "category", "position", "closed_offset", "closed_limit")
+    unknown = sorted(set(args) - set(expected))
     if unknown:
-        raise ToolError(f"Argument(s) inconnu(s) : {', '.join(unknown)} (attendus : line_id, closed_offset, "
-                        "closed_limit)")
+        raise ToolError(f"Argument(s) inconnu(s) : {', '.join(unknown)} (attendus : {', '.join(expected)})")
+    if args.get("category") is not None or args.get("position") is not None:
+        if args.get("line_id") is not None:
+            raise ToolError("line_id, ou category et position : l'un ou l'autre")
+        place = model.place_of(args.get("category"), args.get("position"))
+        return {"slot": reader.slot(*place), "freshness": reader.freshness()}
     if args.get("line_id") is not None:
         return {"line": reader.line_of(args["line_id"]), "freshness": reader.freshness()}
     offset, limit = args.get("closed_offset"), args.get("closed_limit")
@@ -79,9 +84,10 @@ register_tool(Tool(
                 "catégorie (nombre de personnages à A ou mieux), la file des runs à faire dans l'ordre posé et les "
                 "dernières lignes closes. Des faits : aucune note, aucun ordre calculé, aucune place désignée ; le "
                 "barème n'est pas vérifié sur Global. L'équipe n'est pas dans l'export du jeu : elle est posée à la "
-                "main. line_id seul : une ligne de la file avec sa raison entière.",
+                "main. Réponse bornée : trimmed liste ce qui a été raccourci. line_id seul : une ligne de la file en "
+                "entier ; category et position : une place en entier.",
     input_schema={"type": "object", "additionalProperties": False, "properties": {
-        "line_id": ID, "closed_offset": {"type": "integer", "minimum": 0},
+        "line_id": ID, "category": CATEGORY, "position": PLACE, "closed_offset": {"type": "integer", "minimum": 0},
         "closed_limit": {"type": "integer", "minimum": 0, "maximum": model.CLOSED_LIMIT_MAX}}},
     handler=trials_team,
 ))
@@ -148,4 +154,7 @@ File : trials_queue_add {title, category, slot (1 à 3), reason, run_id, positio
 trials_queue_update {id, base_revision, changes} ; state done ou dropped pour clore ; trials_queue_reorder {lines: \
 [{id, base_revision}, ...]} avec toute la file. Chaque écriture rend order : l'ordre et les révisions à jour.
 Préparer une run : créer sa fiche dans une préparation (prep_create, prep_add), puis la lier par run_id : le joueur \
-l'ouvre depuis la file. reason_cut true : raison raccourcie, entière par trials_team {line_id}.""")
+l'ouvre depuis la file. trimmed (null d'ordinaire) dit ce qui a été raccourci pour tenir la taille : reasons, \
+closed (moins de lignes closes : suite par closed_offset = closed.next_offset), notes, runs, titles. Les textes coupés \
+portent reason_cut, note_cut, title_cut ou run.cut : les relire entiers avant de les réécrire, par trials_team \
+{line_id} ou {category, position}.""")

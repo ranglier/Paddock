@@ -39,3 +39,10 @@ CREATE TABLE trials_queue (
 );
 CREATE INDEX idx_trials_queue_account ON trials_queue (account_id, state, position);
 CREATE INDEX idx_trials_queue_run ON trials_queue (run_id);
+-- Run supprimée (directement, ou avec sa candidate ou sa préparation) : la ligne perd son lien, sa révision avance.
+CREATE TRIGGER trg_trials_queue_run_removed AFTER UPDATE OF run_id ON trials_queue
+WHEN OLD.run_id IS NOT NULL AND NEW.run_id IS NULL AND NEW.revision = OLD.revision
+BEGIN
+    UPDATE trials_queue SET revision = revision + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+    WHERE id = NEW.id;
+END;

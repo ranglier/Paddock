@@ -128,6 +128,15 @@ class SlotsTest(TrialsTestCase):
         with self.assertRaises(NotFound):
             self.put("mile", 1, veteran_id=424242)
 
+    def test_huge_identifiers_are_refused_in_french(self) -> None:
+        for huge in (10 ** 30, -10 ** 30, "9" * 30, "9" * 5000):
+            with self.subTest(huge=str(huge)[:8]):
+                for call in (lambda v=huge: self.put("mile", 1, veteran_id=v), lambda v=huge: self.team(line_id=v),
+                             lambda v=huge: self.line("x", run_id=v),
+                             lambda v=huge: self.change({"id": v, "revision": 1}, title="x")):
+                    with self.assertRaisesRegex(ToolError, "trop grand|identifiant entier attendu"):
+                        call()
+
     def test_same_character_in_two_outfits_is_reported_not_blocked(self) -> None:
         self.put("mile", 1, veteran_id=5001)
         self.assertEqual(self.team()["duplicates"], [])
@@ -329,7 +338,7 @@ class QueueTest(TrialsTestCase):
         self.assertEqual((item["category"], item["slot"]), ("mile", 2))
         self.assertEqual(item["run"], {"id": ids["run"], "label": "principale", "kind": "build",
                                        "preparation_id": ids["prep"], "preparation_title": "CM de test",
-                                       "card_id": 900101, "uma": "[Dawn Test] Alpha Runner"})
+                                       "card_id": 900101, "uma": "[Dawn Test] Alpha Runner", "cut": False})
         self.assertIsNone(self.change(item, run_id=None, slot=None)["run"])
         parent = self.line("Parent", run_id=ids["parent_run"])
         self.assertEqual(parent["run"]["card_id"], 900201)
@@ -340,6 +349,17 @@ class QueueTest(TrialsTestCase):
         run = self.get(f"run:{ids['run']}")["item"]
         self.tool("prep_remove", {"node": "run", "id": ids["run"], "base_revision": run["revision"]})
         self.assertEqual([(i["title"], i["run"]) for i in self.queue()], [("Run Mile", None)])
+        self.assertEqual(self.queue()[0]["revision"], 2)
+
+    def test_deleted_preparation_bumps_the_line_once_and_unlinking_too(self) -> None:
+        ids = self.build_tree()
+        linked, unlinked = self.line("A", run_id=ids["run"]), self.line("B", run_id=ids["run"])
+        self.assertEqual(self.change(unlinked, run_id=None)["revision"], 2)
+        prep = self.get(ids["prep"])
+        self.tool("prep_remove", {"node": "preparation", "id": ids["prep"], "base_revision": prep["revision"]})
+        self.assertEqual([(i["run"], i["revision"]) for i in self.queue()], [(None, 2), (None, 2)])
+        with self.assertRaises(Conflict):
+            self.change(linked, title="A2")
 
     def test_run_of_another_account_is_refused(self) -> None:
         ids = self.build_tree()
@@ -378,6 +398,89 @@ class QueueTest(TrialsTestCase):
 
 
 class ResponseTest(TrialsTestCase):
+    def pathological(self, size: int) -> str:
+        """Texte dont chaque caractère en prend deux dans le JSON."""
+        return ('"\\\n' * size)[:size - 1] + '"'
+
+    def fill(self) -> None:
+        ids = self.build_tree()
+        prep = self.get(ids["prep"])
+        self.tool("prep_update", {"node": "preparation", "id": ids["prep"], "base_revision": prep["revision"],
+                                  "changes": {"title": self.pathological(200)}})
+        run = self.get(f"run:{ids['run']}")["item"]
+        self.tool("prep_update", {"node": "run", "id": ids["run"], "base_revision": run["revision"],
+                                  "changes": {"label": self.pathological(200)}})
+        for category in model.CATEGORIES:
+            for position in (1, 2, 3):
+                self.put(category, position, base_revision=0, veteran_id=5001, style="pace",
+                         note=self.pathological(model.NOTE_MAX))
+        fields = {"run_id": ids["run"], "slot": 1, "reason": self.pathological(model.REASON_MAX)}
+        for _ in range(25):
+            self.change(self.line(self.pathological(model.TITLE_MAX), **fields), state="done")
+        for _ in range(model.OPEN_MAX):
+            self.line(self.pathological(model.TITLE_MAX), **fields)
+
+    def test_pathological_text_is_bounded_and_announced(self) -> None:
+        self.fill()
+        out = self.team(closed_limit=model.CLOSED_LIMIT_MAX)
+        self.assertLess(len(json.dumps(out, ensure_ascii=False)), 60_000)
+        self.assertEqual(len(out["queue"]["items"]), model.OPEN_MAX)
+        self.assertEqual(out["trimmed"][:2], ["reasons", "closed"])
+        closed = out["closed"]
+        self.assertEqual((closed["total"], closed["next_offset"]), (25, len(closed["items"])))
+        self.assertGreater(len(closed["items"]), 0)
+        # Toutes les lignes closes restent atteignables, page après page.
+        seen, offset = [], 0
+        while offset is not None:
+            page = self.team(closed_limit=model.CLOSED_LIMIT_MAX, closed_offset=offset)["closed"]
+            seen += [i["id"] for i in page["items"]]
+            offset = page["next_offset"]
+        self.assertEqual(len(set(seen)), 25)
+        self.assertEqual(len(seen), 25)
+        # Chaque texte raccourci porte sa marque ; la lecture d'une seule ligne ou d'une seule place le rend entier.
+        for slot in (s for c in out["categories"] for s in c["slots"]):
+            self.assertEqual(slot["note_cut"], len(slot["note"]) < model.NOTE_MAX)
+        slot = self.team(category="mile", position=1)["slot"]
+        self.assertEqual((len(slot["note"]), slot["note_cut"]), (model.NOTE_MAX, False))
+        line = self.team(line_id=out["queue"]["items"][0]["id"])["line"]
+        self.assertEqual((len(line["reason"]), len(line["title"]), line["run"]["cut"]),
+                         (model.REASON_MAX, model.TITLE_MAX, False))
+
+    def test_last_step_holds_whatever_the_names(self) -> None:
+        """Noms du référentiel démesurés : la dernière étape raccourcit aussi les intitulés et les noms."""
+        with db.transaction(self.db_path) as conn:
+            conn.execute("UPDATE ref_uma_cards SET name = ?, title = ?", ('"' * 400, '"' * 400))
+            conn.execute("UPDATE ref_characters SET name = ?", ('"' * 400,))
+            conn.execute("UPDATE ref_scenarios SET name = ?", ('"' * 400,))
+        self.fill()
+        out = self.team(closed_limit=model.CLOSED_LIMIT_MAX)
+        self.assertLess(len(json.dumps(out, ensure_ascii=False)), 60_000)
+        self.assertEqual(out["trimmed"], ["reasons", "closed", "notes", "runs", "titles"])
+        self.assertTrue(out["queue"]["items"][0]["title_cut"])
+
+    def test_ordinary_answer_is_not_trimmed(self) -> None:
+        self.put("mile", 1, veteran_id=5001, note="n")
+        item = self.line("A", reason="r")
+        out = self.team()
+        self.assertIsNone(out["trimmed"])
+        self.assertEqual((out["queue"]["items"][0]["reason_cut"], out["queue"]["items"][0]["title_cut"]),
+                         (False, False))
+        self.assertFalse(self.slot("mile", 1)["note_cut"])
+        self.assertIsNone(out["closed"]["next_offset"])
+        self.change(item, state="done")
+        self.change(self.line("B"), state="done")
+        self.assertEqual({i["title"]: i["has_reason"] for i in self.team()["closed"]["items"]},
+                         {"A": True, "B": False})
+
+    def test_read_one_place(self) -> None:
+        self.put("mile", 2, veteran_id=5001, note="n")
+        self.assertEqual(self.team(category="mile", position=2)["slot"], self.slot("mile", 2))
+        self.assertIsNone(self.team(self.other_id, category="mile", position=2)["slot"]["veteran"])
+        for args in ({"category": "mile"}, {"position": 1}, {"category": "x", "position": 1},
+                     {"category": "mile", "position": 1, "line_id": 1}):
+            with self.subTest(args=args), self.assertRaises(ToolError):
+                self.team(**args)
+
     def test_worst_case_is_bounded(self) -> None:
         ids = self.build_tree()
         for category in model.CATEGORIES:

@@ -31,7 +31,10 @@ OPEN_MAX = 30            # lignes à faire par compte
 CLOSED_LIMIT = 10
 CLOSED_LIMIT_MAX = 20
 RESPONSE_BUDGET = 58_000   # caractères, sous les 60 000 d'une réponse d'outil
-REASON_CUTS = (400, 150, 0)
+# Au-delà du budget, raccourcis successifs, dans cet ordre, jusqu'à ce que la réponse tienne : (étape, taille gardée).
+# closed : nombre de lignes closes servies (next_offset donne la suite) ; les autres : caractères par texte.
+TRIM_STEPS = (("reasons", 400), ("reasons", 150), ("reasons", 0), ("closed", 5), ("closed", 3), ("notes", 60),
+              ("runs", 40), ("notes", 0), ("titles", 40))
 APT_A = 7                # valeur du jeu de la lettre A
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 SLOT_FIELDS = ("veteran_id", "style", "note")
@@ -56,6 +59,10 @@ def _place(value: Any, field: str) -> int:
     return common.integer(value, field, PLACES[0], PLACES[-1])
 
 
+def place_of(category: Any, position: Any) -> tuple[str, int]:
+    return _category(category), _place(position, "position")
+
+
 def _revision(current: int, base_revision: Any, label: str) -> None:
     if base_revision is None:
         raise ToolError("base_revision : révision lue par trials_team attendue (0 pour une place jamais remplie)")
@@ -74,12 +81,19 @@ def _known(fields: Any, allowed: tuple[str, ...], where: str) -> None:
         raise ToolError(f"{where} : champs inconnus {', '.join(extra)} (attendus : {', '.join(allowed)})")
 
 
+def _cut(item: dict[str, Any], key: str, size: int, mark: str | None = None) -> None:
+    if len(item[key] or "") > size:
+        item[key] = item[key][:size]
+        if mark:
+            item[mark] = True
+
+
 # --- Écriture : places ---------------------------------------------------------------------------------------------
 
 def set_slot(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> tuple[str, int]:
     """Pose, remplace ou retire (veteran_id null) la vétérane d'une place ; seuls les champs fournis changent."""
     _known(args, ("category", "position", "base_revision", *SLOT_FIELDS), "trials_slot_set")
-    category, position = _category(args.get("category")), _place(args.get("position"), "position")
+    category, position = place_of(args.get("category"), args.get("position"))
     values: dict[str, Any] = {}
     if "veteran_id" in args:
         values["trained_chara_id"] = (None if args["veteran_id"] is None
@@ -289,9 +303,9 @@ class Reader:
                                 (self.account_id, category, position)).fetchone()
         if row is None:
             return {"category": category, "position": position, "revision": 0, "style": None, "note": "",
-                    "updated_at": None, "veteran": None}
+                    "note_cut": False, "updated_at": None, "veteran": None}
         return {"category": category, "position": position, "revision": row["revision"], "style": row["style"],
-                "note": row["note"], "updated_at": row["updated_at"],
+                "note": row["note"], "note_cut": False, "updated_at": row["updated_at"],
                 "veteran": self.veteran(row["trained_chara_id"], category, row["style"])}
 
     def slots(self) -> list[dict[str, Any]]:
@@ -342,13 +356,15 @@ class Reader:
         card_id = row["card_id"] if row["kind"] == "parent" else row["candidate_card_id"]
         uma = self.names.uma(card_id) or {}
         return {"id": row["id"], "label": row["label"], "kind": row["kind"], "preparation_id": row["prep_id"],
-                "preparation_title": row["title"], "card_id": card_id, "uma": uma.get("name")}
+                "preparation_title": row["title"], "card_id": card_id, "uma": uma.get("name"),
+                "cut": False}
 
     def line(self, row: sqlite3.Row, rank: int | None) -> dict[str, Any]:
         """Ligne de la file ; position : rang parmi les lignes à faire, None si elle est close."""
         return {"id": row["id"], "position": rank, "category": row["category"], "slot": row["slot"],
-                "title": row["title"], "reason": row["reason"], "reason_cut": False, "state": row["state"],
-                "state_label": STATES[row["state"]], "run": self.run(row["run_id"]), "revision": row["revision"],
+                "title": row["title"], "title_cut": False, "reason": row["reason"], "reason_cut": False,
+                "state": row["state"], "state_label": STATES[row["state"]], "run": self.run(row["run_id"]),
+                "revision": row["revision"],
                 "created_at": row["created_at"], "updated_at": row["updated_at"], "closed_at": row["closed_at"]}
 
     def line_of(self, ident: Any) -> dict[str, Any]:
@@ -368,14 +384,22 @@ class Reader:
                                   (self.account_id,)).fetchone()[0]
         rows = self.conn.execute(f"SELECT * FROM trials_queue WHERE {where} ORDER BY closed_at DESC, id DESC "
                                  "LIMIT ? OFFSET ?", (self.account_id, limit, offset)).fetchall()
-        keys = ("id", "category", "slot", "title", "state", "state_label", "revision", "closed_at")
+        keys = ("id", "category", "slot", "title", "title_cut", "state", "state_label", "revision", "closed_at")
         items = []
         for row in rows:
             line = self.line(row, None)
             run = line["run"]
-            items.append({**{k: line[k] for k in keys},
+            items.append({**{k: line[k] for k in keys}, "has_reason": bool(line["reason"].strip()),
                           "run": {"id": run["id"], "preparation_id": run["preparation_id"]} if run else None})
-        return {"items": items, "total": total, "offset": offset, "limit": limit}
+        out = {"items": items, "total": total, "offset": offset, "limit": limit, "next_offset": None}
+        self._keep_closed(out, limit)
+        return out
+
+    @staticmethod
+    def _keep_closed(closed: dict[str, Any], count: int) -> None:
+        closed["items"] = closed["items"][:count]
+        after = closed["offset"] + len(closed["items"])
+        closed["next_offset"] = after if closed["items"] and after < closed["total"] else None
 
     def freshness(self) -> dict[str, Any]:
         return roster_queries.freshness(self.conn, self.account_id, "veterans")
@@ -394,10 +418,42 @@ class Reader:
             "closed": self.closed(closed_offset, closed_limit),
             "rule": RULE, "scoring": SCORING, "freshness": self.freshness(),
         }
-        for cut in REASON_CUTS:
-            if len(json.dumps(out, ensure_ascii=False)) <= RESPONSE_BUDGET:
-                break
-            for line in lines:
-                if len(line["reason"]) > cut:
-                    line.update(reason=line["reason"][:cut], reason_cut=True)
+        out["trimmed"] = self._trim(out, slots)
         return out
+
+    def _trim(self, out: dict[str, Any], slots: list[dict[str, Any]]) -> list[str] | None:
+        """Ramène la réponse sous RESPONSE_BUDGET en suivant TRIM_STEPS ; renvoie les étapes appliquées, None sinon.
+        Tout texte raccourci porte sa marque (reason_cut, note_cut, title_cut, run.cut). Après la dernière étape, aucun
+        texte n'est plus libre : le nombre de places, de lignes et de caractères par texte borne la réponse."""
+        lines, closed = out["queue"]["items"], out["closed"]
+        done: list[str] = []
+        for step, size in TRIM_STEPS:
+            # 100 caractères : place de la liste trimmed elle-même.
+            if len(json.dumps(out, ensure_ascii=False)) + 100 <= RESPONSE_BUDGET:
+                break
+            if step == "reasons":
+                for line in lines:
+                    _cut(line, "reason", size, "reason_cut")
+            elif step == "closed":
+                self._keep_closed(closed, size)
+            elif step == "notes":
+                for slot in slots:
+                    _cut(slot, "note", size, "note_cut")
+            elif step == "runs":
+                for run in (line["run"] for line in lines if line["run"]):
+                    for key in ("label", "preparation_title"):
+                        _cut(run, key, size, "cut")
+            else:
+                for line in (*lines, *closed["items"]):
+                    _cut(line, "title", size, "title_cut")
+                for run in (line["run"] for line in lines if line["run"]):
+                    _cut(run, "uma", size, "cut")
+                for vet in (slot["veteran"] for slot in slots if slot["veteran"]):
+                    for key in ("name", "title"):
+                        _cut(vet, key, size)
+                    _cut(vet["scenario"], "name", size)
+                for group in out["duplicates"]:
+                    _cut(group, "name", size)
+            if step not in done:
+                done.append(step)
+        return done or None
