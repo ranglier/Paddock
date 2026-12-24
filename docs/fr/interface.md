@@ -233,10 +233,10 @@ données : `screens/runModel.js`, sans affichage, testé.
 Lecture seule : Claude écrit les relevés par le connecteur, aucun écran de saisie. Phrases composées par
 `screens/raceModel.js`, sans affichage, testé.
 
-- `<FieldLines run opponents>`, sous les cibles de stats d'une run build : une ligne par stat qui a une cible (valeur de
-  la candidate si une seule vétérane est retenue, cible, étendue et milieu des adverses, nombre de fiches, provenance),
-  puis le biais en gris. Fiches d'une autre préparation : dit avant les lignes. Aucune couleur d'alerte, aucun
-  commentaire de l'écart ; rien sans fiche.
+- `<FieldLines run opponents>`, sous les cibles de stats d'une run build : une ligne par stat qui a une cible (valeur
+  de la candidate si une seule vétérane est retenue, cible, étendue et milieu des adverses), puis une seule fois, en
+  gris : provenance (et, si c'est une autre préparation, ce qui la distingue), nombre de fiches, biais. Aucune couleur
+  d'alerte, aucun commentaire de l'écart ; rien sans fiche.
 - `<RaceEntries prep>`, sur la fiche d'une préparation : une ligne dépliable par entrée (date, étiquette, victoires
   sur courses au résultat relevé, nombre de fiches) ; courses et fiches lues à l'ouverture. Rien sans relevé. Une
   valeur non lue s'affiche « - » ou « non relevé », jamais zéro ni « non vu ».

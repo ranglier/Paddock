@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  biasText, entryCounts, fieldLines, fieldOrigin, opponentFacts, raceFacts, skillFacts, teamText,
+  allEntries, entryCounts, fieldCaption, fieldLines, opponentFacts, raceFacts, skillFacts, teamText,
 } from '../src/screens/raceModel.js';
 
 const block = { from: 'Coupe inventée, 2000 m', same_preparation: true, count: 12,
@@ -12,15 +12,15 @@ const run = { kind: 'build', stat_targets: { guts: 400, speed: 1200, power: 900 
 
 test('une ligne par stat qui a une cible, dans l\'ordre des stats', () => {
   assert.deepEqual(fieldLines(run, block), [
-    { stat: 'speed', text: 'cible 1200 · adverses 1100 à 1200, milieu 1150,5 · 1 fiche · Coupe inventée, 2000 m' },
+    { stat: 'speed', text: 'cible 1200 · adverses 1100 à 1200, milieu 1150,5 · 1 fiche' },
     { stat: 'power', text: 'cible 900 · adverses : non relevé' },
-    { stat: 'guts', text: 'cible 400 · adverses 573 à 999, milieu 775 · 12 fiches · Coupe inventée, 2000 m' }]);
+    { stat: 'guts', text: 'cible 400 · adverses 573 à 999, milieu 775' }]);
 });
 
 test('valeur unique : pas de fausse fourchette', () => {
   const one = { ...block, guts: { min: 640, median: 640, max: 640, count: 1 } };
   assert.equal(fieldLines({ ...run, stat_targets: { guts: 400 } }, one)[0].text,
-    'cible 400 · adverses 640 · 1 fiche · Coupe inventée, 2000 m');
+    'cible 400 · adverses 640 · 1 fiche');
 });
 
 test('la valeur de la candidate précède quand une seule vétérane est retenue', () => {
@@ -39,13 +39,13 @@ test('rien sans fiche, sans cible, ou pour une run parent', () => {
   assert.deepEqual(fieldLines({ ...run, kind: 'parent' }, block), []);
 });
 
-test('biais et provenance toujours écrits', () => {
-  assert.equal(biasText(block), 'fiches ouvertes par le joueur ; débuffeuses exclues (2)');
-  assert.equal(biasText({ ...block, by_role_excluded: { debuffer: 0 } }),
-    'fiches ouvertes par le joueur ; débuffeuses exclues');
-  assert.equal(fieldOrigin(block), null);
-  assert.equal(fieldOrigin({ ...block, same_preparation: false, note: 'autre préparation, même distance' }),
-    'D\'après Coupe inventée, 2000 m : autre préparation, même distance');
+test('provenance, nombre de fiches et biais écrits une seule fois, sous les lignes', () => {
+  assert.equal(fieldCaption(block),
+    'Adverses : Coupe inventée, 2000 m · 12 fiches · fiches ouvertes par le joueur ; débuffeuses exclues (2)');
+  assert.equal(fieldCaption({ ...block, count: 1, by_role_excluded: { debuffer: 0 }, same_preparation: false,
+    note: 'autre préparation, même distance' }),
+  'Adverses : Coupe inventée, 2000 m (autre préparation, même distance) · 1 fiche · '
+    + 'fiches ouvertes par le joueur ; débuffeuses exclues');
 });
 
 test('compte d\'une entrée : victoires relevées sur courses relevées', () => {
@@ -81,4 +81,12 @@ test('skills : vu, non vu et non relevé restent distincts, l\'unique en tête',
     skills: [{ skill_id: 2, name: null, activation: 'not_seen' }, { skill_id: 3, name: 'C', activation: null }] }),
   [{ id: 1, name: 'U', state: 'unique, vu se déclencher' }, { id: 2, name: 'skill 2', state: 'non vu' },
     { id: 3, name: 'C', state: 'non relevé' }]);
+});
+
+test('toutes les pages d\'entrées sont lues, en suivant next_offset', async () => {
+  const pages = { 0: { items: [1, 2], total: 3, next_offset: 2 }, 2: { items: [3], total: 3, next_offset: null } };
+  const asked = [];
+  const items = await allEntries((offset) => { asked.push(offset); return Promise.resolve(pages[offset]); });
+  assert.deepEqual(items, [1, 2, 3]);
+  assert.deepEqual(asked, [0, 2]);
 });

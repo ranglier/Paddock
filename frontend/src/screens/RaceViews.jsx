@@ -8,23 +8,21 @@ import { EntityLink } from '../links.jsx';
 import { Loaded, useLoad } from '../ui.jsx';
 import { PREP_KIND, cardName } from './prepModel.js';
 import {
-  biasText, entryCounts, fieldLines, fieldOrigin, opponentFacts, raceFacts, skillFacts, teamText,
+  allEntries, entryCounts, fieldCaption, fieldLines, opponentFacts, raceFacts, skillFacts, teamText,
 } from './raceModel.js';
 
 // Une ligne par stat qui a une cible. Aucune couleur d'alerte : l'écart se lit, il ne se commente pas.
 export function FieldLines({ run, opponents }) {
   const lines = fieldLines(run, opponents);
   if (!lines.length) return null;
-  const origin = fieldOrigin(opponents);
   return (
     <>
-      {origin && <p className="muted small">{origin}.</p>}
       <ul className="plain field-lines">
         {lines.map((line) => (
           <li key={line.stat}><StatPill stat={line.stat} short={false} /> <span>{line.text}</span></li>
         ))}
       </ul>
-      <p className="muted small">Adverses : {biasText(opponents)}.</p>
+      <p className="muted small">{fieldCaption(opponents)}.</p>
     </>
   );
 }
@@ -102,15 +100,15 @@ function Entry({ entry }) {
   );
 }
 
-// Entrées d'une préparation, la plus récente d'abord (40 au plus) ; rien s'il n'y en a pas.
+// Entrées d'une préparation, la plus récente d'abord, toutes pages lues ; rien s'il n'y en a pas.
 function EntryList({ prepId }) {
-  const load = useLoad(() => bridge.tool('entry_list', { preparation_id: prepId, detail: false, limit: 40 }),
-    [prepId]);
+  const load = useLoad(() => allEntries((offset) => bridge.tool('entry_list',
+    { preparation_id: prepId, detail: false, offset, limit: 40 })), [prepId]);
   return (
     <section className="card">
       <h2>Relevés de course</h2>
-      <Loaded load={load}>{(data) => (
-        <ul className="rows entries">{data.items.map((e) => <Entry key={e.id} entry={e} />)}</ul>
+      <Loaded load={load}>{(items) => (
+        <ul className="rows entries">{items.map((e) => <Entry key={e.id} entry={e} />)}</ul>
       )}</Loaded>
     </section>
   );

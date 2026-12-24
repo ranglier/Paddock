@@ -21,11 +21,13 @@ préparation
 - Chaque table porte `account_id` ; toute requête filtre dessus. Supprimer la préparation ou le compte supprime tout.
 - Une seule révision, celle de l'entrée : elle couvre ses courses et ses fiches.
 - « Non relevé » vaut `null` partout, distinct de « non vu » (`not_seen`) et de zéro (une stat à 0 est refusée).
-- Aucun nom ni identifiant de joueur : un champ qui en désigne un est refusé, comme une suite de 9 chiffres ou plus dans
-  `label` ou `note`. Un nom écrit en toutes lettres dans un texte libre n'est pas détectable : la consigne est dans le
-  guide du connecteur.
+- Aucun nom ni identifiant de joueur : un champ qui en désigne un est refusé, comme une longue suite de chiffres dans
+  `label` ou `note` : 9 d'affilée ou plus, quatre groupes de trois, ou trois groupes collés par un point, une virgule
+  ou un tiret (des stats s'y écrivent séparées par « / »). Un nom écrit en toutes lettres dans un texte libre n'est
+  pas détectable : la consigne est dans le guide du connecteur.
 - `race_runners.trained_chara_id` n'a pas de clé étrangère : quand un import remplace une vétérane saisie par capture,
-  la vraie reprend ses places ; si la saisie est supprimée, la carte d'uma reste. La révision de l'entrée avance.
+  la vraie reprend ses places ; si la saisie change d'uma, la carte suit (gagnante comprise) ; si elle est supprimée,
+  la carte d'uma reste. La révision de l'entrée avance.
 - Identifiants (uma, skill, scénario) contrôlés contre le référentiel quand il est chargé ; ceux déjà enregistrés dans
   l'entrée se renvoient tels quels.
 
@@ -40,6 +42,8 @@ préparation
 | `opponent_stats` | non | `preparation_id`, ou `target` (`surface`, `distance_category`) ; `include_debuffers` |
 
 Les écritures renvoient `preparation_id` et `preparation_updated_at`, avec `entry` (l'entrée relue) ou `removed`.
+`entry_create` renvoie aussi `warning` : la préparation avait déjà une entrée de même date et même étiquette (écrite
+quand même), sinon `null`. En correction, `[]` vide `races` ou `opponents`, `null` est refusé.
 Révision périmée : refus, relire. Une entrée seule : `get`, kind `preparation`, id `entry:<id>`.
 
 ### Écrire une entrée complète
@@ -78,7 +82,7 @@ première, fiche d'une course absente).
 
 En lecture s'ajoutent `uma`, `winner_uma`, `scenario` et `name` (noms du référentiel), tolérés au retour et jamais
 stockés, ainsi que `races_total`, `races_known` (résultat relevé), `wins` et `opponents_total`. `entry_list` avec
-`detail` faux ne rend que ces comptes.
+`detail` faux ne rend que ces comptes, sans la note.
 
 Taille : `entry_list` s'arrête avant 50 000 caractères d'entrées, le dit dans `trimmed` et donne `next_offset`.
 
@@ -104,10 +108,12 @@ Taille : `entry_list` s'arrête avant 50 000 caractères d'entrées, le dit dans
 - `opponent_stats` avec `target` : toutes les préparations du compte de cette surface et de cette catégorie de distance
   (règle du bloc `team`) ; `preparations` (20 au plus, `preparations_total`) donne l'effectif de chacune.
 
-Servi une fois par réponse dans `run_compare` et dans `get` de `run:<id>` (environ 600 caractères). Si la préparation de
-la run n'a aucune fiche utilisable, le bloc vient de l'autre préparation du compte de même surface et même catégorie
-de distance dont l'entrée est la plus récente : `same_preparation` faux, et `note` le dit (« autre préparation, autre
-distance : ordre de grandeur seulement »). Sinon `null`.
+Servi une fois par réponse dans `run_compare` et dans `get` de `run:<id>` (environ 600 caractères). Si la préparation
+de la run n'a aucune fiche utilisable, le bloc vient d'une autre préparation du compte de même surface et même
+catégorie de distance : celle de même distance d'abord, puis celle dont l'entrée est la plus récente.
+`same_preparation` vaut alors faux, et `note` le dit (« autre préparation, autre distance : ordre de grandeur
+seulement »). `own_unusable` (`debuffer`, `without_stats`) compte les fiches écartées de la préparation de la run, si
+elle en a. Sans autre préparation : le bloc propre avec `count` à 0 si elle a des fiches, `null` sinon.
 
 ## Pas encore fait
 

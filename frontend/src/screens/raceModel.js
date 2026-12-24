@@ -20,7 +20,8 @@ function onlyCandidate(run) {
   return kept.length === 1 ? kept[0].veteran : null;
 }
 
-// Une ligne par stat qui a une cible ; vide sans fiche adverse, et pour une run parent (elle ne court pas le CM).
+// Une ligne par stat qui a une cible (nombre de fiches seulement s'il diffère du total) ; vide sans fiche
+// adverse, et pour une run parent (elle ne court pas le CM).
 export function fieldLines(run, opponents) {
   if (!opponents?.count || run.kind === 'parent') return [];
   const own = onlyCandidate(run)?.stats;
@@ -30,20 +31,28 @@ export function fieldLines(run, opponents) {
       known(own?.[stat]) && `candidate ${own[stat]}`,
       `cible ${run.stat_targets[stat]}`,
       seen ? `adverses ${range(seen)}` : 'adverses : non relevé',
-      seen && count(seen.count, 'fiche'),
-      seen && opponents.from,
+      seen && seen.count !== opponents.count && count(seen.count, 'fiche'),
     ].filter(Boolean).join(' · ') };
   });
 }
 
-export function biasText(opponents) {
+// Une seule fois, sous les lignes : provenance (et ce qui la distingue de la cible), nombre de fiches, biais.
+export function fieldCaption(opponents) {
+  const origin = opponents.same_preparation ? opponents.from : `${opponents.from} (${opponents.note})`;
   const excluded = opponents.by_role_excluded?.debuffer;
-  return `${opponents.bias}${excluded ? ` (${excluded})` : ''}`;
+  return `Adverses : ${origin} · ${count(opponents.count, 'fiche')} · ${opponents.bias}${excluded ? ` (${excluded})`
+    : ''}`;
 }
 
-// Fiches venues d'une autre préparation : dit en clair ; null quand ce sont celles de la préparation.
-export function fieldOrigin(opponents) {
-  return opponents.same_preparation ? null : `D'après ${opponents.from} : ${opponents.note}`;
+// Toutes les entrées, page après page : fetchPage(offset) rend { items, next_offset }.
+export async function allEntries(fetchPage) {
+  const items = [];
+  for (let offset = 0; offset !== null;) {
+    const page = await fetchPage(offset);
+    items.push(...page.items);
+    offset = page.next_offset ?? null;
+  }
+  return items;
 }
 
 export function entryCounts(e) {
