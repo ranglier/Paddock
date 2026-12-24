@@ -271,8 +271,8 @@ random_point : variables de la condition ; position_in_all_cases, other_runner_i
 unique_chain (runs build : get run:<id>, run_compare, cm_brief rubrique unique_chains) : ce que la condition de \
 l'unique demande en déclenchements de skills ; null si elle ne porte aucun compteur activate_count_* ou si \
 l'unique est inconnu. counter et needs (compteur, minimum) ; planned : récupérations prévues d'office (obligatoires \
-de keep_rule, purchases, et ce qu'une liste skills_count impose au minimum) ; planned_max : listes prises en entier ; spare (planned \
-- needs) ; counted_skills (choice : ne vient que d'une liste au choix) ; counts : combien dépendent de la position \
+de keep_rule, purchases, et ce qu'une liste skills_count impose au minimum) ; planned_max : listes prises en entier ; spare \
+(planned - needs) ; counted_skills (choice : ne vient que d'une liste au choix) ; counts : combien dépendent de la position \
 (position), dans un des cas de leur condition (position_some_cases), ont une condition inconnue (position_unknown) ou \
 un compte par le jeu non établi (unverified). wit_only_chance (heuristique) : needs skills donnés partent tous au seul \
 test de Wit, cible wit_used ; ignores : la position n'est pas modélisée. Selon le cas : needs_by_case (minimums \
