@@ -5,6 +5,7 @@ JSON factices, identifiants et noms inventés ; aucun test n'appelle le réseau 
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -109,14 +110,34 @@ class CheckTest(EventSkillsTestCase):
 
     def test_new_hash_replaces_the_table(self) -> None:
         self.check(gametora())
-        out = self.check(gametora([{"support_id": 30902, "event_skills": [290004]}], "bbbb2222"), NOW + 7 * DAY)
-        self.assertEqual((out["status"], out["kept"], out["discarded"]), ("ok", 1, 0))
-        self.assertEqual(self.pairs(), [(30902, 290004, "event_skills")])
+        out = self.check(gametora([{"support_id": 30902, "event_skills": [290004, 290005, 290006]}], "bbbb2222"),
+                         NOW + 7 * DAY)
+        self.assertEqual((out["status"], out["kept"], out["discarded"]), ("ok", 3, 0))
+        self.assertEqual(self.pairs(), [(30902, s, "event_skills") for s in (290004, 290005, 290006)])
 
-    def test_null_list_for_global_counts_as_absent_and_empty_list_replaces(self) -> None:
+    def test_null_or_empty_list_for_global_counts_as_absent(self) -> None:
         self.check(gametora([{"support_id": 30901, "event_skills": [290001], "event_skills_en": None},
                              {"support_id": 30902, "event_skills": [290003], "event_skills_en": []}]))
-        self.assertEqual(self.pairs(), [(30901, 290001, "event_skills")])
+        self.assertEqual(self.pairs(), [(30901, 290001, "event_skills"), (30902, 290003, "event_skills")])
+
+    def test_replaced_list_is_kept_aside_and_never_served(self) -> None:
+        def aside() -> list[tuple]:
+            return self.rows("SELECT support_card_id, skill_id FROM ref_support_card_event_skills_replaced")
+        self.check(gametora())
+        self.assertEqual(aside(), [(30902, 290003)])
+        with db.transaction(self.db_path) as conn:
+            event_skills.promote(conn)
+        self.assertEqual(self.pairs(), KEPT)
+        self.check(gametora([{"support_id": 30901, "event_skills": [290001, 290002, 290003]}], "bbbb2222"), NOW + DAY)
+        self.assertEqual(aside(), [])
+
+    def test_new_reader_version_reads_the_same_data_again(self) -> None:
+        self.check(gametora())
+        with mock.patch.object(event_skills, "READER_VERSION", event_skills.READER_VERSION + 1):
+            self.assertEqual(self.check(gametora(), NOW + DAY)["status"], "ok")
+            self.assertEqual(self.check(FakeTransport(manifest()), NOW + 2 * DAY)["status"], "unchanged")
+        self.assertEqual(self.rows("SELECT reader_version FROM ref_event_skill_reads ORDER BY id"),
+                         [(event_skills.READER_VERSION,), (event_skills.READER_VERSION + 1,)])
 
     def test_pairs_known_after_a_reference_import_come_in_without_any_call(self) -> None:
         self.check(gametora())
@@ -126,6 +147,13 @@ class CheckTest(EventSkillsTestCase):
         self.assertIn((39999, 290001, "event_skills"), self.pairs())
         state = event_skills.state(self.conn())
         self.assertEqual((state["kept"], state["discarded"]), (4, 1))
+
+    def test_reference_import_survives_a_failure_of_this_table(self) -> None:
+        with mock.patch.object(event_skills, "promote", side_effect=sqlite3.OperationalError("panne")):
+            with self.assertLogs("paddock.ref", "ERROR"):
+                out = pipeline.install_master(self.db_path, self.data_dir, write_master(self.data_dir / "new.mdb"))
+        self.assertEqual(out["status"], "imported")
+        self.assertTrue((self.data_dir / "reference" / "master.mdb").is_file())
 
     def test_a_few_unreadable_cards_are_counted_and_skipped(self) -> None:
         cards = [{"support_id": 30901, "event_skills": [290001]}] + [
@@ -175,10 +203,30 @@ class FailureTest(EventSkillsTestCase):
                      [{"support_id": 30901, "event_skills": [[290001]]}], [{"support_id": 30901}],
                      [{"support_id": 88888, "event_skills": [77777]}],
                      [{"support_id": 2 ** 70, "event_skills": [2 ** 70]}],
-                     [{"support_id": True, "event_skills": [True]}]):
+                     [{"support_id": True, "event_skills": [True]}],
+                     [{"support_id": 30901, "event_skills": [290001], "event_skills_en": {}}],
+                     [{"support_id": 30901, "event_skills": "x", "event_skills_en": [290001]}]):
             with self.subTest(data=data):
                 self.assert_failed(gametora(data, "cccc3333"), "format", 2)
                 self.later += DAY
+
+    def test_partial_change_of_format(self) -> None:
+        # Relevé précédent : 5 couples lus. Champ renommé sur presque toutes les cartes : 2 couples lus.
+        cards = [{"support_id": 30901, "event_skills": [290001, 290005]},
+                 {"support_id": 30902, "skills_v2": [290002]}, {"support_id": 39999, "skills_v2": [290001]}]
+        self.assert_failed(gametora(cards, "eeee5555"), "format", 2)
+        self.later += DAY
+        cards[1]["event_skills"] = [290002]     # 3 sur 5 : au-dessus de la moitié
+        self.assertEqual(self.check(gametora(cards, "eeee5555"), self.later)["status"], "ok")
+
+    def test_database_error_while_replacing(self) -> None:
+        with mock.patch.object(event_skills, "_replace", side_effect=sqlite3.OperationalError("secret interne")):
+            with self.assertLogs("paddock.ref", "ERROR"):
+                self.assert_failed(gametora(digest="bbbb2222"), "base", 2)
+        self.assertNotIn("secret", event_skills.state(self.conn())["last_error"])
+        self.assertEqual(self.rows("SELECT kind FROM watch_alerts"), [("event_skills_failed",)])
+        self.assertEqual(self.rows("SELECT COUNT(*) FROM outbound_calls"), [(4,)])
+        self.assertEqual(self.check(FakeTransport(), self.later + timedelta(hours=2))["status"], "deferred")
 
     def test_too_deep_json_is_an_error(self) -> None:
         deep = reply(200, "[" * 200_000, Content_Type="application/json")
@@ -208,6 +256,59 @@ class ScheduleTest(EventSkillsTestCase):
             self.assertEqual(out["status"], "deferred")
             self.assertIn("24 h", out["message"])
         self.assertEqual(self.check(gametora(), NOW + DAY)["status"], "ok")
+
+    def test_one_hour_when_nothing_answered(self) -> None:
+        self.check(FakeTransport(http.TransportError("x")))
+        out = self.check(FakeTransport(), NOW + timedelta(minutes=59))
+        self.assertEqual(out["status"], "deferred")
+        self.assertIn("pas répondu", out["message"])
+        # Le manifeste répond, pas les données : GameTora a été joint, 24 h.
+        later = NOW + timedelta(hours=1)
+        self.assertEqual(self.check(FakeTransport(manifest(), http.TransportError("x")), later)["status"], "error")
+        self.assertEqual(self.check(FakeTransport(), later + timedelta(hours=2))["status"], "deferred")
+
+    def test_one_early_try_after_a_format_failure_and_a_new_reader(self) -> None:
+        self.enable()
+        broken = FakeTransport(json_reply({"autre": "1"}))
+        self.check(broken)
+        soon = NOW + timedelta(minutes=5)
+        self.assertEqual(self.check(FakeTransport(), soon)["status"], "deferred")
+        with mock.patch.object(event_skills, "READER_VERSION", event_skills.READER_VERSION + 1):
+            self.assertEqual(self.check(FakeTransport(json_reply({"autre": "1"})), soon, manual=False)["status"],
+                             "error")
+            # L'essai anticipé est consommé, quel que soit son résultat.
+            self.assertEqual(self.check(FakeTransport(), soon + timedelta(minutes=5))["status"], "deferred")
+        # Un processus resté à l'ancienne version ne rouvre pas l'essai.
+        self.assertEqual(self.check(FakeTransport(), soon + timedelta(minutes=6))["status"], "deferred")
+
+    def test_new_reader_gives_no_early_try_after_other_outcomes(self) -> None:
+        for answers in ([reply(500)], [reply(302)], [manifest(), json_reply(CARDS)],
+                        [reply(429, Retry_After="7200")]):
+            with self.subTest(status=answers[0].status, calls=len(answers)):
+                with db.transaction(self.db_path) as conn:
+                    conn.execute("DELETE FROM watch_schedule")
+                self.check(FakeTransport(*answers))
+                with mock.patch.object(event_skills, "READER_VERSION", event_skills.READER_VERSION + 1):
+                    self.assertEqual(self.check(FakeTransport(), NOW + timedelta(hours=1))["status"], "deferred")
+
+    def test_early_try_is_reserved_in_base_for_every_process(self) -> None:
+        self.check(FakeTransport(json_reply({})))
+        results: list[str] = []
+        transport = gametora()
+        with mock.patch.object(event_skills, "READER_VERSION", event_skills.READER_VERSION + 1):
+            def run() -> None:     # sans le verrou du processus
+                conn = db.connect(self.db_path)
+                try:
+                    results.append(event_skills._check(conn, transport, NOW + timedelta(minutes=1), True, None,
+                                                       WatchSettings())["status"])
+                finally:
+                    conn.close()
+            threads = [threading.Thread(target=run) for _ in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(sorted(results), ["deferred"] * 5 + ["ok"])
 
     def test_retry_after_is_respected(self) -> None:
         self.check(FakeTransport(reply(429, Retry_After="172800")))

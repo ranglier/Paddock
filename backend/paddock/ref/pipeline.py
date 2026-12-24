@@ -160,8 +160,11 @@ def install_master(db_path: Path, data_dir: Path, source: Path, *, move: bool = 
             incoming.unlink(missing_ok=True)
             raise
         # Skills d'événements écartés faute de carte ou de skill connu : ceux que cet import apporte entrent.
-        with db.transaction(db_path) as conn:
-            event_skills.promote(conn)
+        try:
+            with db.transaction(db_path) as conn:
+                event_skills.promote(conn)
+        except Exception:  # noqa: BLE001 : donnée annexe, reprise au prochain relevé ; l'import va à son terme
+            log.exception("Skills d'événements : mise à jour après import en échec")
         had_previous = current.is_file()
         if had_previous:
             os.replace(current, previous)
