@@ -7,10 +7,12 @@ from typing import Any
 
 from paddock.brief import tools as brief_tools  # noqa: F401  (déclare cm_brief)
 from paddock.core import db
+from paddock.core.mcp import RESULT_MAX, _text_result
 from paddock.core.toolkit import NotFound
-from paddock.prep import common, unique_chain
+from paddock.prep import common, model, unique_chain
 from paddock.ref.importer import import_master
-from tests.test_prep_support import PrepTestCase
+from tests.test_prep_support import PrepTestCase, account_export, custom_veteran
+from tests.test_races_support import race_tools, twelve_sheets  # noqa: F401  (déclare les outils de course)
 from tests.test_ref_fixtures import _skill, master_data, write_master
 
 HEAL, SPEED = 9, 27
@@ -263,3 +265,45 @@ class ChainOutputsTest(ChainTestCase):
         self.assertEqual((chain["planned"], len(chain["counted_skills"])), (14, unique_chain.SHOWN_MAX))
         # Compté sur la liste entière : les deux skills concernés sont au-delà des douze montrés.
         self.assertEqual(chain["counts"], {"position": 2})
+
+
+class ChainWithOpponentsTest(ChainTestCase):
+    """Le bloc opponents (relevés de course) et unique_chain servis ensemble, sous la limite du connecteur."""
+
+    def opponents(self) -> None:
+        self.tool("entry_create", {"preparation_id": self.ids["prep"], "date": "2026-12-01", "label": "manche 1",
+                                   "source": "video", "opponents": twelve_sheets()})
+
+    def both(self) -> list[dict[str, Any]]:
+        """Réponses de get run et de run_compare (page par défaut)."""
+        return [self.get(f"run:{self.ids['run']}"), self.tool("run_compare", {"run_id": self.ids["run"]})]
+
+    def test_get_and_compare_serve_both_blocks(self) -> None:
+        self.opponents()
+        chain = self.plan([FRONT_HALF, RANDOM, CORNER])
+        whole, compared = self.both()
+        self.assertEqual((whole["item"]["unique_chain"], compared["unique_chain"]), (chain, chain))
+        self.assertEqual(whole["opponents"], compared["opponents"])
+        self.assertEqual((whole["opponents"]["count"], chain["needs"], chain["planned"]), (10, 3, 3))
+
+    def test_loaded_run_with_both_blocks_fits_the_connector(self) -> None:
+        self.opponents()
+        data = chain_master()
+        many = [292000 + 10 * n for n in range(20)]
+        data["skill_data"] += [_skill(s, 1, "running_style==2&order_rate<=50&" * 8 + "phase==1",
+                                      [(SPEED, 1500, 1, 0), (HEAL, 150, 1, 0)]) for s in many]
+        data["text_data"] += [{"id": s, "category": 47, "index": s, "text": f"Very Long Breather Name {s}"}
+                              for s in many]
+        self.reference(data)
+        veterans = range(7000, 7000 + model.ATTACHED_MAX - 2)
+        self.import_roster(account_export([custom_veteran(i) for i in (5001, 5003, *veterans)]
+                                          + [custom_veteran(5002, card_id=900201)]))
+        for ident in veterans:
+            self.tool("prep_attach_veteran", {"run_id": self.ids["run"], "veteran_id": ident, "note": "x" * 40})
+        self.plan(many, many, reasons="r" * 4000)
+        whole, compared = self.both()
+        self.assertEqual(whole["item"]["unique_chain"]["planned"], 20)
+        self.assertIsNotNone(whole["item"]["skills_trimmed"])
+        for answer in (whole, compared):
+            self.assertIsNotNone(answer["opponents"])
+            self.assertLessEqual(len(_text_result(answer)["content"][0]["text"]), RESULT_MAX)
