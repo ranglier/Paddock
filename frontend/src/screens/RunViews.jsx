@@ -8,7 +8,7 @@ import { EntityLink } from '../links.jsx';
 import { CopyButton, MoreInfo } from '../ui.jsx';
 import { cardName } from './prepModel.js';
 import {
-  buyList, conditionMarks, conditionText, eventHint, lendersOf, readBought, splitCardName, uniqueChain,
+  buyList, conditionMarks, conditionText, eventHint, eventNote, lendersOf, readBought, splitCardName, uniqueChain,
   writeBought,
 } from './runModel.js';
 
@@ -295,6 +295,7 @@ export function BuyView({ run }) {
             </ol>
           </>
         )}
+        {eventNote(run) && <p className="muted small">{eventNote(run)}</p>}
         {run.skills_trimmed && <p className="muted small">{run.skills_trimmed}.</p>}
       </section>
     </>

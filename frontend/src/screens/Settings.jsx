@@ -283,7 +283,8 @@ function EventSkillsSection({ s, save, busy, setState, setError }) {
         {st.read_at && (
           <><dt>Vérifiées le</dt><dd>{formatDate(st.checked_at)}</dd>
             <dt>Indices possibles</dt>
-            <dd>{st.kept} gardé(s), {st.discarded} écarté(s) (carte ou skill absent du référentiel)</dd></>
+            <dd>{st.kept} gardé(s), {st.discarded} écarté(s) (carte ou skill absent du référentiel, ou carte
+              illisible)</dd></>
         )}
         {st.last_error && <><dt>Dernière erreur</dt><dd className="error">{st.last_error}</dd></>}
         {e.enabled.value && st.next_due_at && (
@@ -295,7 +296,8 @@ function EventSkillsSection({ s, save, busy, setState, setError }) {
       </dl>
       <button type="button" className="small" disabled={checking} onClick={refresh}>
         {checking ? 'Relevé…' : 'Actualiser'}</button>
-      <p className="field-note">Un relevé toutes les {e.manual_spacing_hours} heures au plus, même après un échec.</p>
+      <p className="field-note">Un relevé toutes les {e.manual_spacing_hours} heures au plus, même après un
+        échec ; une heure d'attente seulement si GameTora n'a pas répondu.</p>
       <Result result={check} />
     </>
   );

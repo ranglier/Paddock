@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import {
-  buyList, conditionMarks, conditionText, eventHint, homePreps, lendersOf, readBought, runTitles, settledPreps,
-  splitCardName, uniqueChain, writeBought,
+  buyList, conditionMarks, conditionText, eventHint, eventNote, homePreps, lendersOf, readBought, runTitles,
+  settledPreps, splitCardName, uniqueChain, writeBought,
 } from '../src/screens/runModel.js';
 import { setStorageAccount } from '../src/storage.js';
 
@@ -227,4 +227,14 @@ test('indice possible par événement : cartes du deck nommées, jamais une prom
   assert.equal(eventHint(run, 9), null);
   assert.equal(eventHint({ deck: [], event_hints: { state: 'not_fetched', skills: null } }, 7), null);
   assert.equal(eventHint({}, 7), null);
+});
+
+test('événements de carte : jamais relevés ou liste raccourcie, une ligne le dit', () => {
+  assert.equal(eventNote({ event_hints: { state: 'not_fetched', skills: null } }),
+    'Événements de carte non renseignés.');
+  assert.equal(eventNote({ event_hints: { state: 'fetched', skills: [{ skill_id: 1, cards: [2] }], skills_total: 9,
+    trimmed: 'texte du serveur' } }),
+  'Indices possibles par événement montrés pour 1 skill sur 9 ; les autres sont sur leur fiche.');
+  assert.equal(eventNote({ event_hints: { state: 'fetched', skills: [], skills_total: 0, trimmed: null } }), null);
+  assert.equal(eventNote({}), null);
 });

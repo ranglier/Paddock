@@ -65,6 +65,16 @@ export function eventHint(run, skillId) {
     cards: cards.map((id) => ({ id, name: names.get(id) || `carte ${id}` })) };
 }
 
+// Ce que la vue des achats ne peut pas montrer : relevé jamais fait, ou liste raccourcie par le serveur.
+export function eventNote(run) {
+  const hints = run?.event_hints;
+  if (hints?.state === 'not_fetched') return 'Événements de carte non renseignés.';
+  if (!hints?.trimmed) return null;
+  const shown = hints.skills.length;
+  return `Indices possibles par événement montrés pour ${shown} skill${shown > 1 ? 's' : ''} sur `
+    + `${hints.skills_total} ; les autres sont sur leur fiche.`;
+}
+
 // Chaîne de l'unique (bloc unique_chain) : line, une ligne de faits ; au toucher, conditions brutes, skills comptés
 // (marks : repères) et notes. null si l'unique ne demande aucun déclenchement de skill.
 const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;

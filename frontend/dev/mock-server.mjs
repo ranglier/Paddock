@@ -239,7 +239,8 @@ const sk = (id) => {
 const EVENT_META = { state: 'fetched', state_label: 'relevé', source: 'GameTora', status: 'guide',
   read_at: '2026-12-24T10:00:00Z', checked_at: '2026-12-24T10:00:00Z' };
 const RUN = {
-  event_hints: { ...EVENT_META, skills: [{ skill_id: 80001, cards: [70002] }, { skill_id: 80002, cards: [70001] }] },
+  event_hints: { ...EVENT_META, skills: [{ skill_id: 80001, cards: [70002] }, { skill_id: 80002, cards: [70001] }],
+    skills_total: 2, trimmed: null },
   id: 77, candidate_id: 40, preparation_id: 1, kind: 'build', label: 'Run principale', card_id: 900301,
   uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
   scenario_id: 1, scenario: { name: 'Scénario inventé' },
