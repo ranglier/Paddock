@@ -213,14 +213,20 @@ carte, mais l'import de master.mdb ne lit que les indices d'entraînement (`sing
 Paddock relève le jeu de données public « support-cards » de GameTora (`ref/event_skills.py`). Statut : « guide ».
 
 - Adresses : `https://gametora.com/data/manifests/umamusume.json` (objet clé > empreinte), puis, seulement si
-  l'empreinte de `support-cards` a changé, `https://gametora.com/data/umamusume/support-cards.<empreinte>.json`.
+  l'empreinte de `support-cards` ou la version du lecteur a changé,
+  `https://gametora.com/data/umamusume/support-cards.<empreinte>.json`.
 - Champs lus : `support_id`, `event_skills`, `event_skills_en`. Rien d'autre n'est lu ni gardé.
 - `ref_support_card_event_skills` (carte, skill, `source_field`) : couples dont la carte et le skill sont au
   référentiel, seuls servis. Remplacée en une transaction. Les couples écartés vont dans
   `ref_support_card_event_skills_unknown`, jamais servie : ils entrent quand un import de master.mdb apporte la carte et
   le skill, sans nouvel appel (l'empreinte de GameTora peut ne pas changer ce jour-là).
-- `ref_event_skill_reads` : une ligne par jeu de données lu (date, empreinte, couples gardés, écartés). Essais, échéance
-  et dernière erreur : `watch_schedule`, tâche `event_skills:gametora`.
+- `ref_support_card_event_skills_replaced` : liste `event_skills` des cartes où `event_skills_en` l'a remplacée, gardée
+  pour comparaison, jamais servie.
+- `ref_event_skill_reads` : une ligne par jeu de données lu (date, empreinte, version du lecteur, couples lus, gardés,
+  écartés ; les écartés comptent aussi les cartes illisibles). Dates, échéance et dernière erreur : `watch_schedule`,
+  tâche `event_skills:gametora` ; résultat du dernier essai : `ref_event_skill_attempt`.
+- Version du lecteur (`READER_VERSION`) : à augmenter à chaque changement des règles de lecture. Des données déjà lues
+  par une autre version sont relues au relevé suivant, même à empreinte identique.
 
 Relevé :
 
@@ -228,11 +234,15 @@ Relevé :
   (**Administration > Réglages > Skills d'événements** ; coupé par défaut, comme la veille : aucun appel automatique à
   un tiers sans décision d'un administrateur) ;
 - à la demande par le bouton « Actualiser », même quand le relevé automatique est coupé ;
-- un relevé réel (deux requêtes) par 24 h au plus, manuel ou automatique, même après un échec ; une requête à la fois,
+- un relevé (deux requêtes) par 24 h au plus, manuel ou automatique, même après un échec. Deux exceptions : une heure
+  d'attente si GameTora n'a rien répondu (nom, pare-feu) ; un seul essai anticipé, sans attendre l'échéance, si le
+  dernier a échoué sur le format et que la version du lecteur a augmenté depuis. L'essai est réservé en base avant
+  l'appel, donc tenu entre processus ; une requête à la fois,
   aucune relance, `Retry-After` respecté, aucune redirection suivie, adresses internes refusées, 30 s et 5 Mio au plus,
   `User-Agent` de Paddock. Appels notés dans `outbound_calls` (service `gametora`) ;
-- réponse illisible ou format changé (liste absente, plus d'une carte sur dix illisible, aucun couple connu) : la table
-  précédente reste, une alerte `event_skills_failed` est créée et notifiée, une fois par série d'échecs.
+- réponse illisible ou format changé (liste absente, plus d'une carte sur dix illisible, moins de la moitié des
+  couples du relevé précédent, aucun couple connu) ou erreur de la base : la table précédente reste, une alerte
+  `event_skills_failed` est créée et notifiée, une fois par série d'échecs.
 
 Lecture (faits, aucun classement) :
 
@@ -247,8 +257,9 @@ Limites :
 
 - source tierce sans conditions d'utilisation publiées : d'où la légèreté du relevé et l'interrupteur ;
 - format interne à GameTora, qui peut changer sans préavis ;
-- `event_skills_en`, présent sur certaines cartes seulement, est lu comme la liste du serveur Global et remplace alors
-  `event_skills`, même vide : hypothèse non vérifiée. `source_field` garde le champ qui a servi ;
+- `event_skills_en`, présent sur certaines cartes seulement, est lu comme la liste du serveur Global et remplace
+  `event_skills` s'il n'est pas vide : hypothèse non vérifiée. `source_field` garde le champ qui a servi ;
+- les seuils (une carte sur dix, la moitié des couples) sont des choix de prudence, pas des mesures ;
 - quatre cartes seulement ont été comparées à la fiche du jeu Global (24 décembre 2026, listes identiques) ;
 - « peut donner », jamais « donne » : une chaîne d'événements peut ne pas aller au bout, et le skill reste à acheter ;
 - le détail par événement (choix, tirage) est hors périmètre ;

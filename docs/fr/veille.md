@@ -290,7 +290,7 @@ Voie normale : **Administration > Réglages**, avec un compte administrateur, sa
 | | plafond par minute | 2 | 1 à 5 |
 | | bouton « Tester la clé » | | un appel `/api/v3/search` d'un seul résultat, compté dans les plafonds |
 | Skills d'événements | relevé hebdomadaire sur GameTora | désactivé | |
-| | bouton « Actualiser » | | un relevé par 24 h, même après un échec, `Retry-After` respecté |
+| | bouton « Actualiser » | | un relevé par 24 h (une heure sans réponse), `Retry-After` respecté |
 
 L'écran montre aussi le dernier succès, la dernière erreur et la version connue de la veille, et pour uma.moe le nombre
 d'appels avec la clé sur 24 h et sur 7 jours, les relevés de version sur 7 jours, l'attente demandée par uma.moe, et le

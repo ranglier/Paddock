@@ -328,8 +328,12 @@ le relevé n'a jamais abouti. Source, limites et formulation : `referentiel.md`,
 
 ```json
 {"state": "fetched", "state_label": "relevé", "source": "GameTora", "status": "guide", "read_at": "…",
- "checked_at": "…", "skills": [{"skill_id": 290007, "cards": [30901, 30902]}]}
+ "checked_at": "…", "skills": [{"skill_id": 290007, "cards": [30901, 30902]}], "skills_total": 1, "trimmed": null}
 ```
+
+Liste bornée à 6 000 caractères, moins si la run est lourde : `skills_total` donne le compte entier, `trimmed` dit la
+coupe (`null` sinon). Si la run dépasse 77 000 caractères, `deck_check` ne reprend pas non plus les événements
+(`event_cards` vaut `null`, « événements de carte non repris »).
 
 ### Bloc `unique_chain` (chaîne de l'unique)
 

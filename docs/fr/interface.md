@@ -222,7 +222,8 @@ servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si
 
 Repère « indice possible par événement » (`EventMark`, bloc `event_hints`) : même habillage, à côté du skill dans la
 règle et dans les achats, quand un événement d'une carte du deck peut le donner ; au toucher, les cartes, la source et
-sa date. Jamais « donne ». Rien si aucune carte, ou si le relevé n'a jamais abouti (le contrôle du deck le dit).
+sa date. Jamais « donne ». Rien si aucune carte. Relevé jamais fait, ou liste raccourcie : une ligne grise le dit sous
+les achats.
 Fiche d'une carte support : section « Indices possibles par événement (n) » sous les indices, ou « Non renseigné ».
 Fiche d'un skill : « Indice possible par événement » dans « Où l'obtenir ».
 

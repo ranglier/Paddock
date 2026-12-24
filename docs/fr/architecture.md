@@ -218,7 +218,8 @@ Trois voies, un seul traitement (`roster.api.process`) :
 4. `master.mdb`, si le compte peut l'envoyer (administrateur, ou tout compte avec `PADDOCK_REF_UPLOAD=any`) :
    `ref.pipeline.install_master` :
    1. `ref.importer.import_master` charge le fichier dans les tables `ref_*`, puis `ref.event_skills.promote` fait
-      entrer les skills d'événements dont la carte et le skill sont désormais connus ;
+      entrer les skills d'événements dont la carte et le skill sont désormais connus (un échec y est journalisé, sans
+      interrompre l'import) ;
    2. la copie courante devient `<données>/reference/master.previous.mdb`, le fichier reçu `master.mdb` ;
    3. s'il y avait une copie : `watch.diff.compare(ancienne, nouvelle)`, `watch.diff.record_reference_change`
       (alerte « référentiel modifié »), `knowledge.hygiene.flag_after_reference_change` sur les objets modifiés ;
@@ -275,24 +276,27 @@ rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée 
 
 Valeurs ordinaires et secrets réglés par un administrateur, hors de la base, dans `<données>/settings/` (dossier
 0700) : `instance.json` (veille, intervalle, adresse de notification, recherche uma.moe, plafonds, relevé des skills
-d'événements) et un fichier par
-secret (`umamoe_api_key`, `notify_token`), en 0600, écrits par renommage atomique, effacés par suppression. Hors de
-la base, donc hors de la sauvegarde ; aucune migration. `settings.store.resolve` donne la valeur effective et son
-origine : la configuration du serveur (variable d'environnement, secret Docker) prime et fixe le réglage, sauf une
-valeur vide ou égale au défaut. Lus à chaque usage : `watch.settings.load(db_path)`, `umamoe.tools.usage_guard`,
-`store.read_secret` (seul accès à la valeur d'un secret, réservé à l'envoi au service).
+d'événements) et un fichier par secret (`umamoe_api_key`, `notify_token`), en 0600, écrits par renommage atomique,
+effacés par suppression. Hors de la base, donc hors de la sauvegarde ; aucune migration. `settings.store.resolve` donne
+la valeur effective et son origine : la configuration du serveur (variable d'environnement, secret Docker) prime et fixe
+le réglage, sauf une valeur vide ou égale au défaut. Lus à chaque usage : `watch.settings.load(db_path)`,
+`umamoe.tools.usage_guard`, `store.read_secret` (seul accès à la valeur d'un secret, réservé à l'envoi au service).
 
 Routes, réservées aux administrateurs (session et contrôle d'origine comme toute route modifiante) :
 
 | Route | Effet |
 |---|---|
-| `GET /api/admin/settings` | sections `watch`, `notify`, `umamoe`, `event_skills` : chaque réglage (`value`, `source`, `locked`, `env`, limites), état des secrets sans leur valeur (`defined`, `set_at`, `locked`), état de la veille, compteurs d'appels uma.moe |
+| `GET /api/admin/settings` | sections `watch`, `notify`, `umamoe`, `event_skills` (contenu sous le tableau) |
 | `PATCH /api/admin/settings` | réglages ordinaires ; 400 hors limites (rien n'est écrit), 409 si fixé par la configuration |
 | `PUT`, `DELETE /api/admin/settings/secrets/{umamoe_api_key,notify_token}` | remplace ou efface un secret ; la réponse ne le contient jamais |
 | `POST /api/admin/settings/watch/check` | relevé manuel (`versions.check_now`) |
 | `POST /api/admin/settings/notify/test` | notification d'essai (`notify.send_test`) |
 | `POST /api/admin/settings/umamoe/test` | un appel d'essai de la clé (`UmamoeClient.test_key`) |
-| `POST /api/admin/settings/event-skills/check` | relevé des skills d'événements (`ref.event_skills.check`), un par 24 h au plus |
+| `POST /api/admin/settings/event-skills/check` | relevé des skills d'événements (`ref.event_skills.check`) |
+
+`GET /api/admin/settings` donne pour chaque section : chaque réglage (`value`, `source`, `locked`, `env`, limites),
+l'état des secrets sans leur valeur (`defined`, `set_at`, `locked`), l'état de la veille et du relevé des skills
+d'événements, les compteurs d'appels uma.moe.
 
 Aucun outil du connecteur ni du pont ne lit ou ne change un réglage.
 
