@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  aptitudeFilter, aptitudeFilterText, coverageText, duplicateText, findSlot, firstTodo, moved, placeLabel, placesOf,
-  runHref, skillsText, veteranDate,
+  STALE_TEXT, aptitudeFilter, aptitudeFilterText, changedFields, coverageText, duplicateText, errorForPlayer, findSlot,
+  firstTodo, moved, needsFullLine, placeLabel, placesOf, reasonLabel, runHref, skillsText, uncheckedText, veteranDate,
 } from '../src/screens/trialsModel.js';
 
 const slot = (category, position, id = null) => ({ category, position, veteran: id === null ? null : { id } });
@@ -78,4 +78,43 @@ test('couverture et skills : des nombres, « inconnu » sans référentiel', () 
 test('date d\'une vétérane : celle de la capture pour une saisie, sinon celle de la run', () => {
   assert.equal(veteranDate({ created_at: '2026-02-01', capture: null }), '2026-02-01');
   assert.equal(veteranDate({ created_at: '2026-02-01', capture: { captured_at: '2026-12-18' } }), '2026-12-18');
+});
+
+test('doublons non contrôlés : dits, avec la place et la cause', () => {
+  const team = { chara_unknown: [5], categories: [{ category: 'mile', coverage: { veteran_characters: 2 }, slots: [
+    { category: 'mile', position: 1, veteran: { id: 5, chara_id: null, card_id: 999, name: null } },
+    { category: 'mile', position: 2, veteran: { id: 6, chara_id: 9, card_id: 1, name: 'Alpha' } },
+    { category: 'mile', position: 3, veteran: null }] }] };
+  assert.equal(uncheckedText(team), 'Doublon non vérifié pour : Mile 1 (carte absente du référentiel).');
+  team.categories[0].coverage.veteran_characters = null;
+  assert.equal(uncheckedText(team), 'Doublon non vérifié pour : Mile 1 (référentiel du jeu non importé).');
+  assert.equal(uncheckedText({ ...team, chara_unknown: [] }), null);
+  assert.equal(uncheckedText(null), null);
+});
+
+test('erreur : révision périmée dite au joueur, sans terme technique ; les autres gardées', () => {
+  const stale = Object.assign(new Error('Révision périmée (base_revision 1) ; relire (trials_team)'),
+    { status: 409 });
+  assert.equal(errorForPlayer(stale).message, STALE_TEXT);
+  assert.doesNotMatch(STALE_TEXT, /revision|trials_/);
+  const other = Object.assign(new Error('note : 300 caractères au plus'), { status: 400 });
+  assert.equal(errorForPlayer(other), other);
+});
+
+test('raison : relue entière quand elle est coupée ou absente de la liste (ligne close)', () => {
+  assert.equal(needsFullLine({ reason: 'r', reason_cut: false, title_cut: false }), false);
+  assert.equal(needsFullLine({ reason: 'r', reason_cut: true }), true);
+  assert.equal(needsFullLine({ reason: 'r', title_cut: true }), true);
+  assert.equal(needsFullLine({ has_reason: true }), true);
+  assert.equal(needsFullLine({ has_reason: false }), false);
+  assert.equal(reasonLabel({ reason: 'r' }), 'Voir la raison');
+  assert.equal(reasonLabel({ reason: '', reason_cut: true }), 'Voir la raison');
+  assert.equal(reasonLabel({ has_reason: true }), 'Voir la raison');
+  assert.equal(reasonLabel({ reason: ' ' }), 'Modifier');
+  assert.equal(reasonLabel({ has_reason: false }), 'Modifier');
+});
+
+test('correction : seuls les champs modifiés partent', () => {
+  assert.deepEqual(changedFields({ title: 'A', reason: 'r' }, { title: 'B', reason: 'r' }), { title: 'B' });
+  assert.deepEqual(changedFields({ title: 'A' }, { title: 'A' }), {});
 });

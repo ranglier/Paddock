@@ -923,3 +923,9 @@ ul.field-lines > li { padding: 6px 0; font-size: 15px; font-variant-numeric: tab
 .trials-head strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
 .trials-queue + button { margin-top: 12px; }
 .row-actions button:disabled { opacity: 0.35; }
+.trials-lines > li { padding: 4px 0; }
+.line-more { margin: -6px 0 4px; }
+.line-more .actions { margin-bottom: 8px; }
+.line-more button.small { margin-bottom: 8px; }
+.trials-note { margin-top: 8px; }
+.trials-note p { margin: 0; }

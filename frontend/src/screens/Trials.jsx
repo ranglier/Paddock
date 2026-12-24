@@ -1,6 +1,6 @@
 // Team Trials (contrat : docs/fr/team-trials.md) : les 15 places de l'équipe et la file des runs à faire. L'écran
 // montre des faits par place et garde l'ordre posé par le joueur ou par Claude : il ne trie rien et ne compare rien.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { bridge, formatDay } from '../api.js';
 import { UmaArt } from '../art.jsx';
 import { APTITUDE_LABELS, AptitudeList, StatLine } from '../badges.jsx';
@@ -13,15 +13,33 @@ import {
 import { PREP_KIND, cardName, prepStateLabel, prepTitle } from './prepModel.js';
 import { runTitles } from './runModel.js';
 import {
-  CATEGORY_LABELS, LINE_STATES, aptitudeFilter, aptitudeFilterText, coverageText, duplicateText, findSlot, moved,
-  placeLabel, placesOf, rosterKeys, runHref, skillsText, veteranDate,
+  CATEGORY_LABELS, LINE_STATES, aptitudeFilter, aptitudeFilterText, changedFields, coverageText, duplicateText,
+  errorForPlayer, findSlot, moved, needsFullLine, placeLabel, placesOf, reasonLabel, rosterKeys, runHref, skillsText,
+  uncheckedText, veteranDate,
 } from './trialsModel.js';
 
 const PAGE = 25;
 const PLACES = [1, 2, 3];
 const STYLES = ['front', 'pace', 'late', 'end'];
 
-// Une écriture à la fois ; l'équipe est relue ensuite, avec les nouvelles révisions. Révision périmée (409) : relire.
+// Amène un bloc qui vient de s'ouvrir, ou une erreur, sous les yeux : l'action touchée peut être loin dans la page.
+function useReveal(trigger) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!trigger || !ref.current) return;
+    ref.current.scrollIntoView({ block: 'center' });
+    ref.current.focus({ preventScroll: true });
+  }, [trigger]);
+  return ref;
+}
+
+function ActionError({ error }) {
+  const ref = useReveal(error);
+  return <div ref={ref} tabIndex={-1}><ErrorBox error={error} /></div>;
+}
+
+// Une écriture à la fois ; l'équipe est relue ensuite, avec les nouvelles révisions. Révision périmée (409) : l'équipe
+// est relue aussi, et le joueur recommence.
 function useActions(load) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -34,21 +52,26 @@ function useActions(load) {
       await load.reload();
       return true;
     } catch (err) {
-      setError(err);
+      if (err.status === 409) await load.reload();
+      setError(errorForPlayer(err));
       return false;
     } finally {
       setBusy(false);
     }
   };
-  const retry = error?.status === 409 ? () => { setError(null); load.reload(); } : undefined;
-  return { busy, run, errorBox: <ErrorBox error={error} onRetry={retry} /> };
+  return { busy, run, errorBox: <ActionError error={error} /> };
 }
 
-function Duplicates({ items }) {
-  return items.map((d) => (
-    <p key={d.chara_id} className="notice warn small">{duplicateText(d)} Un personnage ne court qu'une fois sur les 15
-      places.</p>
-  ));
+function Duplicates({ items, unchecked }) {
+  return (
+    <>
+      {items.map((d) => (
+        <p key={d.chara_id} className="notice warn small">{duplicateText(d)} Un personnage ne court qu'une fois
+          sur les 15 places.</p>
+      ))}
+      {unchecked && <p className="muted small">{unchecked}</p>}
+    </>
+  );
 }
 
 // --- Équipe ----------------------------------------------------------------------------------------------------
@@ -82,7 +105,7 @@ function Board({ team }) {
   const covered = team.categories.filter((c) => coverageText(c.coverage));
   return (
     <>
-      <Duplicates items={team.duplicates} />
+      <Duplicates items={team.duplicates} unchecked={uncheckedText(team)} />
       {team.categories.map((c) => (
         <section key={c.category} className="card trials-block" aria-labelledby={`tt-${c.category}`}>
           <h2 id={`tt-${c.category}`}>{c.label}</h2>
@@ -145,7 +168,7 @@ function RunPicker({ id, value, onPick }) {
 }
 
 function AddLine({ actions, onDone }) {
-  const [form, setForm] = useState({ title: '', place: 'sprint', reason: '' });
+  const [form, setForm] = useState({ title: '', place: '', reason: '' });
   const [run, setRun] = useState(null);
   const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
   const pick = (picked) => {
@@ -164,7 +187,8 @@ function AddLine({ actions, onDone }) {
       <label htmlFor="tq-title">Intitulé</label>
       <input id="tq-title" required maxLength={120} value={form.title} onChange={set('title')} />
       <label htmlFor="tq-place">Place visée</label>
-      <select id="tq-place" value={form.place} onChange={set('place')}>
+      <select id="tq-place" required value={form.place} onChange={set('place')}>
+        <option value="">Choisir une place</option>
         {Object.entries(CATEGORY_LABELS).map(([key, label]) => (
           <optgroup key={key} label={label}>
             <option value={key}>{label}, sans place précise</option>
@@ -186,6 +210,7 @@ function AddLine({ actions, onDone }) {
 }
 
 function LinkRun({ line, actions, onDone }) {
+  const ref = useReveal(true);
   const [run, setRun] = useState(null);
   const save = async () => {
     const ok = await actions.run('trials_queue_update', { id: line.id, base_revision: line.revision,
@@ -193,10 +218,10 @@ function LinkRun({ line, actions, onDone }) {
     if (ok) onDone();
   };
   return (
-    <div className="panel" role="group" aria-label={`Lier une run à « ${line.title} »`}>
+    <div className="panel" ref={ref} tabIndex={-1} role="group" aria-label={`Lier une run à « ${line.title} »`}>
       <RunPicker id={`tl-${line.id}`} value={run?.id} onPick={setRun} />
       <div className="actions">
-        <button type="button" className="primary" disabled={!run || actions.busy} onClick={save}>Lier la run</button>
+        <button type="button" disabled={!run || actions.busy} onClick={save}>Lier la run</button>
         <button type="button" className="ghost" onClick={onDone}>Annuler</button>
       </div>
     </div>
@@ -206,15 +231,68 @@ function LinkRun({ line, actions, onDone }) {
 function LineText({ line }) {
   return (
     <>
-      <strong>{line.title}</strong>
+      <strong>{line.title}{line.title_cut ? '…' : ''}</strong>
       <span className="row-meta">{[placeLabel(line.category, line.slot), LINE_STATES[line.state] || line.state,
         line.run ? 'fiche de run' : null].filter(Boolean).join(' · ')}</span>
-      {line.reason && <span className="row-meta clamp">{line.reason}{line.reason_cut ? '…' : ''}</span>}
     </>
   );
 }
 
-function QueueLine({ line, items, actions, onLink }) {
+// Correction de l'intitulé et de la raison. Seuls les champs modifiés partent : une ligne changée entre-temps garde le
+// reste.
+function LineForm({ line, actions, onDone }) {
+  const [start] = useState({ title: line.title, reason: line.reason });
+  const [form, setForm] = useState(start);
+  const set = (key) => (e) => setForm({ ...form, [key]: e.target.value });
+  const submit = async (event) => {
+    event.preventDefault();
+    const changes = changedFields(start, form);
+    if (!Object.keys(changes).length || await actions.run('trials_queue_update', { id: line.id,
+      base_revision: line.revision, changes })) onDone();
+  };
+  return (
+    <form onSubmit={submit} aria-label={`Modifier ${line.title}`}>
+      <label htmlFor={`le-t-${line.id}`}>Intitulé</label>
+      <input id={`le-t-${line.id}`} required maxLength={120} value={form.title} onChange={set('title')} />
+      <label htmlFor={`le-r-${line.id}`}>Raison (facultatif)</label>
+      <textarea id={`le-r-${line.id}`} maxLength={1000} value={form.reason} onChange={set('reason')} />
+      <div className="actions">
+        <button type="submit" disabled={actions.busy}>Enregistrer</button>
+        <button type="button" className="ghost" onClick={onDone}>Annuler</button>
+      </div>
+    </form>
+  );
+}
+
+function LineDetail({ line, actions }) {
+  const [editing, setEditing] = useState(false);
+  const full = useLoad(() => (needsFullLine(line)
+    ? bridge.tool('trials_team', { line_id: line.id }).then((out) => out.line)
+    : Promise.resolve({ reason: '', ...line })), [line]);
+  return (
+    <Loaded load={full}>{(entire) => (editing
+      ? <LineForm line={entire} actions={actions} onDone={() => setEditing(false)} /> : (
+        <>
+          {entire.reason.trim() && <p className="pre">{entire.reason}</p>}
+          <button type="button" className="small" onClick={() => setEditing(true)}>Modifier l'intitulé ou la
+            raison</button>
+        </>
+      ))}</Loaded>
+  );
+}
+
+// Raison entière et correction, repliées sous la ligne ; lues à l'ouverture seulement.
+function LineMore({ line, actions }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="more-info line-more" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary aria-label={`${reasonLabel(line)} : ${line.title}`}>{reasonLabel(line)}</summary>
+      {open && <LineDetail line={line} actions={actions} />}
+    </details>
+  );
+}
+
+function QueueLine({ line, items, actions, linking, onLink }) {
   const update = (changes) => actions.run('trials_queue_update', { id: line.id, base_revision: line.revision,
     changes });
   const move = (step) => {
@@ -225,7 +303,8 @@ function QueueLine({ line, items, actions, onLink }) {
   const href = runHref(line.run);
   const Main = href ? 'a' : 'div';
   return (
-    <li className="item-row">
+    <li>
+      <div className="item-row">
       <Main className="item-main" href={href || undefined}><LineText line={line} /></Main>
       <RowActions label={`Actions : ${line.title}`} actions={[
         { label: `Monter ${line.title}`, icon: 'up', disabled: actions.busy || at === 0, onClick: () => move(-1) },
@@ -233,10 +312,54 @@ function QueueLine({ line, items, actions, onLink }) {
           onClick: () => move(1) },
         { label: 'Marquer faite', menu: true, onClick: () => update({ state: 'done' }) },
         line.run ? { label: 'Retirer la fiche de run liée', menu: true, onClick: () => update({ run_id: null }) }
-          : { label: 'Lier une fiche de run', menu: true, onClick: onLink },
+          : { label: 'Lier une fiche de run', menu: true, onClick: () => onLink(line.id) },
         { label: 'Abandonner', menu: true, onClick: () => update({ state: 'dropped' }) },
       ]} />
+      </div>
+      <LineMore line={line} actions={actions} />
+      {linking && <LinkRun line={line} actions={actions} onDone={() => onLink(null)} />}
     </li>
+  );
+}
+
+// Lignes closes : les dernières servies avec l'équipe, puis les suivantes à la demande. Repart des dernières quand
+// l'équipe est relue.
+function ClosedLines({ first, actions }) {
+  const [more, setMore] = useState({ items: [], next: first.next_offset });
+  const [error, setError] = useState(null);
+  useEffect(() => setMore({ items: [], next: first.next_offset }), [first]);
+  const items = [...first.items, ...more.items];
+  const readMore = async () => {
+    setError(null);
+    try {
+      const { closed } = await bridge.tool('trials_team', { closed_offset: more.next, closed_limit: 20 });
+      setMore({ items: [...more.items, ...closed.items], next: closed.next_offset });
+    } catch (err) {
+      setError(err);
+    }
+  };
+  return (
+    <MoreInfo label={`Runs closes (${first.total})`}>
+      <ul className="rows trials-lines">
+        {items.map((line) => (
+          <li key={line.id}>
+            <div className="item-row">
+              <div className="item-main"><strong>{line.title}{line.title_cut ? '…' : ''}</strong>
+                <span className="row-meta">{placeLabel(line.category, line.slot)} · {LINE_STATES[line.state]} le
+                  {' '}{formatDay(line.closed_at)}</span></div>
+              <button type="button" className="small" disabled={actions.busy} aria-label={`Rouvrir ${line.title}`}
+                onClick={() => actions.run('trials_queue_update', { id: line.id, base_revision: line.revision,
+                  changes: { state: 'todo' } })}>Rouvrir</button>
+            </div>
+            <LineMore line={line} actions={actions} />
+          </li>
+        ))}
+      </ul>
+      <ErrorBox error={error} onRetry={readMore} />
+      {more.next !== null && !error && (
+        <button type="button" className="small" onClick={readMore}>Voir plus ({items.length} sur {first.total})</button>
+      )}
+    </MoreInfo>
   );
 }
 
@@ -244,43 +367,24 @@ function Queue({ team, actions }) {
   const [adding, setAdding] = useState(false);
   const [linking, setLinking] = useState(null);
   const { items, limit } = team.queue;
-  const linked = items.find((i) => i.id === linking);
   const { closed } = team;
   return (
     <section className="card" aria-labelledby="tt-queue">
       <div className="card-head"><h2 id="tt-queue">Runs à faire</h2></div>
       {actions.errorBox}
       {items.length ? (
-        <ol className="rows trials-queue">
+        <ol className="rows trials-queue trials-lines">
           {items.map((line) => (
-            <QueueLine key={line.id} line={line} items={items} actions={actions}
-              onLink={() => { setAdding(false); setLinking(line.id); }} />
+            <QueueLine key={line.id} line={line} items={items} actions={actions} linking={linking === line.id}
+              onLink={(id) => { setAdding(false); setLinking(id); }} />
           ))}
         </ol>
       ) : <Empty>Aucune run dans la file.</Empty>}
-      {linked && <LinkRun key={linked.id} line={linked} actions={actions} onDone={() => setLinking(null)} />}
       {adding ? <AddLine actions={actions} onDone={() => setAdding(false)} /> : (
-        <button type="button" disabled={items.length >= limit}
+        <button type="button" className="primary" disabled={items.length >= limit}
           onClick={() => { setLinking(null); setAdding(true); }}>Ajouter une run</button>
       )}
-      {closed.total > 0 && (
-        <MoreInfo label={`Runs closes (${closed.total})`}>
-          <ul className="rows">
-            {closed.items.map((line) => (
-              <li key={line.id} className="item-row">
-                <div className="item-main"><strong>{line.title}</strong>
-                  <span className="row-meta">{placeLabel(line.category, line.slot)} · {LINE_STATES[line.state]} le
-                    {' '}{formatDay(line.closed_at)}</span></div>
-                <button type="button" className="small" disabled={actions.busy} aria-label={`Rouvrir ${line.title}`}
-                  onClick={() => actions.run('trials_queue_update', { id: line.id, base_revision: line.revision,
-                    changes: { state: 'todo' } })}>Rouvrir</button>
-              </li>
-            ))}
-          </ul>
-          {closed.total > closed.items.length && (
-            <p>Les {closed.items.length} dernières sur {closed.total}.</p>)}
-        </MoreInfo>
-      )}
+      {closed.total > 0 && <ClosedLines first={closed} actions={actions} />}
     </section>
   );
 }
@@ -303,6 +407,46 @@ function Overview() {
 }
 
 // --- Une place : la vétérane posée, son style, et la liste où en choisir une autre --------------------------------
+
+// Note d'une place, avec sa correction. Une note coupée par le serveur se relit entière avant d'être modifiée.
+function SlotNote({ slot, actions, onSet }) {
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState(null);
+  const edit = async () => {
+    setError(null);
+    try {
+      const entire = slot.note_cut ? (await bridge.tool('trials_team', { category: slot.category,
+        position: slot.position })).slot : slot;
+      setForm(entire.note);
+    } catch (err) {
+      setError(err);
+    }
+  };
+  if (form === null) {
+    return (
+      <div className="trials-note">
+        {slot.note && <p className="pre small muted">{slot.note}{slot.note_cut ? '…' : ''}</p>}
+        <ErrorBox error={error} onRetry={edit} />
+        <button type="button" className="link-button small muted" onClick={edit}>
+          {slot.note || slot.note_cut ? 'Modifier la note' : 'Ajouter une note'}</button>
+      </div>
+    );
+  }
+  const submit = async (event) => {
+    event.preventDefault();
+    if (await onSet({ note: form })) setForm(null);
+  };
+  return (
+    <form onSubmit={submit} aria-label="Note de la place">
+      <label htmlFor="ts-note">Note</label>
+      <textarea id="ts-note" maxLength={300} value={form} onChange={(e) => setForm(e.target.value)} />
+      <div className="actions">
+        <button type="submit" disabled={actions.busy}>Enregistrer la note</button>
+        <button type="button" className="ghost" onClick={() => setForm(null)}>Annuler</button>
+      </div>
+    </form>
+  );
+}
 
 function CurrentVeteran({ slot, actions, onSet }) {
   const v = slot.veteran;
@@ -333,7 +477,7 @@ function CurrentVeteran({ slot, actions, onSet }) {
           ))}
         </div>
       </fieldset>
-      {slot.note && <p className="pre small muted">{slot.note}</p>}
+      <SlotNote slot={slot} actions={actions} onSet={onSet} />
       {v && <button type="button" className="danger" disabled={actions.busy}
         onClick={() => onSet({ veteran_id: null })}>Retirer de cette place</button>}
     </section>
@@ -404,7 +548,9 @@ function SlotSheet({ category, position }) {
       const onSet = async (fields) => {
         const ok = await actions.run('trials_slot_set', { category: slot.category, position: slot.position,
           base_revision: slot.revision, ...fields });
+        // En cas de refus, l'erreur se montre d'elle-même (ActionError).
         if (ok && 'veteran_id' in fields) window.scrollTo(0, 0);
+        return ok;
       };
       const here = team.duplicates.filter((d) => d.places.some((p) => p.category === slot.category
         && p.position === slot.position));
@@ -413,7 +559,8 @@ function SlotSheet({ category, position }) {
           <PageHead back={back} title={placeLabel(slot.category, slot.position)}
             subtitle={slot.updated_at ? `Modifiée le ${formatDay(slot.updated_at)}` : undefined} />
           {actions.errorBox}
-          <Duplicates items={here} />
+          <Duplicates items={here} unchecked={uncheckedText({ ...team,
+            chara_unknown: team.chara_unknown.filter((id) => id === slot.veteran?.id) })} />
           <CurrentVeteran slot={slot} actions={actions} onSet={onSet} />
           <VeteranPicker key={slot.category} slot={slot} team={team} actions={actions} onSet={onSet} />
         </>

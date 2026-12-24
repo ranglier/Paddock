@@ -276,12 +276,17 @@ Atteint par la barre latérale (PC), « Plus » (téléphone, la barre du bas é
 - `#/trials` : une section par catégorie, trois lignes compactes chacune (`trials-block`) : vignette, nom, score du jeu,
   lettres d'aptitude de la catégorie et du style, style joué, date ; « Place n libre » sinon. Doublon de personnage : un
   `notice warn` en tête. Nombre de personnages du roster par catégorie : replié. Une aptitude sous A n'a pas d'autre
-  marque que sa lettre.
-- Dessous, « Runs à faire », dans l'ordre servi : intitulé, place visée, état, raison sur deux lignes ; le toucher ouvre
-  la fiche de run liée. Monter, Descendre ; menu : faite, abandonner, lier ou retirer une fiche de run existante.
-  « Ajouter une run » ouvre le seul formulaire de l'écran (action principale). L'écran ne crée pas de fiche de run.
-- `#/trials/<catégorie>/<place>` : la vétérane posée (faits, style joué, retrait), puis la liste des vétérans en jeu
-  (`FilterBar`, tri au choix) avec « Poser ». Case « Gazon et Medium à A ou mieux » cochée d'emblée, décochable.
+  marque que sa lettre. « Doublon non vérifié pour : … » en gris si un personnage est inconnu du référentiel.
+- Dessous, « Runs à faire », dans l'ordre servi : intitulé, place visée, état ; le toucher ouvre la fiche de run liée.
+  « Voir la raison » déplie la raison entière et la correction de l'intitulé et de la raison (« Modifier » sans raison).
+  Monter, Descendre ; menu : faite, abandonner, lier ou retirer une fiche de run existante. « Ajouter une run » est
+  l'action principale ; la place visée se choisit, sans valeur d'office. L'écran ne crée pas de fiche de run.
+  « Runs closes » : mêmes lignes, « Rouvrir », « Voir plus » pour les suivantes.
+- Une erreur d'écriture vient sous les yeux (`ActionError`). Révision périmée : l'équipe est relue et une phrase le dit
+  au joueur ; le message du serveur, écrit pour le connecteur, n'est pas montré.
+- `#/trials/<catégorie>/<place>` : la vétérane posée (faits, style joué, note, retrait), puis la liste des
+  vétérans en jeu (`FilterBar`, tri au choix) avec « Poser ». Case « Gazon et Medium à A ou
+  mieux » cochée d'emblée, décochable.
 - Accueil : lien vers l'écran et première ligne de la file, telle que servie.
 
 ### Liens croisés et actions rapides (`links.jsx`)

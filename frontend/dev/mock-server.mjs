@@ -436,14 +436,16 @@ let QUEUE = EMPTY ? [] : [
   lineOf(1, 'Refaire le Mile 1', 'mile', 1, null, 'Raison inventée, assez longue pour vérifier le retour à la ligne '
     + 'puis la coupure du texte sur un écran étroit de téléphone.'),
   lineOf(2, 'Run Pace pour le Medium', 'medium', 3, 77), lineOf(3, 'Essai sur terre', 'dirt', null)];
-const CLOSED = EMPTY ? [] : [{ ...lineOf(4, 'Run déjà faite', 'long', 3), state: 'done', closed_at: ago(3) }];
+const CLOSED = EMPTY ? [] : Array.from({ length: 13 }, (_, i) => ({ ...lineOf(100 + i, `Run close ${i + 1}`, 'long', 3,
+  null, i ? '' : 'Raison inventée d\'une run close.'), state: 'done', closed_at: ago(3 + i) }));
 const trialsSlot = ({ vet, ...slot }) => {
   const v = vet === null ? null : VETERANS.find((x) => x.id === vet);
-  if (!v) return { ...slot, veteran: null };
+  if (!v) return { ...slot, note_cut: false, veteran: null };
   const all = vetSummary(v.id).aptitudes;
   const keys = [...TRIALS[slot.category].slice(1), slot.style].filter(Boolean);
   const aptitudes = Object.fromEntries(keys.map((k) => [k, all[k]]));
-  return { ...slot, veteran: { id: v.id, card_id: v.card_id, chara_id: CHARA[v.card_id], name: v.name, title: null,
+  return { ...slot, note_cut: false, veteran: { id: v.id, card_id: v.card_id, chara_id: CHARA[v.card_id],
+    name: v.name, title: null,
     rank_score: v.rank_score, stats: v.stats, aptitudes, below_a: keys.filter((k) => !'SA'.includes(all[k])),
     skills: { white: 9, gold: 1, unique: 1, other: 0 }, scenario: { id: v.scenario_id, name: v.scenario_name },
     created_at: v.created_at, status: v.status, left_at: v.left_at, provenance: v.provenance,
@@ -452,11 +454,22 @@ const trialsSlot = ({ vet, ...slot }) => {
 const trialsLine = ({ run_id: runId, ...line }) => {
   const run = RUNS.find((r) => r.id === runId);
   const rank = QUEUE.findIndex((l) => l.id === line.id);
-  return { ...line, position: rank < 0 ? null : rank + 1, reason_cut: false,
+  return { ...line, position: rank < 0 ? null : rank + 1, reason_cut: false, title_cut: false,
     run: run ? { id: run.id, label: run.label, kind: run.kind, preparation_id: 1, preparation_title: 'CM inventé',
-      card_id: run.card_id, uma: umaName(run.card_id) } : null };
+      card_id: run.card_id, uma: umaName(run.card_id), cut: false } : null };
 };
-function trialsTeam() {
+// Comme le serveur : une ligne close est servie sans sa raison (has_reason) ; ici, une raison longue est coupée.
+const trialsClosed = (offset, limit) => {
+  const items = CLOSED.slice(offset, offset + limit).map((l) => {
+    const { reason, ...line } = trialsLine(l);
+    return { ...line, has_reason: Boolean(reason) };
+  });
+  const after = offset + items.length;
+  return { items, total: CLOSED.length, offset, limit, next_offset: after < CLOSED.length ? after : null };
+};
+const trialsCut = (line) => (line.reason.length > 60
+  ? { ...line, reason: line.reason.slice(0, 60), reason_cut: true } : line);
+function trialsTeam(args = {}) {
   const slots = Object.values(SLOTS).map(trialsSlot);
   const byChara = {};
   slots.filter((s) => s.veteran).forEach((s) => (byChara[s.veteran.chara_id] ||= []).push(s));
@@ -468,20 +481,26 @@ function trialsTeam() {
     duplicates: Object.entries(byChara).filter(([, g]) => g.length > 1).map(([id, g]) => ({ chara_id: Number(id),
       name: g[0].veteran.name.replace(/^\[.*\] /, ''),
       places: g.map((s) => ({ category: s.category, position: s.position, veteran_id: s.veteran.id })) })),
-    chara_unknown: [], queue: { items: QUEUE.map(trialsLine), total: QUEUE.length, limit: 30 },
-    closed: { items: CLOSED.map(trialsLine), total: CLOSED.length, offset: 0, limit: 10 },
+    chara_unknown: EMPTY ? [] : [103], trimmed: null,
+    queue: { items: QUEUE.map((l) => trialsCut(trialsLine(l))), total: QUEUE.length, limit: 30 },
+    closed: trialsClosed(args.closed_offset || 0, args.closed_limit ?? 10),
     rule: 'Texte du serveur.', scoring: 'Texte du serveur.', freshness: rosterFresh('veterans'),
   };
 }
 function trialsTool(name, args) {
   const check = (row) => {
     if (args.base_revision !== row.revision) {
-      throw Object.assign(new Error('Révision périmée : relire puis réessayer.'), { status: 409 });
+      throw Object.assign(new Error('Révision périmée (base_revision) ; relire (trials_team) puis réessayer'),
+        { status: 409 });
     }
     row.revision += 1;
     row.updated_at = new Date().toISOString();
   };
-  if (name === 'trials_team') return trialsTeam();
+  if (name === 'trials_team') {
+    if (args.line_id) return { line: trialsLine([...QUEUE, ...CLOSED].find((l) => l.id === args.line_id)) };
+    if (args.category) return { slot: trialsSlot(SLOTS[`${args.category}:${args.position}`]) };
+    return trialsTeam(args);
+  }
   if (name === 'trials_slot_set') {
     const slot = SLOTS[`${args.category}:${args.position}`];
     check(slot);

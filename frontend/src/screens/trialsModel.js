@@ -84,3 +84,34 @@ export function skillsText(skills) {
 export function veteranDate(v) {
   return v?.capture?.captured_at || v?.created_at || null;
 }
+
+// Vétéranes dont le personnage est inconnu (chara_unknown) : le contrôle des doublons ne les couvre pas.
+export function uncheckedText(team) {
+  const ids = new Set(team?.chara_unknown || []);
+  if (!ids.size) return null;
+  const places = team.categories.flatMap((c) => c.slots).filter((s) => s.veteran && ids.has(s.veteran.id))
+    .map((s) => placeLabel(s.category, s.position));
+  const noReference = team.categories.every((c) => c.coverage?.veteran_characters === null);
+  return `Doublon non vérifié pour : ${places.join(', ')} (${noReference ? 'référentiel du jeu non importé'
+    : 'carte absente du référentiel'}).`;
+}
+
+export const STALE_TEXT = 'L\'équipe a changé entre-temps : la page a été rechargée, recommencez.';
+
+// Révision périmée (409) : phrase pour le joueur ; le message du serveur s'adresse au connecteur.
+export function errorForPlayer(error) {
+  return error?.status === 409 ? Object.assign(new Error(STALE_TEXT), { status: 409 }) : error;
+}
+
+// Une ligne coupée par le serveur, ou une ligne close (servie sans sa raison), se relit entière par line_id.
+export function needsFullLine(line) {
+  return Boolean(line.reason_cut || line.title_cut || (line.reason === undefined && line.has_reason));
+}
+
+export function reasonLabel(line) {
+  return line.reason?.trim() || line.reason_cut || line.has_reason ? 'Voir la raison' : 'Modifier';
+}
+
+export function changedFields(before, after) {
+  return Object.fromEntries(Object.entries(after).filter(([key, value]) => value !== before[key]));
+}
