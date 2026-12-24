@@ -113,15 +113,20 @@ def text(value: Any, field: str, limit: int, required: bool = False) -> str:
     return value
 
 
+INTEGER_MAX = 2 ** 63 - 1   # plus grand entier de SQLite
+
+
 def integer(value: Any, field: str, minimum: int | None = None, maximum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        if isinstance(value, str) and value.strip().lstrip("-").isdigit():
-            value = int(value)
-        else:
+        digits = value.strip().removeprefix("-") if isinstance(value, str) else ""
+        if not (digits.isascii() and digits.isdigit()):
             raise ToolError(f"{field} : entier attendu")
+        value = int(value) if len(digits) <= 40 else INTEGER_MAX + 1
     if (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
         bounds = f"{minimum if minimum is not None else '…'} à {maximum if maximum is not None else '…'}"
         raise ToolError(f"{field} : entier de {bounds} attendu")
+    if abs(value) > INTEGER_MAX:
+        raise ToolError(f"{field} : entier trop grand ({INTEGER_MAX} au plus)")
     return value
 
 
@@ -151,7 +156,7 @@ def check_ref(conn: sqlite3.Connection, what: str, ident: int) -> None:
         raise ToolError(f"{message.format(ident)} dans le référentiel")
 
 
-LENDER_ID_MAX = 2 ** 63 - 1   # plus grand entier de SQLite
+LENDER_ID_MAX = INTEGER_MAX
 
 
 def lender_number(value: Any) -> int | None:
