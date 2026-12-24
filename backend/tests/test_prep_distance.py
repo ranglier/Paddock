@@ -29,6 +29,18 @@ class DistanceCategoryTest(unittest.TestCase):
             with self.subTest(meters=meters):
                 self.assertIn("heuristique", common.distance_category_source(meters))
 
+    def test_the_cited_section_holds_the_distance(self) -> None:
+        """Dans le document importé, « Team Trials Race Frequencies » ne contient qu'un lien : les distances sont dans
+        les sections Sprint, Mile, Medium et Long du chapitre « New Player Info »."""
+        for meters, section in ((1200, "Sprint"), (1600, "Mile"), (2000, "Medium"), (3000, "Long")):
+            with self.subTest(meters=meters):
+                source = common.distance_category_source(meters)
+                self.assertIn(f"« New Player Info > {section} »", source)
+                self.assertNotIn("Race Frequencies", source)
+        for section in ("Sprint", "Mile", "Medium", "Long"):
+            self.assertIn(f"« {section} »", common.DISTANCE_CATEGORY_SOURCE)
+        self.assertNotIn("Race Frequencies", common.DISTANCE_CATEGORY_SOURCE)
+
     def test_documented_distances_agree_with_bounds(self) -> None:
         for meters, category in common.DOCUMENTED_DISTANCES.items():
             self.assertEqual(common.distance_category(meters), category, meters)
@@ -38,7 +50,9 @@ class DistanceCategoryTest(unittest.TestCase):
 class RealDocumentTest(unittest.TestCase):
     def test_documented_distances_match_the_document(self) -> None:
         text = Path(REFDOC).read_text(encoding="utf-8-sig")
-        start = text.rindex("Team Trials Race Frequencies")   # la première occurrence est la table des matières
+        # Repère de position dans le texte brut (la première occurrence est la table des matières) : les distances
+        # suivent, sous les titres Sprint, Mile, Medium et Long.
+        start = text.rindex("Team Trials Race Frequencies")
         section = text[start:text.index("Other Qualities", start)]
         found: dict[int, str] = {}
         category = None
