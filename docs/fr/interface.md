@@ -268,14 +268,35 @@ la candidate dans l'arbre). Place libre : « Place libre » en gris. Doublon de 
 bloc ; choix ambigu : une ligne `warning` dans la case. Candidates au-delà de trois : une ligne grise « Hors équipe ».
 Aucun accent, aucune action : le bloc est masqué si la préparation n'a pas de candidate.
 
+### Team Trials (`screens/Trials.jsx`)
+
+Atteint par la barre latérale (PC), « Plus » (téléphone, la barre du bas étant pleine) et l'Accueil. Données :
+`trials_team` (docs/fr/team-trials.md) ; mise en forme sans affichage dans `trialsModel.js`, testée.
+
+- `#/trials` : une section par catégorie, trois lignes compactes chacune (`trials-block`) : vignette, nom, score du jeu,
+  lettres d'aptitude de la catégorie et du style, style joué, date ; « Place n libre » sinon. Doublon de personnage : un
+  `notice warn` en tête. Nombre de personnages du roster par catégorie : replié. Une aptitude sous A n'a pas d'autre
+  marque que sa lettre. « Doublon non vérifié pour : … » en gris si un personnage est inconnu du référentiel.
+- Dessous, « Runs à faire », dans l'ordre servi : intitulé, place visée, état ; le toucher ouvre la fiche de run liée.
+  « Voir la raison » déplie la raison entière et la correction de l'intitulé et de la raison (« Modifier » sans raison).
+  Monter, Descendre ; menu : faite, abandonner, lier ou retirer une fiche de run existante. « Ajouter une run » est
+  l'action principale ; la place visée se choisit, sans valeur d'office. L'écran ne crée pas de fiche de run.
+  « Runs closes » : mêmes lignes, « Rouvrir », « Voir plus » pour les suivantes.
+- Une erreur d'écriture vient sous les yeux (`ActionError`). Révision périmée : l'équipe est relue et une phrase le dit
+  au joueur ; le message du serveur, écrit pour le connecteur, n'est pas montré.
+- `#/trials/<catégorie>/<place>` : la vétérane posée (faits, style joué, note, retrait), puis la liste des
+  vétérans en jeu (`FilterBar`, tri au choix) avec « Poser ». Case « Gazon et Medium à A ou
+  mieux » cochée d'emblée, décochable.
+- Accueil : lien vers l'écran et première ligne de la file, telle que servie.
+
 ### Liens croisés et actions rapides (`links.jsx`)
 
 - `entityHref(kind, id, ctx)` : adresse de la fiche : `skill`, `uma`, `owned_uma`, `support_card`, `owned_support`,
   `veteran`, `preparation`, `run` (`ctx.prepId`), `note`, `doc_section` ; `null` sinon
 - `<EntityLink kind id ctx className>` : lien vers la fiche, ou texte seul si le kind n'a pas de fiche
 - `<ItemRow kind id pin actions>` : ligne de liste : lien principal + actions ; `pin` = libellé à épingler
-- `<RowActions actions label>` : boutons de 44 px ; `{ label, icon, onClick, pressed, menu, danger }`, `menu: true`
-  range l'action dans le menu « … »
+- `<RowActions actions label>` : boutons de 44 px ; `{ label, icon, onClick, pressed, disabled, menu, danger }`,
+  `menu: true` range l'action dans le menu « … »
 - `usePins()`, `<PinButton kind id label>` : épingles (étoile) gardées sur l'appareil, par compte, montrées à l'Accueil
   (30 au plus)
 

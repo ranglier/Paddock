@@ -462,6 +462,18 @@ def _owned_parent_runs(conn: sqlite3.Connection, account_id: int, trained_id: in
         "ORDER BY id", (account_id, trained_id))]
 
 
+def _trials_places(conn: sqlite3.Connection, account_id: int, trained_id: int) -> list[dict[str, Any]]:
+    """Places de Team Trials tenues par cette vétérane (table trials_slots, docs/fr/team-trials.md)."""
+    return [{"category": r["category"], "position": r["position"]} for r in conn.execute(
+        "SELECT category, position FROM trials_slots WHERE account_id = ? AND trained_chara_id = ? "
+        "ORDER BY rowid", (account_id, trained_id))]
+
+
+def _move_trials_places(conn: sqlite3.Connection, account_id: int, trained_id: int, target: int | None) -> None:
+    conn.execute(f"UPDATE trials_slots SET trained_chara_id = ?, revision = revision + 1, updated_at = {NOW} "
+                 "WHERE account_id = ? AND trained_chara_id = ?", (target, account_id, trained_id))
+
+
 def delete(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> dict[str, Any]:
     _known(args, ("id", "base_revision"), "capture_delete")
     row = capture_row(conn, account_id, args.get("id"))
@@ -474,11 +486,13 @@ def delete(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> d
     detached = [r[0] for r in conn.execute("SELECT run_id FROM prep_run_veterans WHERE account_id = ? "
                                            "AND trained_chara_id = ?", (account_id, trained_id))]
     _hand_over_races(conn, account_id, trained_id, None)
+    places = _trials_places(conn, account_id, trained_id)
+    _move_trials_places(conn, account_id, trained_id, None)
     conn.execute("DELETE FROM roster_veteran_notes WHERE account_id = ? AND trained_chara_id = ?",
                  (account_id, trained_id))
     conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                  (account_id, trained_id, SOURCE))
-    return {"deleted": trained_id, "detached_from_runs": sorted(detached)}
+    return {"deleted": trained_id, "detached_from_runs": sorted(detached), "removed_from_trials": places}
 
 
 def _hand_over_races(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int | None,
@@ -509,11 +523,13 @@ def _card_of(conn: sqlite3.Connection, account_id: int, trained_id: int) -> int:
 
 def merge(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int,
           write: bool = True) -> dict[str, Any]:
-    """Transmet à la vétérane importée veteran_id l'annotation et les rattachements de la provisoire capture_id,
+    """Transmet à la vétérane importée veteran_id l'annotation, les rattachements et les places de Team Trials de la
+    provisoire capture_id,
     sans rien écraser de ce que la vraie a déjà, puis supprime la provisoire. write False : bilan seulement.
     La vraie doit exister quand write est vrai (clé étrangère de prep_run_veterans)."""
     report: dict[str, Any] = {"id": capture_id, "veteran_id": veteran_id,
-                              "inherited": {"annotation": False, "attachments": [], "owned_parent_of_runs": []},
+                              "inherited": {"annotation": False, "attachments": [], "owned_parent_of_runs": [],
+                                            "trials_places": _trials_places(conn, account_id, capture_id)},
                               "kept_existing": []}
     key_cap, key_real = (account_id, capture_id), (account_id, veteran_id)
     note = conn.execute("SELECT 1 FROM roster_veteran_notes WHERE account_id = ? AND trained_chara_id = ?",
@@ -553,6 +569,7 @@ def merge(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id
     if write:
         _hand_over_races(conn, account_id, capture_id, veteran_id,
                          (_card_of(conn, *key_cap), _card_of(conn, *key_real)))
+        _move_trials_places(conn, account_id, capture_id, veteran_id)
         conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                      (*key_cap, SOURCE))
     return report

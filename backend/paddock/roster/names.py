@@ -12,6 +12,7 @@ import sqlite3
 from typing import Any
 
 from paddock.ref import queries as ref_queries
+from paddock.roster.parser import APTITUDE_KEYS
 
 NO_REFERENCE = ("Référentiel jamais importé : noms indisponibles (envoyer master.mdb ou lancer "
                 "python -m paddock import-ref).")
@@ -40,6 +41,10 @@ def support_card_clause(column: str, text: str) -> tuple[str, list[Any]]:
 # factor_type 1 : stats (étincelles bleues), 2 : aptitudes (roses) ; vérifié par les noms des facteurs dans
 # master.mdb (même lecture que prep/common.py). Les autres types ne sont pas libellés : color vaut null.
 FACTOR_COLORS = {1: "blue", 2: "pink"}
+
+
+# Colonnes de ref_uma_cards dont le nom diffère de la clé d'aptitude du roster.
+BASE_APT_COLUMNS = {k: {"middle": "apt_medium"}.get(k, f"apt_{k}") for k in APTITUDE_KEYS}
 
 
 class Names:
@@ -77,6 +82,13 @@ class Names:
         return {"name": row["name"], "title": row["title"], "chara_id": row["chara_id"],
                 "chara_name": row["chara_name"]}
 
+    def base_aptitudes(self, card_id: Any) -> dict[str, str | None] | None:
+        """Aptitudes de base d'une carte d'uma, en lettres, sous les clés d'aptitude du roster ; None si la carte est
+        absente du référentiel."""
+        columns = ", ".join(f"{column} AS {key}" for key, column in BASE_APT_COLUMNS.items())
+        row = self._one("base_aptitudes", card_id, f"SELECT {columns} FROM ref_uma_cards WHERE id = ?")
+        return None if row is None else {k: ref_queries.APTITUDE_GRADES.get(row[k]) for k in APTITUDE_KEYS}
+
     def support_card(self, card_id: Any) -> dict[str, Any]:
         row = self._one("support", card_id, "SELECT name, title, rarity, type_label FROM ref_support_cards "
                                             "WHERE id = ?")
@@ -109,7 +121,7 @@ class Names:
 # --- Décoration des réponses -----------------------------------------------------------------------------------
 
 def owned_uma(names: Names, item: dict[str, Any]) -> dict[str, Any]:
-    out = {**item, **names.uma_card(item["card_id"])}
+    out = {**item, **names.uma_card(item["card_id"]), "base_aptitudes": names.base_aptitudes(item["card_id"])}
     if "skills" in item:
         out["skills"] = [{**s, **names.skill(s["skill_id"])} for s in item["skills"]]
     return out

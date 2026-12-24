@@ -7,6 +7,7 @@ import { Icon } from '../icons.jsx';
 import { EntityLink, usePins } from '../links.jsx';
 import { ErrorBox, Loading, PageHead, freshnessAt, useLoad } from '../ui.jsx';
 import { PREP_KIND, cardName, prepStateLabel, prepTitle } from './prepModel.js';
+import { firstTodo, placeLabel, runHref } from './trialsModel.js';
 import { homePreps, runTitles, settledPreps } from './runModel.js';
 
 const PREPS_SHOWN = 5;
@@ -101,6 +102,23 @@ function CurrentPreps() {
           <span className="muted small"> · {hidden} non affichée(s) ici</span></p>
       )}
     </>
+  );
+}
+
+// Team Trials : accès à l'écran et première ligne de la file, dans l'ordre posé par le joueur ou par Claude.
+function TrialsNow() {
+  const load = useLoad(() => bridge.tool('trials_team', { closed_limit: 0 }), []);
+  const line = firstTodo(load.data);
+  return (
+    <section className="card" aria-labelledby="trials-title">
+      <div className="card-head"><h2 id="trials-title">Team Trials</h2><a href="#/trials">Équipe et runs</a></div>
+      {load.error && <ErrorBox error={load.error} onRetry={load.reload} />}
+      {line && (
+        <ul className="rows links"><li><a href={runHref(line.run) || '#/trials'}>
+          <strong>{line.title}</strong>
+          <span className="row-meta">première run à faire · {placeLabel(line.category, line.slot)}</span></a></li></ul>
+      )}
+    </section>
   );
 }
 
@@ -278,6 +296,7 @@ export default function Home({ user }) {
       <PageHead title={`Bonjour ${user.display_name || user.username}`}
         subtitle={`${today.charAt(0).toUpperCase()}${today.slice(1)}`} />
       <CurrentPreps />
+      <TrialsNow />
       <Alerts roster={roster.data} reference={reference.data} />
       <Pins />
       <Freshness roster={roster} reference={reference} isAdmin={user.role === 'admin'} />

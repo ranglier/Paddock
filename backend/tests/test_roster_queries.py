@@ -49,6 +49,21 @@ class KindsTest(RosterToolsTestCase):
         self.assertTrue(toolkit.TOOLS["annotate_veteran"].write)
         self.assertFalse(toolkit.TOOLS["roster_status"].write)
 
+    def test_veteran_filter_several_styles(self) -> None:
+        """style accepte plusieurs valeurs : au moins un des styles atteint l'aptitude minimale."""
+        self.import_files(export(veterans=[
+            {**veteran(5001, late=4), "proper_running_style_senko": 8},
+            {**veteran(5002, late=8), "proper_running_style_senko": 5},
+            {**veteran(5003, late=4), "proper_running_style_senko": 5}]))
+        for value in ("pace,late", " pace , late ", "late,,pace", ["pace", "late"]):
+            with self.subTest(value=value):
+                self.assertEqual(self.ids(self.call_list("veteran", {"style": value})), [5001, 5002])
+        self.assertEqual(self.call_list("veteran", {"style": "pace,late", "style_min": "C"})["total"], 3)
+        self.assertEqual(self.ids(self.call_list("veteran", {"style": "pace"})), [5001])
+        for value in ("pace,galop", ",", ["pace", 3], {"a": 1}):
+            with self.subTest(value=value), self.assertRaises(ToolError):
+                self.call_list("veteran", {"style": value})
+
     def test_owned_uma(self) -> None:
         result = self.call_list("owned_uma")
         self.assertEqual(result["total"], 3)
@@ -88,6 +103,7 @@ class VeteranFiltersTest(RosterToolsTestCase):
         self.assertEqual(self.ids(self.call_list("veteran", {"distance": "middle"})), [5001, 5003])
         self.assertEqual(self.ids(self.call_list("veteran", {"style": "late", "style_min": "A"})), [5001, 5002])
         self.assertEqual(self.ids(self.call_list("veteran", {"style": "late", "style_min": 8})), [5002])
+        self.assertEqual(self.ids(self.call_list("veteran", {"style": "pace", "style_min": "C"})), [5001, 5002, 5003])
         with self.assertRaises(ToolError):
             self.call_list("veteran", {"distance": "marathon"})
         with self.assertRaises(ToolError):

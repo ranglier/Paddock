@@ -16,6 +16,7 @@ backend/paddock/
   knowledge/    base de connaissance : sources, faits, règles, hygiène
   prep/         préparations de Champions Meeting
   races/        relevés de course d'une préparation et « face au peloton » (docs/fr/releves-course.md)
+  trials/       Team Trials : équipe de 15 places et file de runs (docs/fr/team-trials.md)
   watch/        veille des changements du jeu
   umamoe/       recherche de parents et CM Data sur uma.moe, à la demande
   art/          illustrations des umas et des cartes support, cache dans le volume (docs/fr/images.md)
@@ -64,6 +65,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 018 | `018_umamoe_cm_data` | CM Data de uma.moe (liste et résumés de snapshots), cache commun à l'instance |
 | 019 | `019_ref_scenario_cards` | référentiel : cartes Pal ou Group d'un scénario, cartes interdites par scénario |
 | 021 | `021_race_entries` | relevés de course : entrées, courses, coureuses alignées, fiches adverses, leurs skills |
+| 022 | `022_trials` | Team Trials : places de l'équipe (`trials_slots`) et file de runs (`trials_queue`) |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -153,6 +155,8 @@ Points d'extension branchés à l'intégration : `calc.loaders.set_affinity_load
 | `entry_list`, `opponent_stats` | races | lecture | |
 | `watch_status` | watch | lecture | |
 | `watch_ack` | watch | écriture | administrateurs |
+| `trials_team` | trials | lecture | |
+| `trials_slot_set`, `trials_queue_add`, `trials_queue_update`, `trials_queue_reorder` | trials | écriture | |
 | `parent_search` | umamoe | lecture (journal et relevés de prêteurs hors transaction) | |
 | `cm_data` | umamoe | lecture, cache par transactions courtes (`outbound`) | `diagnostic` : administrateurs |
 
@@ -333,8 +337,9 @@ que la capture ne montre pas valent 0 en base et sont lues `null` pour `source =
 porte la date de capture, l'état du rapprochement et la révision ; supprimée en cascade avec la ligne.
 L'import ignore ces lignes pour ses différences (jamais « sorties du jeu ») et les rapproche dans sa transaction
 (`roster/captures.py`, détail dans `docs/fr/roster.md`) : un import qui échoue ne fusionne rien. La fusion touche
-`roster_veteran_notes`, `prep_run_veterans`, `prep_runs.parents_json` et `race_runners` par du SQL simple, sans
-importer les domaines prep et races. `calc` refuse une saisie comme parent d'un calcul d'affinité (lignée inconnue).
+`roster_veteran_notes`, `prep_run_veterans`, `prep_runs.parents_json`, `race_runners` et `trials_slots` par du SQL
+simple, sans importer les domaines prep, races et trials. `calc` refuse une saisie comme parent d'un calcul d'affinité
+(lignée inconnue).
 
 ## Données qui n'entrent jamais dans le dépôt
 

@@ -36,15 +36,20 @@ CARD_APT_COLUMNS = {"turf": "apt_turf", "dirt": "apt_dirt", "sprint": "apt_short
                     "late": "apt_late", "end": "apt_end"}
 # Catégories de distance (intégration C7). master.mdb ne porte aucune table qui relie une distance en mètres à sa
 # catégorie (race_course_set n'a que la distance ; distance_type n'existe que dans les conditions des skills).
-# Source : Umamusume Global Reference Document, section « Team Trials Race Frequencies », qui range chaque distance
-# courue dans sa catégorie (statut « document » ; la section Dirt, toujours en Mile, n'est pas reprise). Les distances
+# Source : Umamusume Global Reference Document, chapitre « New Player Info », sections « Sprint », « Mile », « Medium »
+# et « Long », qui listent les distances courues dans chaque catégorie des Team Trials (statut « document » ; la section
+# « Dirt », toujours en Mile, n'est pas reprise). La section « Team Trials Race Frequencies », qui les précède, ne
+# contient qu'un lien : ne pas la citer. Les distances
 # absentes de cette liste (1150, 1300, 1700, 1900, 2100 m dans race_course_set) sont rangées par les bornes qui
 # séparent les catégories documentées : statut « heuristique ».
 DOCUMENTED_DISTANCES = {1000: "sprint", 1200: "sprint", 1400: "sprint", 1500: "mile", 1600: "mile", 1800: "mile",
                         2000: "medium", 2200: "medium", 2300: "medium", 2400: "medium", 2500: "long", 2600: "long",
                         3000: "long", 3200: "long", 3400: "long", 3600: "long"}
 DISTANCE_BOUNDS = ((1400, "sprint"), (1800, "mile"), (2400, "medium"))
-DISTANCE_DOCUMENT = "Umamusume Global Reference Document, « Team Trials Race Frequencies »"
+DISTANCE_SECTIONS = {"sprint": "Sprint", "mile": "Mile", "medium": "Medium", "long": "Long"}
+DISTANCE_CHAPTER = "New Player Info"
+DISTANCE_DOCUMENT = (f"Umamusume Global Reference Document, « {DISTANCE_CHAPTER} », sections "
+                     + ", ".join(f"« {name} »" for name in DISTANCE_SECTIONS.values()))
 DISTANCE_CATEGORY_SOURCE = (f"déduite de la distance (statut : document pour les distances listées par "
                             f"{DISTANCE_DOCUMENT}, heuristique entre deux d'entre elles)")
 # factor_type : 1 stats (étincelles bleues), 2 aptitudes (roses) ; vérifié par les noms des facteurs dans master.mdb.
@@ -71,7 +76,8 @@ def letter_value(value: Any, field: str) -> int:
 def distance_category_source(meters: int) -> str:
     """Source et statut de distance_category(meters)."""
     if meters in DOCUMENTED_DISTANCES:
-        return f"déduite de la distance (statut : document ; {DISTANCE_DOCUMENT})"
+        section = f"« {DISTANCE_CHAPTER} > {DISTANCE_SECTIONS[DOCUMENTED_DISTANCES[meters]]} »"
+        return f"déduite de la distance (statut : document ; Umamusume Global Reference Document, {section})"
     return ("déduite de la distance (statut : heuristique ; distance absente du document, rangée par les bornes "
             "des catégories documentées)")
 
@@ -107,15 +113,20 @@ def text(value: Any, field: str, limit: int, required: bool = False) -> str:
     return value
 
 
+INTEGER_MAX = 2 ** 63 - 1   # plus grand entier de SQLite
+
+
 def integer(value: Any, field: str, minimum: int | None = None, maximum: int | None = None) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
-        if isinstance(value, str) and value.strip().lstrip("-").isdigit():
-            value = int(value)
-        else:
+        digits = value.strip().removeprefix("-") if isinstance(value, str) else ""
+        if not (digits.isascii() and digits.isdigit()):
             raise ToolError(f"{field} : entier attendu")
+        value = int(value) if len(digits) <= 40 else INTEGER_MAX + 1
     if (minimum is not None and value < minimum) or (maximum is not None and value > maximum):
         bounds = f"{minimum if minimum is not None else '…'} à {maximum if maximum is not None else '…'}"
         raise ToolError(f"{field} : entier de {bounds} attendu")
+    if abs(value) > INTEGER_MAX:
+        raise ToolError(f"{field} : entier trop grand ({INTEGER_MAX} au plus)")
     return value
 
 
@@ -145,7 +156,7 @@ def check_ref(conn: sqlite3.Connection, what: str, ident: int) -> None:
         raise ToolError(f"{message.format(ident)} dans le référentiel")
 
 
-LENDER_ID_MAX = 2 ** 63 - 1   # plus grand entier de SQLite
+LENDER_ID_MAX = INTEGER_MAX
 
 
 def lender_number(value: Any) -> int | None:

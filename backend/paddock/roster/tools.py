@@ -50,7 +50,9 @@ STAT_LABELS = {"speed": "Speed", "stamina": "Stamina", "power": "Power", "guts":
 register_kind(Kind(
     name="owned_uma", scope="account",
     description="Umas possédées par le compte : carte (card_id du jeu, avec nom, tenue et personnage), étoiles "
-                "(rarity), niveau d'éveil (talent_level), date d'obtention. id = card_id.",
+                "(rarity), niveau d'éveil (talent_level), date d'obtention, aptitudes de base de la carte "
+                "(base_aptitudes : lettres du référentiel, avant tout héritage ; null si la carte y est inconnue). "
+                "id = card_id.",
     list=_list("owned_uma", queries.list_umas), get=_get("owned_uma", queries.get_uma),
     search=_search(queries.search_umas),
     filters={"card_id": "identifiant de carte d'uma", "name": NAME_HELP,
@@ -95,7 +97,9 @@ register_kind(Kind(
         "name": NAME_HELP,
         "min_score": "score d'évaluation minimal (rank_score)",
         "distance": "short, mile, middle ou long", "distance_min": APTITUDE_HELP,
-        "style": "front, pace, late ou end", "style_min": APTITUDE_HELP,
+        "style": "front, pace, late ou end ; plusieurs séparés par des virgules (front,pace) : au moins un des styles "
+                 "atteint style_min",
+        "style_min": APTITUDE_HELP,
         "ground": "turf ou dirt", "ground_min": APTITUDE_HELP,
         "tag": "keep_parent, candidate ou reserve",
         "skill_id": "possède ce skill",
