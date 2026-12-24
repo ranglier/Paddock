@@ -726,7 +726,7 @@ Le dossier d'une cible en un appel (cadrage, section 6 ; étapes 1 à 3 de la m�
 | `target` | `surface` et `distance` (mètres, 1000 à 4000) obligatoires, `distance_category` facultative |
 | `style` | style visé, facultatif (`front`, `pace`, `late`, `end` ; `Pace Chaser` et autres noms anglais acceptés) |
 | `min_aptitude` | lettre minimale des vétérans retenus (`A` par défaut) |
-| `sections` | parmi `target`, `umas`, `supports`, `veterans`, `knowledge`, `affinities`, `unique_chains` (défaut : toutes) |
+| `sections` | `target`, `umas`, `supports`, `veterans`, `knowledge`, `affinities`, `unique_chains` (défaut : toutes) |
 | `page` | `{"<rubrique>": {"offset": 0, "limit": n}}` pour chaque rubrique paginée (plafonds ci-dessous) |
 
 `freshness` et `missing` sont toujours renvoyés.
