@@ -783,10 +783,10 @@ Détails :
 
 - `target.distance_category_source` : `fournie` si la catégorie est donnée en entrée, sinon la règle de déduction et
   son statut. master.mdb ne relie aucune distance à sa catégorie. Le document de référence (chapitre
-  « New Player Info », sections « Sprint », « Mile », « Medium » et « Long ») range chaque distance courue : 1000, 1200, 1400 m Sprint ;
-  1500, 1600, 1800 m Mile ; 2000 à 2400 m Medium ; 2500 à 3600 m Long (statut « document »). Une distance absente de
-  cette liste (1150, 1300, 1700, 1900, 2100 m) est rangée par les bornes 1400, 1800 et 2400 m (statut
-  « heuristique »).
+  « New Player Info », sections « Sprint », « Mile », « Medium » et « Long ») range chaque distance courue : 1000, 1200,
+  1400 m Sprint ; 1500, 1600, 1800 m Mile ; 2000 à 2400 m Medium ; 2500 à 3600 m Long (statut « document »). Une
+  distance absente de cette liste (1150, 1300, 1700, 1900, 2100 m) est rangée par les bornes 1400, 1800 et 2400 m
+  (statut « heuristique »).
 - `target.source` : `cm` ou `free`. Pour une cible libre, `cm`, `races` et `course` valent `null`. Pour un CM dont
   les manches ont des courses différentes, `course` vaut `null` et `missing` contient `track_unknown`.
 - `umas` : toutes les umas possédées, par `card_id`. Aptitudes de base de la carte (rareté de base du référentiel)
