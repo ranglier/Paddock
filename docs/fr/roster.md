@@ -134,7 +134,11 @@ cités (200 au plus ; un vétéran est nommé par sa carte), vide sans référen
 Kinds de portée `account` (`roster/tools.py`) : `owned_uma`, `owned_support`, `veteran` (list, get, search).
 Filtres de `veteran` : `status` (`in_game` par défaut, `left`, `all`), `card_id`, `min_score`, `distance` et
 `distance_min`, `style` et `style_min`, `ground` et `ground_min` (lettre ou nombre, A par défaut), `tag`,
-`skill_id`, `factor_id` (facteur propre).
+`skill_id`, `factor_id` (facteur propre). `style` accepte plusieurs valeurs séparées par des virgules (`front,pace`) :
+au moins un des styles atteint `style_min`.
+`owned_uma` (`list` et `get`) porte `base_aptitudes` : les dix aptitudes de base de la carte, en lettres, lues dans le
+référentiel sous les mêmes clés que `aptitudes` d'un vétéran (`turf`, `dirt`, `short`, `mile`, `middle`, `long`,
+`front`, `pace`, `late`, `end`) ; `null` si la carte est absente du référentiel.
 Les trois kinds acceptent aussi `name` (nom de la carte, de la tenue ou du personnage contient) ; la recherche
 accepte un identifiant ou un nom. Filtres de niveau : `owned_support` accepte `min_level` et `max_level` (niveau de
 la carte, entiers de 1 à 999, minimum au plus égal au maximum) et `at_max_level` (`yes` : `level` = `max_level`,

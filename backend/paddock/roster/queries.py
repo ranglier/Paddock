@@ -63,6 +63,20 @@ def _choice(filters: dict[str, Any], key: str, allowed: tuple[str, ...]) -> str 
     return value
 
 
+def _choices(filters: dict[str, Any], key: str, allowed: tuple[str, ...]) -> list[str]:
+    """Une ou plusieurs valeurs, séparées par des virgules (ou en liste) ; [] sans filtre."""
+    value = filters.get(key)
+    if value is None or value == "":
+        return []
+    parts = value.split(",") if isinstance(value, str) else value if isinstance(value, list) else [value]
+    parts = [p.strip() if isinstance(p, str) else p for p in parts]
+    parts = [p for p in parts if p != ""]
+    if not parts or any(p not in allowed for p in parts):
+        raise ToolError(f"Filtre {key} : valeurs attendues parmi {', '.join(allowed)} (plusieurs : séparées par des "
+                        "virgules)")
+    return list(dict.fromkeys(parts))
+
+
 def aptitude_value(value: Any, key: str) -> int:
     """Aptitude donnée en lettre (G à S) ou en nombre (1 à 8)."""
     if isinstance(value, str) and value.strip().upper() in LETTER_VALUES:
@@ -315,15 +329,17 @@ def list_veterans(conn: sqlite3.Connection, account_id: int, filters: dict[str, 
         where.append("v.rank_score >= ?")
         args.append(min_score)
     for axis, allowed in (("distance", DISTANCES), ("style", STYLES), ("ground", GROUNDS)):
-        name = _choice(filters, axis, allowed)
+        # style : plusieurs valeurs possibles, au moins un des styles doit atteindre le minimum.
+        single = None if axis == "style" else _choice(filters, axis, allowed)
+        chosen = _choices(filters, axis, allowed) if axis == "style" else [single] if single else []
         raw_min = filters.get(f"{axis}_min")
-        if name is None:
+        if not chosen:
             if raw_min not in (None, ""):
                 raise ToolError(f"Filtre {axis}_min : préciser aussi {axis}")
             continue
         minimum = aptitude_value(raw_min if raw_min not in (None, "") else "A", f"{axis}_min")
-        where.append(f"v.apt_{name} >= ?")
-        args.append(minimum)
+        where.append("(" + " OR ".join(f"v.apt_{name} >= ?" for name in chosen) + ")")
+        args.extend([minimum] * len(chosen))
     tag = _choice(filters, "tag", TAGS)
     if tag is not None:
         where.append(f"n.{tag} = 1")
