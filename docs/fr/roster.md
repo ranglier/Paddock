@@ -203,8 +203,9 @@ Outils (compte du contexte, `write` sauf `capture_list`) :
 - `capture_create` (`card_id`, `rank_score`, `stats`, `aptitudes`, `skills`, `captured_at`, `scenario_id`
   facultatif) : crée la saisie, renvoie la fiche et un rappel de relecture ;
 - `capture_update` (`id`, `base_revision`, champs à corriger) : corrige et remet l'état à `pending` ;
-- `capture_delete` (`id`, `base_revision`) : supprime une saisie (jamais une vétérane importée), son annotation et
-  ses rattachements ; refusé tant qu'elle est le parent possédé d'une run ;
+- `capture_delete` (`id`, `base_revision`) : supprime une saisie (jamais une vétérane importée), son annotation et ses
+  rattachements, et libère ses places de Team Trials (`removed_from_trials`) ; refusé tant qu'elle est le parent
+  possédé d'une run ;
 - `capture_list` (`state`, `offset`, `limit`) : saisies, état, correspondances (`matches`) et vétéranes proches
   (`candidates`) ;
 - `capture_confirm` (`id`, `veteran_id`, `base_revision`) : fusion décidée par le joueur avec une vétérane importée
@@ -222,8 +223,9 @@ même ensemble de skills (niveaux ignorés). Vérifié sur un export réel : (ca
 
 - Une seule vétérane de l'export a cette signature (et aucune autre saisie ne la vise) : elle remplace la saisie et
   hérite de son annotation (étiquettes, note) et de ses rattachements aux runs (étiquette, note, ordre) et du parent
-  possédé des runs ; la saisie disparaît. Si la vraie a déjà une annotation, ou un rattachement à la même run, rien
-  n'est écrasé : l'existant est gardé, la donnée de la saisie abandonnée, et le résumé le dit (`kept_existing`).
+  possédé des runs, ainsi que de ses places de Team Trials (`trials_places`) ; la saisie disparaît. Si la vraie a déjà
+  une annotation, ou un rattachement à la même run, rien n'est écrasé : l'existant est gardé, la donnée de la saisie
+  abandonnée, et le résumé le dit (`kept_existing`).
 - Aucune : la saisie reste, état `unmatched`, « non retrouvée dans l'export du <date> ».
 - Plusieurs (ou une vraie visée par deux saisies) : état `ambiguous`, `matches` liste les vétéranes ; aucune fusion.
 
