@@ -46,6 +46,8 @@ INSTRUCTIONS = (
     "filtres, offset, limit), get (un objet complet), ping (compte connecté), plus les outils propres listés par "
     f"tools/list. Guide détaillé : ressource {GUIDE_URI}.\n"
     f"{RULES}\n{METHOD_SHORT}\n"
+    "- Skills d'événements des cartes support (event_skills) : source GameTora, statut guide ; un événement "
+    "« peut donner » un indice, jamais « donne » ; état non renseigné : le dire, ce n'est pas une absence.\n"
     "Répondre dans la langue du joueur (français par défaut)."
 )
 

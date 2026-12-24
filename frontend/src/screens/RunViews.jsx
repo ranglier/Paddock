@@ -8,7 +8,7 @@ import { EntityLink } from '../links.jsx';
 import { CopyButton, MoreInfo } from '../ui.jsx';
 import { cardName } from './prepModel.js';
 import {
-  buyList, conditionMarks, conditionText, lendersOf, readBought, splitCardName, uniqueChain,
+  buyList, conditionMarks, conditionText, eventHint, eventNote, lendersOf, readBought, splitCardName, uniqueChain,
   writeBought,
 } from './runModel.js';
 
@@ -162,6 +162,23 @@ function ConditionMark({ skill, id }) {
   );
 }
 
+// Repère discret : un événement d'une carte du deck peut donner ce skill en indice ; au toucher, les cartes.
+function EventMark({ run, id }) {
+  const hint = eventHint(run, id);
+  if (!hint) return null;
+  return (
+    <details className="cond-mark">
+      <summary>{hint.label}</summary>
+      <ul className="plain small">
+        {hint.cards.map((c) => (
+          <li key={c.id}><EntityLink kind="support_card" id={c.id}>{c.name}</EntityLink></li>
+        ))}
+      </ul>
+      <p className="muted small">{hint.note}</p>
+    </details>
+  );
+}
+
 // Ce que la condition de l'unique demande en skills déclenchés, et ce que la run prévoit : une ligne à déplier.
 function UniqueChain({ chain }) {
   const facts = uniqueChain(chain);
@@ -184,7 +201,7 @@ function UniqueChain({ chain }) {
   );
 }
 
-function KeepCondition({ c }) {
+function KeepCondition({ c, run }) {
   if (!c.skills?.length) {
     return (
       <li><strong>{c.label || describeCondition(c)}</strong>
@@ -201,6 +218,7 @@ function KeepCondition({ c }) {
           <li key={s.skill_id}>
             <EntityLink kind="skill" id={s.skill_id}>{s.name || `skill ${s.skill_id}`}</EntityLink>
             <ConditionMark skill={s} id={s.skill_id} />
+            <EventMark run={run} id={s.skill_id} />
           </li>
         ))}
       </ul>
@@ -208,18 +226,19 @@ function KeepCondition({ c }) {
   );
 }
 
-function KeepRule({ rule }) {
+function KeepRule({ run }) {
+  const rule = run.keep_rule;
   return (
     <section className="card" aria-labelledby="keep-title">
       <h2 id="keep-title">Garder la run si elle a…</h2>
       {rule?.length ? (
-        <ul className="plain keep-rule">{rule.map((c, i) => <KeepCondition key={i} c={c} />)}</ul>
+        <ul className="plain keep-rule">{rule.map((c, i) => <KeepCondition key={i} c={c} run={run} />)}</ul>
       ) : <p className="muted">Aucune règle de conservation saisie.</p>}
     </section>
   );
 }
 
-function Category({ cat, bought, onToggle }) {
+function Category({ cat, run, bought, onToggle }) {
   return (
     <li>
       {cat.why.length > 0 ? (
@@ -237,6 +256,7 @@ function Category({ cat, bought, onToggle }) {
               {s.cost !== null && <span className="buy-cost">{s.cost} pts</span>}
             </label>
             <ConditionMark skill={s} id={s.id} />
+            <EventMark run={run} id={s.id} />
           </li>
         ))}
       </ul>
@@ -253,7 +273,7 @@ export function BuyView({ run }) {
   return (
     <>
       <UniqueChain chain={run.unique_chain} />
-      <KeepRule rule={run.keep_rule} />
+      <KeepRule run={run} />
       <section className="card" aria-labelledby="buy-title">
         <div className="card-head">
           <h2 id="buy-title">Achats, dans l'ordre</h2>
@@ -269,12 +289,13 @@ export function BuyView({ run }) {
             </div>
             <ol className="buy-order">
               {list.map((cat, i) => (
-                <Category key={i} cat={cat} bought={bought}
+                <Category key={i} cat={cat} run={run} bought={bought}
                   onToggle={(id) => save({ ...bought, [id]: !bought[id] })} />
               ))}
             </ol>
           </>
         )}
+        {eventNote(run) && <p className="muted small">{eventNote(run)}</p>}
         {run.skills_trimmed && <p className="muted small">{run.skills_trimmed}.</p>}
       </section>
     </>

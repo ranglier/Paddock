@@ -1,4 +1,5 @@
-"""Réglages de l'instance modifiables dans l'administration : veille, notification, uma.moe.
+"""Réglages de l'instance modifiables dans l'administration : veille, notification, uma.moe, skills
+d'événements.
 
 Stockage (hors de la base, dans le dossier de données) :
 - <données>/settings/instance.json : valeurs ordinaires (aucun secret), fichier 0600, écrit par renommage atomique ;
@@ -71,6 +72,8 @@ FIELDS: dict[str, Field] = {f.key: f for f in (
     # 40 000 requêtes par 24 h, d'après son code public du 17 décembre 2026, non vérifié par un appel).
     Field("umamoe_max_per_day", "int", 30, "Plafond d'appels uma.moe par 24 h", 1, 100),
     Field("umamoe_max_per_minute", "int", 2, "Plafond d'appels uma.moe par minute", 1, 5),
+    # Coupé par défaut, comme la veille : aucun appel automatique à un tiers sans décision d'un administrateur.
+    Field("event_skills_enabled", "bool", False, "Relevé hebdomadaire des skills d'événements (GameTora)"),
 )}
 
 

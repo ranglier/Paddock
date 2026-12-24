@@ -438,7 +438,8 @@ def notify_changes(conn: sqlite3.Connection, transport: Transport | None = None,
         log.warning("Document de référence : notification impossible", exc_info=True)
 
 
-_CHECK_LOCK = threading.Lock()
+# Un relevé à la fois ; partagé avec les skills d'événements (ref/event_skills.py).
+CHECK_LOCK = threading.Lock()
 
 
 def check_source(db_path: Path, source_id: Any, transport: Transport | None = None, now: datetime | None = None, *,
@@ -452,7 +453,7 @@ def check_source(db_path: Path, source_id: Any, transport: Transport | None = No
     transport = transport or TRANSPORT
     hosts = frozenset(hosts) if hosts is not None else allowed_hosts()
     now = now or datetime.now(timezone.utc)
-    with _CHECK_LOCK:
+    with CHECK_LOCK:
         conn = db.connect(db_path)
         try:
             return _check(conn, int(source_id), transport, now, manual, hosts, notify_transport, watch_settings)
@@ -585,6 +586,12 @@ def next_due(db_path: Path) -> datetime | None:
 
 
 def _cycle(db_path: Path, transport: Transport | None, notify_transport: Transport | None) -> datetime | None:
+    # Skills d'événements des cartes support : même boucle, même verrou, son propre transport et sa propre échéance.
+    from paddock.ref import event_skills  # import tardif : ce module se sert de celui-ci
+    try:
+        event_skills.check(db_path, notify_transport=notify_transport)
+    except Exception:  # noqa: BLE001 : ce relevé n'empêche pas la vérification des documents
+        log.exception("Skills d'événements : relevé en échec")
     check_due(db_path, transport, notify_transport=notify_transport)
     return next_due(db_path)
 

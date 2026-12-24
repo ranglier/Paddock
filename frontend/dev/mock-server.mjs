@@ -62,6 +62,7 @@ function skillDetail(s) {
     duration_rule: 'durée en course = durée de base x distance de la course / 1000 (document)',
     own_skill_of: [{ id: 900101, name: UMAS[0].name, need_rank: 2 }],
     unique_of: [], hint_from: [{ id: 70001, name: SUPPORTS[0].name, rarity: 3, type_label: 'Speed' }],
+    event_from: { ...EVENT_META, cards: [{ id: 70002, name: SUPPORTS[1].name, rarity: 3, type_label: 'Stamina' }] },
     freshness: refFresh,
   };
 }
@@ -234,7 +235,12 @@ const sk = (id) => {
       position_in_all_cases: !condition.includes('@'), other_runner_in_all_cases: true,
       depends_on_other_runner: has('bashin_diff_behind', 'near_count'), random_point: [] } };
 };
+// Skills d'événements : relevé factice (docs/fr/referentiel.md).
+const EVENT_META = { state: 'fetched', state_label: 'relevé', source: 'GameTora', status: 'guide',
+  read_at: '2026-12-24T10:00:00Z', checked_at: '2026-12-24T10:00:00Z' };
 const RUN = {
+  event_hints: { ...EVENT_META, skills: [{ skill_id: 80001, cards: [70002] }, { skill_id: 80002, cards: [70001] }],
+    skills_total: 2, trimmed: null },
   id: 77, candidate_id: 40, preparation_id: 1, kind: 'build', label: 'Run principale', card_id: 900301,
   uma: { name: '[Lanterne] Perle des Dunes', title: '[Lanterne]' },
   scenario_id: 1, scenario: { name: 'Scénario inventé' },
@@ -281,7 +287,9 @@ const RUN = {
         text: 'Types : Speed 1, Stamina 1, Wit 1',
         source: 'référentiel : type des cartes' },
       { code: 'keep_skill', level: 'info', skill_id: 80002, name: skillName(80002), hint_cards: [70001],
-        own_skill: null, text: `${skillName(80002)} : indice sur 1 carte du deck`, source: 'master.mdb, indices' },
+        own_skill: null, event_cards: [70001],
+        text: `${skillName(80002)} : indice sur 1 carte du deck ; indice possible par événement sur 1 carte `
+          + '([Thé du matin] Brume d\'Avril)', source: 'master.mdb, indices' },
       { code: 'keep_skill', level: 'info', skill_id: 80001, name: skillName(80001), hint_cards: [],
         own_skill: { need_rank: 0, available: true },
         text: `${skillName(80001)} : indice sur 0 carte du deck ; skill propre de l'uma (rang 0), disponible à `
@@ -717,7 +725,10 @@ function getKind(kind, id) {
         { effect_type: 8, name: 'Bonus d\'entraînement', levels: { init: 5, lv50: 10 } }],
       effects_rule: 'paliers bruts, aucune interpolation', unique_effect: null,
       hints: SKILLS.slice(0, 4).map((s) => ({ skill_id: s.id, name: s.name, rarity: s.rarity,
-        need_skill_point: s.need_skill_point })), freshness: refFresh };
+        need_skill_point: s.need_skill_point })), freshness: refFresh,
+      event_skills: { ...EVENT_META, source_field: 'event_skills', skills: SKILLS.slice(3, 5).map((s) => ({
+        skill_id: s.id, name: s.name, rarity: s.rarity, need_skill_point: s.need_skill_point, compatible: true,
+        conflicts: [] })) } };
     }
     case 'owned_uma': return OWNED_UMAS.find((x) => x.id === n);
     case 'owned_support': return OWNED_SUPPORTS.find((x) => x.id === n);
@@ -905,10 +916,11 @@ const FIELD_SPEC = {
   notify_url: { label: 'Adresse de notification', def: '', env: 'PADDOCK_NOTIFY_URL' },
   umamoe_search_enabled: { label: 'Recherche de parents sur uma.moe', def: true },
   umamoe_max_per_day: { label: "Plafond d'appels uma.moe par 24 h", def: 30, min: 1, max: 100 },
+  event_skills_enabled: { label: 'Relevé hebdomadaire des skills d\'événements (GameTora)', def: false },
   umamoe_max_per_minute: { label: "Plafond d'appels uma.moe par minute", def: 2, min: 1, max: 5 },
 };
 const mockSettings = { values: {}, secrets: {}, envLocked: false, calls: 0, lastError: null, lastSuccess: null,
-  watchChecked: null };
+  watchChecked: null, eventsRead: null };
 function field(key) {
   const spec = FIELD_SPEC[key];
   if (mockSettings.envLocked && key === 'watch_enabled') {
@@ -929,7 +941,11 @@ function secret(name, label, env) {
 function settingsState() {
   const day = field('umamoe_max_per_day').value;
   return {
-    sections: ['watch', 'notify', 'umamoe'],
+    sections: ['watch', 'notify', 'umamoe', 'event_skills'],
+    event_skills: { enabled: field('event_skills_enabled'), interval_days: 7, manual_spacing_hours: 24,
+      source: 'https://example.invalid/manifest.json',
+      status: { read_at: mockSettings.eventsRead, checked_at: mockSettings.eventsRead, kept: 3, discarded: 2,
+        last_attempt_at: mockSettings.eventsRead, next_due_at: null, last_error: null, retry_after_until: null } },
     watch: { enabled: field('watch_enabled'), interval_hours: field('watch_interval_hours'),
       status: { last_attempt_at: mockSettings.watchChecked, last_success_at: mockSettings.watchChecked,
         next_due_at: null, last_error: null, retry_after_until: null,
@@ -981,6 +997,12 @@ async function settingsRoute(req, res, p) {
     }
     mockSettings.watchChecked = now;
     return sendJson(res, 200, { check: { status: 'ok', alert_id: null, message: null }, ...settingsState() });
+  }
+  if (p === '/api/admin/settings/event-skills/check') {
+    const done = Boolean(mockSettings.eventsRead);
+    mockSettings.eventsRead ||= new Date().toISOString().replace(/\.\d+Z$/, 'Z');
+    return sendJson(res, 200, { check: { status: done ? 'deferred' : 'ok', kept: 3, discarded: 2,
+      message: done ? 'Un relevé par 24 h au plus : réessayer plus tard' : null }, ...settingsState() });
   }
   if (p === '/api/admin/settings/notify/test') {
     return sendJson(res, 200, { test: { outcome: 'ok', message: 'Notification d\'essai acceptée par le service '

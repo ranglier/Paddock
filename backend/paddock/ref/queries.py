@@ -189,7 +189,8 @@ LEVEL_COLUMNS = ("init", *(f"lv{lv}" for lv in range(5, 55, 5)))
 
 
 def support_card(conn: sqlite3.Connection, card_id: int) -> dict[str, Any] | None:
-    """Carte support : paliers d'effets bruts (aucune interpolation), effet unique, indices de skills."""
+    """Carte support : paliers d'effets bruts (aucune interpolation), effet unique, indices de skills, skills
+    d'événements."""
     card = _one(conn, f"SELECT * FROM ref_support_cards WHERE id = ? AND {ACTIVE}", (card_id,))
     if card is None:
         return None
@@ -210,6 +211,11 @@ def support_card(conn: sqlite3.Connection, card_id: int) -> dict[str, Any] | Non
                 unique[f"values_{n}"] = json.loads(unique[f"values_{n}"] or "[]")
     card["unique_effect"] = unique
     card["hints"] = support_card_hints(conn, card_id)["hints"]
+    meta = event_skills_meta(conn)
+    events = support_card_event_skills(conn, card_id)
+    fetched = meta["state"] == "fetched"
+    card["event_skills"] = {**meta, "source_field": events["source_field"],
+                            "skills": events["skills"] if fetched else None, "note": EVENT_SKILLS_NOTE}
     return card
 
 
@@ -234,6 +240,62 @@ def support_card_hints(conn: sqlite3.Connection, card_id: int, style: int | None
                         f"AND gain_type <> 0 AND {ACTIVE} ORDER BY id", (card_id,))
     return {"card_id": card_id, "constraints": constraints, "total": len(hints),
             "compatible": sum(1 for h in hints if h["compatible"]), "hints": hints, "other_gains": others}
+
+
+# Skills d'événements : relevé de GameTora (ref/event_skills.py), jamais master.mdb.
+EVENT_SKILLS_TASK = "event_skills:gametora"
+EVENT_SKILLS_NOTE = ("Indices possibles par événement : la carte peut donner ces skills en indice ; une chaîne "
+                     "d'événements peut ne pas aller au bout, et le skill reste à acheter. Source tierce, non "
+                     "vérifiée en jeu.")
+
+
+def event_skills_meta(conn: sqlite3.Connection) -> dict[str, Any]:
+    """Provenance des skills d'événements, à joindre à toute réponse qui en sert. state : fetched, ou not_fetched si
+    le relevé n'a jamais abouti (à dire, ne pas lire comme une absence). read_at : lecture des données ; checked_at :
+    dernière vérification réussie (données inchangées depuis read_at)."""
+    row = conn.execute("SELECT read_at FROM ref_event_skill_reads ORDER BY id DESC LIMIT 1").fetchone()
+    checked = conn.execute("SELECT last_success_at FROM watch_schedule WHERE task = ?",
+                           (EVENT_SKILLS_TASK,)).fetchone()
+    return {"state": "fetched" if row else "not_fetched", "state_label": "relevé" if row else "non renseigné",
+            "source": "GameTora", "status": "guide", "read_at": row["read_at"] if row else None,
+            "checked_at": checked["last_success_at"] if row and checked else None}
+
+
+def support_card_event_skills(conn: sqlite3.Connection, card_id: int, style: int | None = None,
+                              distance: int | None = None, surface: int | None = None) -> dict[str, Any]:
+    """Skills que les événements d'une carte peuvent donner en indice ; compatibilité : règle de
+    support_card_hints. À lire avec event_skills_meta : une table jamais relevée donne aussi une liste vide."""
+    constraints = {k: v for k, v in ((conditions.STYLE_VAR, style), (conditions.DISTANCE_VAR, distance),
+                                     (conditions.GROUND_VAR, surface)) if v is not None}
+    skills, field = [], None
+    for s in _all(conn, """
+            SELECT e.skill_id, k.name, k.rarity, k.need_skill_point, e.source_field
+            FROM ref_support_card_event_skills e JOIN ref_skills k ON k.id = e.skill_id AND k.retired_at IS NULL
+            WHERE e.support_card_id = ? ORDER BY e.skill_id""", (card_id,)):
+        field = s.pop("source_field")
+        s.update(conditions.satisfiable(skill_blocks(conn, s["skill_id"]), constraints))
+        skills.append(s)
+    return {"source_field": field, "total": len(skills), "compatible": sum(1 for s in skills if s["compatible"]),
+            "skills": skills}
+
+
+def cards_with_event_skill(conn: sqlite3.Connection, skill_id: int) -> list[dict[str, Any]]:
+    """Cartes dont un événement peut donner ce skill en indice."""
+    return _all(conn, f"""
+        SELECT c.id, c.name, c.title, c.rarity, c.type_label FROM ref_support_card_event_skills e
+        JOIN ref_support_cards c ON c.id = e.support_card_id AND c.{ACTIVE}
+        WHERE e.skill_id = ? ORDER BY c.id""", (skill_id,))
+
+
+def deck_event_skills(conn: sqlite3.Connection, deck_ids: list[int], skill_ids: list[int]) -> dict[int, list[int]]:
+    """Pour chaque skill demandé, les cartes du deck (dans son ordre) dont un événement peut le donner en indice ;
+    un skill sans carte n'y figure pas."""
+    marks = ", ".join("?" for _ in deck_ids)
+    found = {(r[0], r[1]) for r in conn.execute(
+        f"SELECT support_card_id, skill_id FROM ref_support_card_event_skills WHERE support_card_id IN ({marks})",
+        deck_ids)}
+    out = {s: [c for c in deck_ids if (c, s) in found] for s in skill_ids}
+    return {s: cards for s, cards in out.items() if cards}
 
 
 def cards_giving_hint(conn: sqlite3.Connection, skill_id: int) -> list[dict[str, Any]]:

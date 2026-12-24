@@ -26,6 +26,7 @@ from typing import Any
 
 from paddock.core import db
 from paddock.knowledge import hygiene, model as knowledge_model
+from paddock.ref import event_skills
 from paddock.ref.importer import import_master
 from paddock.watch import diff, http, notify
 from paddock.watch import settings as watch_settings
@@ -158,6 +159,12 @@ def install_master(db_path: Path, data_dir: Path, source: Path, *, move: bool = 
         except BaseException:
             incoming.unlink(missing_ok=True)
             raise
+        # Skills d'événements écartés faute de carte ou de skill connu : ceux que cet import apporte entrent.
+        try:
+            with db.transaction(db_path) as conn:
+                event_skills.promote(conn)
+        except Exception:  # noqa: BLE001 : donnée annexe, reprise au prochain relevé ; l'import va à son terme
+            log.exception("Skills d'événements : mise à jour après import en échec")
         had_previous = current.is_file()
         if had_previous:
             os.replace(current, previous)

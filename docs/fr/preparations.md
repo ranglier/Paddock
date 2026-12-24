@@ -320,6 +320,21 @@ conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
 - `get` d'une préparation ou de `candidate:<id>` ne les reprend pas (budget de la réponse), comme le détail de
   `deck_check`.
 
+### Bloc `event_hints` (indices possibles par événement)
+
+Dans `get` de `run:<id>` seulement : skills de la règle de conservation et des achats qu'un événement d'une carte du
+deck peut donner en indice. `skills` ne liste que ceux qui ont au moins une carte ; `null` avec `state` `not_fetched` si
+le relevé n'a jamais abouti. Source, limites et formulation : `referentiel.md`, « Skills d'événements ».
+
+```json
+{"state": "fetched", "state_label": "relevé", "source": "GameTora", "status": "guide", "read_at": "…",
+ "checked_at": "…", "skills": [{"skill_id": 290007, "cards": [30901, 30902]}], "skills_total": 1, "trimmed": null}
+```
+
+Liste bornée à 6 000 caractères, moins si la run est lourde : `skills_total` donne le compte entier, `trimmed` dit la
+coupe (`null` sinon). Si la run dépasse 77 000 caractères, `deck_check` ne reprend pas non plus les événements
+(`event_cards` vaut `null`, « événements de carte non repris »).
+
 ### Bloc `unique_chain` (chaîne de l'unique)
 
 Certains uniques ne partent qu'après un nombre de skills déclenchés (par exemple `activate_count_heal>=3`). Le bloc
@@ -426,7 +441,8 @@ nouvelle du deck saisi, du référentiel et du roster du compte (`backend/paddoc
     {"code": "types", "level": "info", "counts": {"Speed": 3, "Wit": 2}, "text": "Types : Speed 3, Wit 2",
      "source": "…"},
     {"code": "keep_skill", "level": "notice", "skill_id": 290002, "name": "Pressure Wave",
-     "hint_cards": [30901], "own_skill": {"need_rank": 3, "available": false}, "text": "…", "source": "…"},
+     "hint_cards": [30901], "event_cards": [], "own_skill": {"need_rank": 3, "available": false}, "text": "…",
+     "source": "…"},
     {"code": "locked_skills", "level": "notice", "talent_level": 2, "total": 1,
      "skills": [{"skill_id": 290002, "name": "Pressure Wave", "need_rank": 3}], "text": "…", "source": "…"},
     {"code": "borrowed_parent", "level": "info", "state": "match", "target_category": "medium",
@@ -467,8 +483,11 @@ Les faits, avec leur cas `notice` et leur source :
 - `keep_skill` : un par skill des conditions `skills_all` et `skills_count` de la règle de conservation (20 au plus ;
   `keep_skills_total`) : cartes du deck qui le donnent en indice (`hint_cards`, identifiant exact du skill) et skill
   propre de l'uma (`own_skill` : `need_rank`, `available`, `null` si l'éveil est inconnu ; `own_skill` `null` si ce
-  n'est pas un skill propre). `notice` si c'est un skill propre verrouillé par l'éveil actuel. Source :
-  `single_mode_hint_gain`, `available_skill_set.need_rank`, éveil du roster.
+  n'est pas un skill propre). `event_cards` : cartes du deck dont un événement peut donner le skill en indice, trois
+  nommées au plus dans le texte (« indice possible par événement sur 1 carte ») ; `null` et « événements de carte non
+  renseignés » si GameTora n'a jamais été relevé ; source : GameTora, statut guide, avec la date. `notice` si c'est un
+  skill propre verrouillé par l'éveil actuel. Source : `single_mode_hint_gain`, `available_skill_set.need_rank`, éveil
+  du roster.
 - `keep_position` : skills de la règle de conservation dont la condition porte sur la position (`skills` : `terms`, les
   termes concernés, par exemple `order_rate<=50`, et `in_all_cases`), toujours `info` ; absent s'il n'y en a pas.
   Source : `skill_data`, noms de variables de la condition (statut : lecture des données).
@@ -486,7 +505,7 @@ Règles :
 - Toute lecture filtre sur le compte du contexte (roster, éveil, lignée) ; l'identifiant du prêteur n'est pas répété
   dans le bloc.
 - Catégorie de la cible : comme le bloc `team` (description libre, sinon course du CM ; déduite de la distance).
-- Bloc entier dans `get` de `run:<id>` (`summary` faux) : moins de 16 000 octets au pire cas mesuré par les tests
+- Bloc entier dans `get` de `run:<id>` (`summary` faux) : moins de 20 000 caractères au pire cas mesuré par les tests
   (6 cartes, 20 skills) ; 5 à 6 Ko pour un deck réel.
 - Dans `get` d'une préparation, chaque run détaillée porte un résumé, pour tenir le budget de la réponse :
   `{"summary": true, "notices": 3, "notice_codes": {"scenario_card": 1, "card": 2}, "facts_total": 12,
@@ -793,8 +812,11 @@ Sur un roster réel (43 umas, 218 cartes, 109 vétérans), la réponse complète
       "support_card_id": 30901, "name": "Beta Comet", "title": "[Test Card]", "type_label": "Speed", "rarity": 3,
       "level": 50, "limit_break_count": 4,
       "hints": {"total": 5, "compatible": 2,
-                "incompatible": [{"skill_id": 290002, "name": "Pressure Wave", "conflicts": ["distance_type==3"]}]}
+                "incompatible": [{"skill_id": 290002, "name": "Pressure Wave", "conflicts": ["distance_type==3"]}]},
+      "event_skills": {"total": 2, "compatible": 1}
     }],
+    "event_skills": {"state": "fetched", "state_label": "relevé", "source": "GameTora", "status": "guide",
+                     "read_at": "…", "checked_at": "…"},
     "constraints": {"ground_type": 2, "distance_type": 2, "running_style": 2},
     "rule": "compatible : une branche de la condition n'est contredite ni par le style, ni par la distance, …",
     "total": 2, "offset": 0, "limit": 20, "next_offset": null
@@ -846,7 +868,8 @@ Détails :
   kind `skill`.
 - `supports` : cartes possédées par identifiant ; `hints` : indices de skills de la carte, nombre compatible avec la
   cible (surface, distance, style si donné), liste des incompatibles avec les termes contredits. Aucune
-  interpolation, aucun classement.
+  interpolation, aucun classement. `event_skills` : nombre de skills que les événements de la carte peuvent donner en
+  indice, total et compatibles (même règle), `null` si non renseigné ; provenance une fois pour la rubrique.
 - `veterans` : vétérans en jeu (pas les sortis) dont les aptitudes de surface, de catégorie de distance et de style
   (si donné) sont au moins `min_aptitude`, par identifiant. `sparks` : facteurs propres (bleus : `factor_type` 1,
   stats ; roses : `factor_type` 2, aptitudes ; codes vérifiés par les noms des facteurs dans master.mdb ;

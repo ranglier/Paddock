@@ -1,5 +1,6 @@
 // Fiche de run : mise en forme, sans calcul ni jugement, de ce que sert get run:<id> (docs/fr/preparations.md) pour
 // les vues « Lancer la run » et « Acheter les skills », et pour l'accueil. Testé par tests/runModel.test.mjs.
+import { formatDay } from '../api.js';
 import { readStore, writeStore } from '../storage.js';
 
 function affinityText(a) {
@@ -49,6 +50,29 @@ export function conditionMarks(skill) {
 // Condition brute, une ligne par bloc.
 export function conditionText(skill) {
   return (skill?.conditions || []).map((b) => (b.precondition ? `${b.precondition} puis ${b.condition}` : b.condition));
+}
+
+// Provenance des skills d'événements, à montrer partout où ils le sont.
+export const eventSource = (meta) => `Source : GameTora (guide), relevé du ${formatDay(meta.read_at)}. `
+  + 'Une chaîne d\'événements peut ne pas aller au bout ; le skill reste à acheter.';
+
+// Cartes du deck dont un événement peut donner ce skill en indice (bloc event_hints) ; null sinon.
+export function eventHint(run, skillId) {
+  const cards = run?.event_hints?.skills?.find((s) => s.skill_id === skillId)?.cards;
+  if (!cards?.length) return null;
+  const names = new Map((run.deck || []).map((c) => [c.support_card_id, c.name]));
+  return { label: 'indice possible par événement', note: eventSource(run.event_hints),
+    cards: cards.map((id) => ({ id, name: names.get(id) || `carte ${id}` })) };
+}
+
+// Ce que la vue des achats ne peut pas montrer : relevé jamais fait, ou liste raccourcie par le serveur.
+export function eventNote(run) {
+  const hints = run?.event_hints;
+  if (hints?.state === 'not_fetched') return 'Événements de carte non renseignés.';
+  if (!hints?.trimmed) return null;
+  const shown = hints.skills.length;
+  return `Indices possibles par événement montrés pour ${shown} skill${shown > 1 ? 's' : ''} sur `
+    + `${hints.skills_total} ; les autres sont sur leur fiche.`;
 }
 
 // Chaîne de l'unique (bloc unique_chain) : line, une ligne de faits ; au toucher, conditions brutes, skills comptés

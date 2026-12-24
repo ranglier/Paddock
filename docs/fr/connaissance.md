@@ -101,7 +101,8 @@ Récupération (`knowledge/fetch.py`) :
 Planification : `fetch.run_forever`, lancée par le cycle de vie de l'application comme la veille. Premier passage
 1 à 5 minutes après le démarrage, puis réveil à l'échéance la plus proche, au plus tard tous les quarts d'heure,
 plus un décalage aléatoire de 0 à 5 minutes. Sans source activée, elle ne fait qu'une lecture de la base : déclarer
-une source suffit à la mettre en route. Une vérification à la fois dans le processus.
+une source suffit à la mettre en route. Une vérification à la fois dans le processus. La même boucle et le même verrou
+servent au relevé hebdomadaire des skills d'événements (`docs/fr/referentiel.md`), coupé par défaut.
 
 Vérification manuelle (interface, `doc_refresh`, `doc-source check`) : ignore l'échéance et l'état désactivé, mais
 respecte `Retry-After` et un espacement d'une minute par source (état `deferred`).

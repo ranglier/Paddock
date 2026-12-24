@@ -50,7 +50,9 @@ def deck_export() -> dict[str, bytes]:
     )
 
 
-class DeckCheckTest(PrepTestCase):
+class DeckCheckCase(PrepTestCase):
+    """Décor commun, sans test : roster, run et lecture du bloc (repris par test_prep_event_skills)."""
+
     def setUp(self) -> None:
         DbTestCase.setUp(self)
         self.other_id = self.add_account("autre")
@@ -87,6 +89,8 @@ class DeckCheckTest(PrepTestCase):
     def facts(block: dict[str, Any], code: str) -> list[dict[str, Any]]:
         return [f for f in block["facts"] if f["code"] == code]
 
+
+class DeckCheckTest(DeckCheckCase):
     # --- Forme et nombre de cartes -------------------------------------------------------------------------
 
     def test_every_fact_has_a_level_a_text_and_a_source(self) -> None:
