@@ -36,6 +36,9 @@ OTHER_RUNNER_PREFIXES = ("bashin_diff_", "blocked_", "overtake_target", "behind_
                          "temptation_opponent_", "running_style_temptation_opponent_", "running_style_count_")
 TRACK_VARS = {"track_id", "rotation", "is_basis_distance", "is_dirtgrade", "grade"}
 ENVIRONMENT_VARS = {"season", "weather", "ground_condition", "time"}
+# Déclenchements de skills : activate_count_* les compte ; is_activate_* en dépend sans donner de nombre (non lu).
+COUNTER_PREFIX = "activate_count_"
+ACTIVATION_PREFIXES = (COUNTER_PREFIX, "is_activate_")
 
 Term = tuple[str, str, int]
 
@@ -128,6 +131,31 @@ def in_all_cases(blocks: Iterable[tuple[str | None, str | None]], belongs: Calla
     """Chaque branche (« @ ») de chaque bloc porte-t-elle une variable de la classe ? Faux si une seule s'en passe."""
     branches = [b for pre, cond in blocks for b in effective_branches(pre, cond)]
     return bool(branches) and all(any(isinstance(t, tuple) and belongs(t[0]) for t in b) for b in branches)
+
+
+def counter_requirements(blocks: Iterable[tuple[str | None, str | None]]) -> dict[str, Any]:
+    """Nombres de déclenchements de skills exigés par une condition (termes activate_count_* avec >= ou >).
+
+    needs : (compteur, minimum), dans l'ordre de lecture, sans doublon ; in_all_cases : faux si une branche « @ » ou
+    un bloc s'en passe ; unparsed : termes illisibles, et termes de déclenchement qui ne donnent pas un minimum."""
+    blocks = list(blocks)
+    needs: list[tuple[str, int]] = []
+    unparsed: list[str] = []
+    for pre, cond in blocks:
+        for term in (t for branch in effective_branches(pre, cond) for t in branch):
+            raw = term if isinstance(term, str) else f"{term[0]}{term[1]}{term[2]}"
+            if isinstance(term, tuple):
+                if not term[0].startswith(ACTIVATION_PREFIXES):
+                    continue
+                minimum = {">=": term[2], ">": term[2] + 1}.get(term[1], 0)
+                if term[0].startswith(COUNTER_PREFIX) and minimum >= 1:
+                    if (term[0], minimum) not in needs:
+                        needs.append((term[0], minimum))
+                    continue
+            if raw not in unparsed:
+                unparsed.append(raw)
+    counters = {name for name, _ in needs}
+    return {"needs": needs, "in_all_cases": in_all_cases(blocks, counters.__contains__), "unparsed": unparsed}
 
 
 def profile(blocks: list[tuple[str | None, str | None]]) -> dict[str, Any]:
