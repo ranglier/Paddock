@@ -908,3 +908,10 @@ button.link-button { min-height: var(--tap); padding: 0; margin: 0; border: 0; b
 .cond-mark > summary::-webkit-details-marker { display: none; }
 .cond-mark > summary::after { content: ''; position: absolute; inset: -4px 0 -8px; }
 .checks.buys .cond-mark { margin: -8px 0 4px 34px; }
+
+/* --- Relevés de course (RaceViews.jsx) : lignes « face au peloton » et entrées dépliables ------------------------ */
+ul.field-lines > li { padding: 6px 0; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rows.entries > li { padding: 4px 0; }
+.entry-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; padding: 6px 0;
+  overflow-wrap: anywhere; }
+.entry .stat-line { margin-top: 8px; }

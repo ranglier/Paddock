@@ -13,6 +13,7 @@ import { AptitudeList, StatLine, StatPill } from '../badges.jsx';
 import { EntityLink } from '../links.jsx';
 import { UmaArt } from '../art.jsx';
 import { BuyView, LaunchView, describeCondition } from './RunViews.jsx';
+import { FieldLines, RaceEntries } from './RaceViews.jsx';
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 
 const STATS = ['speed', 'stamina', 'power', 'guts', 'wiz'];
@@ -326,6 +327,8 @@ function PrepTree({ id }) {
             ))}
           </section>
 
+          <RaceEntries prep={p} />
+
           <section className="card">
             <h2>Notes</h2>
             {p.notes ? <p className="pre">{p.notes}</p> : <p className="muted">Aucune note.</p>}
@@ -376,7 +379,7 @@ function DeckCheck({ check }) {
   );
 }
 
-function StatTargets({ run }) {
+function StatTargets({ run, opponents }) {
   const targets = run.stat_targets || {};
   const some = STATS.some((k) => targets[k] !== undefined && targets[k] !== null);
   return (
@@ -384,6 +387,7 @@ function StatTargets({ run }) {
       <h2>Cibles de stats</h2>
       {some ? <StatLine stats={targets} label="Cibles de stats" large />
         : <p className="muted">Aucune cible de stats.</p>}
+      <FieldLines run={run} opponents={opponents} />
     </section>
   );
 }
@@ -572,9 +576,9 @@ function Affinity({ a }) {
 function RunSheet({ prepId, runId, view }) {
   // La préparation ne montre que les premiers rattachements de chaque run : la run entière se lit par run:<id>.
   const load = useLoad(() => Promise.all([bridge.get(PREP_KIND, prepId), bridge.get(PREP_KIND, `run:${runId}`)])
-    .then(([prep, node]) => ({ prep, run: node.item })), [prepId, runId]);
+    .then(([prep, node]) => ({ prep, run: node.item, opponents: node.opponents })), [prepId, runId]);
   return (
-    <Loaded load={load}>{({ prep, run }) => {
+    <Loaded load={load}>{({ prep, run, opponents }) => {
         const found = findRun(prep, runId);
         if (!found || String(run.preparation_id) !== String(prep.id)) {
           return <ErrorBox error={{ message: 'Run introuvable dans cette préparation.' }} />;
@@ -598,7 +602,7 @@ function RunSheet({ prepId, runId, view }) {
             {run.deck_check?.facts?.length > 0 && (
               <section className="card"><DeckCheck check={run.deck_check} /></section>
             )}
-            <StatTargets run={run} />
+            <StatTargets run={run} opponents={opponents} />
             <section className="card">
               <div className="card-head">
                 <h2>Vétérans obtenus</h2>

@@ -228,6 +228,19 @@ Dessous, commun aux deux onglets : « Raisons » et « Parents : aptitudes et af
 deck, cibles de stats, vétérans obtenus et lien « Comparer ». Aucun bouton principal sur cet écran. Mise en forme des
 données : `screens/runModel.js`, sans affichage, testé.
 
+### Relevés de course (`screens/RaceViews.jsx`)
+
+Lecture seule : Claude écrit les relevés par le connecteur, aucun écran de saisie. Phrases composées par
+`screens/raceModel.js`, sans affichage, testé.
+
+- `<FieldLines run opponents>`, sous les cibles de stats d'une run build : une ligne par stat qui a une cible (valeur
+  de la candidate si une seule vétérane est retenue, cible, étendue et milieu des adverses), puis une seule fois, en
+  gris : provenance (et, si c'est une autre préparation, ce qui la distingue), nombre de fiches, biais. Aucune couleur
+  d'alerte, aucun commentaire de l'écart ; rien sans fiche.
+- `<RaceEntries prep>`, sur la fiche d'une préparation : une ligne dépliable par entrée (date, étiquette, victoires
+  sur courses au résultat relevé, nombre de fiches) ; courses et fiches lues à l'ouverture. Rien sans relevé. Une
+  valeur non lue s'affiche « - » ou « non relevé », jamais zéro ni « non vu ».
+
 ### Accueil : préparations en cours (`screens/Home.jsx`)
 
 Un cadre par préparation à l'état « en cours » (cinq au plus, la plus récemment modifiée d'abord ; à défaut, le dernier

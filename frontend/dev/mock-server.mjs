@@ -389,7 +389,28 @@ const TEAMS = {
 };
 const emptyTeam = { size: 3, target: { surface: null, distance_category: null }, members: [], empty_slots: 3,
   extra: [], duplicates: [], chara_unknown: [], rule: TEAM_RULE };
-const prepOut = (p) => ({ ...p, team: TEAMS[p.id] || emptyTeam, trimmed: null,
+// Relevés de course (docs/fr/releves-course.md), données inventées ; opponents : bloc « face au peloton » d'une run.
+const ENTRIES = [{ id: 1, preparation_id: 1, date: '2026-12-01', label: 'manche 1', note: 'Relevé inventé.',
+  source: 'video', source_label: 'vidéo', revision: 1, created_at: ago(1), updated_at: ago(1), races_total: 2,
+  races_known: 1, wins: 1, opponents_total: 2,
+  races: [{ number: 1, won: true, winner_card_id: 900301, winner_uma: { name: umaName(900301) }, winner_style: 'pace',
+    time: '2:01.3', team: [{ veteran_id: 102, card_id: 900301, uma: { name: umaName(900301) }, place: 1 }] },
+  { number: 2, won: null, winner_card_id: null, winner_uma: null, winner_style: null, time: null, team: [] }],
+  opponents: [{ card_id: 900201, uma: { name: umaName(900201) }, race: 1, style: 'late', role: 'ace',
+    stats: { speed: 1200, stamina: 800, power: 950, guts: 640, wiz: null }, rank: 'SS', rank_score: 14000, place: 2,
+    scenario_id: null, scenario: null, unique: { ...sk(80004), activation: 'seen' },
+    skills: [{ ...sk(80001), activation: 'not_seen' }, { ...sk(80002), activation: null }] },
+  { card_id: 900101, uma: { name: umaName(900101) }, race: null, style: null, role: 'unknown',
+    stats: { speed: 1100, stamina: 700, power: 900, guts: 720, wiz: 600 }, rank: null, rank_score: null, place: null,
+    scenario_id: null, scenario: null, unique: null, skills: [] }] }];
+const seenStat = (min, median, max, count = 2) => ({ min, median, max, count });
+const OPPONENTS = { from: 'Coupe de démonstration, 2000 m', preparation_id: 1, same_preparation: true, count: 2,
+  speed: seenStat(1100, 1150, 1200), stamina: seenStat(700, 750, 800), power: seenStat(900, 925, 950),
+  guts: seenStat(640, 680, 720), wiz: seenStat(600, 600, 600, 1), last_entry_date: '2026-12-01',
+  bias: 'fiches ouvertes par le joueur ; débuffeuses exclues', by_role_excluded: { debuffer: 0 } };
+const prepEntries = (prepId) => ENTRIES.filter((e) => e.preparation_id === prepId);
+const prepOut = (p) => ({ ...p, entries: { total: prepEntries(p.id).length }, team: TEAMS[p.id] || emptyTeam,
+  trimmed: null,
   limits: { candidates: 8, runs_per_candidate: 6, veterans_per_run: 60,
   veterans_shown_per_run: PREVIEW },
 candidates: p.candidates.map((c) => ({ ...c, runs: c.runs.map((r) => runOut(r, true)) })) });
@@ -580,10 +601,15 @@ function getKind(kind, id) {
     case 'note': return NOTES.find((x) => x.id === n);
     case 'doc_section': { const s = SECTIONS.find((x) => x.id === n); return s && { ...s, text: s.excerpt.repeat(4) }; }
     case PREP_KIND: {
-      const node = String(id).match(/^(run|candidate):(\d+)$/);
+      const node = String(id).match(/^(run|candidate|entry):(\d+)$/);
       if (node && node[1] === 'run') {
         const run = RUNS.find((r) => r.id === Number(node[2]));
-        return run ? { node: 'run', item: runOut(run, false), freshness: PREPS[0].freshness } : null;
+        return run ? { node: 'run', item: runOut(run, false), opponents: OPPONENTS, freshness: PREPS[0].freshness }
+          : null;
+      }
+      if (node && node[1] === 'entry') {
+        const item = ENTRIES.find((e) => e.id === Number(node[2]));
+        return item ? { node: 'entry', item, freshness: PREPS[0].freshness } : null;
       }
       const p = PREPS.find((x) => x.id === n);
       return p && prepOut(p);
@@ -692,6 +718,10 @@ function prepTool(name, args) {
     RUN.veterans = RUN.veterans.filter((a) => a.veteran_id !== args.veteran_id);
     return { removed: { run_id: args.run_id, veteran_id: args.veteran_id }, preparation_id: 1 };
   }
+  if (name === 'entry_list') {
+    const items = prepEntries(args.preparation_id);
+    return { items, total: items.length, offset: 0, limit: 40, next_offset: null, trimmed: null };
+  }
   if (name === 'run_compare') {
     const items = RUN.veterans.map((a) => {
       const v = vetSummary(a.veteran_id);
@@ -713,7 +743,8 @@ function prepTool(name, args) {
         skills: { present: [sk(80002)], absent: a.veteran_id === 102 ? [sk(80003)] : [sk(80003), sk(80004)] } };
     });
     return { run: { id: RUN.id, kind: RUN.kind, label: RUN.label, card_id: RUN.card_id, uma: RUN.uma,
-      candidate_id: 40, preparation_id: 1 }, stat_targets: RUN.stat_targets, keep_rule: RUN.keep_rule,
+      candidate_id: 40, preparation_id: 1 }, stat_targets: RUN.stat_targets, opponents: OPPONENTS,
+    keep_rule: RUN.keep_rule,
     expected_skills: [{ ...sk(80002), from: ['purchases', 'keep_rule'] }, { ...sk(80003), from: ['purchases'] },
       { ...sk(80001), from: ['purchases'] }, { ...sk(80004), from: ['purchases'] }],
     veterans: { items, total: items.length, offset: 0, limit: 25 },
