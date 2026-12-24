@@ -607,8 +607,20 @@ class Reader:
         }
         if not preview:
             out["unique_chain"] = self.unique_chain(row, card_id)
+            out["event_hints"] = self.event_hints(out)
             self.skill_facts(out)
         return out
+
+    def event_hints(self, run: dict[str, Any]) -> dict[str, Any]:
+        """Skills de la règle et des achats qu'un événement d'une carte du deck peut donner en indice, avec la
+        provenance (GameTora) ; skills vaut None si le relevé n'a jamais abouti."""
+        meta = ref_queries.event_skills_meta(self.conn)
+        if meta["state"] != "fetched":
+            return {**meta, "skills": None}
+        ids = dict.fromkeys(s["skill_id"] for block in (*run["keep_rule"], *run["purchases"])
+                            for s in block.get("skills") or [])
+        found = ref_queries.deck_event_skills(self.conn, [d["support_card_id"] for d in run["deck"]], list(ids))
+        return {**meta, "skills": [{"skill_id": s, "cards": cards} for s, cards in found.items()]}
 
     def unique_chain(self, row: sqlite3.Row, card_id: int | None, brief: bool = False) -> dict[str, Any] | None:
         """Skills exigés par la condition de l'unique face aux skills prévus (paddock.prep.unique_chain) ;
