@@ -12,7 +12,7 @@ import sqlite3
 from typing import Any
 
 from paddock.core.toolkit import Conflict, NotFound, SortChoice, ToolError, sql_order
-from paddock.prep import common, deck_check, rules
+from paddock.prep import common, deck_check, rules, unique_chain
 from paddock.prep import team as prep_team
 from paddock.ref import queries as ref_queries
 from paddock.roster import queries as roster_queries
@@ -606,8 +606,17 @@ class Reader:
             **self._veterans_block(row["id"], preview),
         }
         if not preview:
+            out["unique_chain"] = self.unique_chain(row, card_id)
             self.skill_facts(out)
         return out
+
+    def unique_chain(self, row: sqlite3.Row, card_id: int | None, brief: bool = False) -> dict[str, Any] | None:
+        """Skills exigés par la condition de l'unique face aux skills prévus (paddock.prep.unique_chain) ;
+        None pour une run parent, qui ne court pas en CM."""
+        if row["kind"] != "build":
+            return None
+        return unique_chain.build(self.conn, self.names, card_id, json.loads(row["keep_rule_json"]),
+                                  json.loads(row["purchases_json"]), json.loads(row["stat_targets_json"]), brief)
 
     def skill_facts(self, run: dict[str, Any]) -> None:
         """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux.

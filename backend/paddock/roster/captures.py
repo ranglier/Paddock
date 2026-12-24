@@ -13,8 +13,9 @@ aptitudes, ensemble des skills) :
 - plusieurs (ou une vraie visée par deux provisoires) : état « ambiguous », aucune fusion.
 Jamais de fusion sur une ressemblance approximative : le joueur confirme à la main (confirm) ou supprime.
 
-Le module touche aussi deux tables du domaine prep (prep_run_veterans, prep_runs.parents_json) pour transmettre les
-rattachements lors d'une fusion, par du SQL simple : pas d'import du domaine prep (pas de dépendance circulaire).
+Le module touche aussi des tables des domaines prep et races (prep_run_veterans, prep_runs.parents_json,
+race_runners) pour transmettre les rattachements et les places en course lors d'une fusion, par du SQL simple : pas
+d'import de ces domaines (pas de dépendance circulaire).
 """
 
 from __future__ import annotations
@@ -443,7 +444,11 @@ def update(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> d
     problem = _duplicate(conn, account_id, _sig_of_values(values), exclude=row["trained_chara_id"])
     if problem:
         raise ToolError(f"Correction refusée : {problem}")
+    before = _card_of(conn, account_id, row["trained_chara_id"])
     _write_row(conn, account_id, row["trained_chara_id"], values, insert=False)
+    if values["card_id"] != before:
+        _hand_over_races(conn, account_id, row["trained_chara_id"], row["trained_chara_id"],
+                         (before, values["card_id"]))
     conn.execute(f"UPDATE roster_veteran_captures SET captured_at = ?, state = 'pending', matches = '[]', "
                  f"checked_import_id = NULL, checked_at = NULL, revision = revision + 1, updated_at = {NOW} "
                  "WHERE account_id = ? AND trained_chara_id = ?",
@@ -457,6 +462,18 @@ def _owned_parent_runs(conn: sqlite3.Connection, account_id: int, trained_id: in
         "ORDER BY id", (account_id, trained_id))]
 
 
+def _trials_places(conn: sqlite3.Connection, account_id: int, trained_id: int) -> list[dict[str, Any]]:
+    """Places de Team Trials tenues par cette vétérane (table trials_slots, docs/fr/team-trials.md)."""
+    return [{"category": r["category"], "position": r["position"]} for r in conn.execute(
+        "SELECT category, position FROM trials_slots WHERE account_id = ? AND trained_chara_id = ? "
+        "ORDER BY rowid", (account_id, trained_id))]
+
+
+def _move_trials_places(conn: sqlite3.Connection, account_id: int, trained_id: int, target: int | None) -> None:
+    conn.execute(f"UPDATE trials_slots SET trained_chara_id = ?, revision = revision + 1, updated_at = {NOW} "
+                 "WHERE account_id = ? AND trained_chara_id = ?", (target, account_id, trained_id))
+
+
 def delete(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> dict[str, Any]:
     _known(args, ("id", "base_revision"), "capture_delete")
     row = capture_row(conn, account_id, args.get("id"))
@@ -468,22 +485,51 @@ def delete(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> d
                         f"{', '.join(map(str, runs))} : changer ces parents (prep_update) avant de la supprimer")
     detached = [r[0] for r in conn.execute("SELECT run_id FROM prep_run_veterans WHERE account_id = ? "
                                            "AND trained_chara_id = ?", (account_id, trained_id))]
+    _hand_over_races(conn, account_id, trained_id, None)
+    places = _trials_places(conn, account_id, trained_id)
+    _move_trials_places(conn, account_id, trained_id, None)
     conn.execute("DELETE FROM roster_veteran_notes WHERE account_id = ? AND trained_chara_id = ?",
                  (account_id, trained_id))
     conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                  (account_id, trained_id, SOURCE))
-    return {"deleted": trained_id, "detached_from_runs": sorted(detached)}
+    return {"deleted": trained_id, "detached_from_runs": sorted(detached), "removed_from_trials": places}
+
+
+def _hand_over_races(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int | None,
+                     cards: tuple[int, int] | None = None) -> None:
+    """Places relevées en course (race_runners) : passent à la vétérane veteran_id (None : seule la carte d'uma reste).
+    cards (ancienne, nouvelle) : carte corrigée, reprise aussi comme gagnante des courses que cette vétérane a gagnées.
+    La révision des entrées touchées avance."""
+    key = (account_id, capture_id)
+    conn.execute(f"UPDATE race_entries SET revision = revision + 1, updated_at = {NOW} WHERE account_id = ? AND id IN "
+                 "(SELECT r.entry_id FROM race_results r JOIN race_runners t ON t.race_id = r.id "
+                 "WHERE t.account_id = ? AND t.trained_chara_id = ?)", (account_id, *key))
+    if cards is not None and cards[0] != cards[1]:
+        conn.execute("UPDATE race_results SET winner_card_id = ? WHERE account_id = ? AND winner_card_id = ? AND id IN "
+                     "(SELECT race_id FROM race_runners WHERE account_id = ? AND trained_chara_id = ? AND place = 1)",
+                     (cards[1], account_id, cards[0], *key))
+        conn.execute("UPDATE race_runners SET card_id = ? WHERE account_id = ? AND trained_chara_id = ?",
+                     (cards[1], *key))
+    conn.execute("UPDATE race_runners SET trained_chara_id = ? WHERE account_id = ? AND trained_chara_id = ?",
+                 (veteran_id, *key))
+
+
+def _card_of(conn: sqlite3.Connection, account_id: int, trained_id: int) -> int:
+    return conn.execute("SELECT card_id FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
+                        (account_id, trained_id)).fetchone()[0]
 
 
 # --- Fusion --------------------------------------------------------------------------------------------------------
 
 def merge(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int,
           write: bool = True) -> dict[str, Any]:
-    """Transmet à la vétérane importée veteran_id l'annotation et les rattachements de la provisoire capture_id,
+    """Transmet à la vétérane importée veteran_id l'annotation, les rattachements et les places de Team Trials de la
+    provisoire capture_id,
     sans rien écraser de ce que la vraie a déjà, puis supprime la provisoire. write False : bilan seulement.
     La vraie doit exister quand write est vrai (clé étrangère de prep_run_veterans)."""
     report: dict[str, Any] = {"id": capture_id, "veteran_id": veteran_id,
-                              "inherited": {"annotation": False, "attachments": [], "owned_parent_of_runs": []},
+                              "inherited": {"annotation": False, "attachments": [], "owned_parent_of_runs": [],
+                                            "trials_places": _trials_places(conn, account_id, capture_id)},
                               "kept_existing": []}
     key_cap, key_real = (account_id, capture_id), (account_id, veteran_id)
     note = conn.execute("SELECT 1 FROM roster_veteran_notes WHERE account_id = ? AND trained_chara_id = ?",
@@ -521,6 +567,9 @@ def merge(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id
                          f"revision = revision + 1, updated_at = {NOW} WHERE id = ? AND account_id = ?",
                          (veteran_id, run_id, account_id))
     if write:
+        _hand_over_races(conn, account_id, capture_id, veteran_id,
+                         (_card_of(conn, *key_cap), _card_of(conn, *key_real)))
+        _move_trials_places(conn, account_id, capture_id, veteran_id)
         conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                      (*key_cap, SOURCE))
     return report

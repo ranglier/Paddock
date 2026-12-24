@@ -220,6 +220,12 @@ cas » quand une branche de la condition s'en passe (même libellé sur la fiche
 points, sans couleur ni pictogramme ; au toucher, la condition brute et le lien vers la fiche du skill. C'est le fait
 servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si le serveur ne le donne pas.
 
+Unique qui dépend de skills déclenchés : une ligne en haut de « Acheter les skills » (`UniqueChain`, bloc
+`unique_chain`) : « Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position », ou « 1 prévue
+d'office, jusqu'à 3 selon une liste au choix ». Au toucher :
+condition brute, skills comptés, chance au seul test de Wit et ce qui n'est pas établi. Même habillage que le repère de
+condition, sans couleur ; rien si l'unique ne demande aucun déclenchement.
+
 Coches : `bought.<run>` de `storage.js`, par compte et par run, rangées par identifiant de skill ; gardées après
 rechargement (le temps de la page si le navigateur refuse d'écrire), jamais envoyées ; « Effacer les coches », en tête
 de la liste avec le compte, les retire.
@@ -227,6 +233,19 @@ de la liste avec le compte, les retire.
 Dessous, commun aux deux onglets : « Raisons » et « Parents : aptitudes et affinité » repliées (`Fold`), contrôles du
 deck, cibles de stats, vétérans obtenus et lien « Comparer ». Aucun bouton principal sur cet écran. Mise en forme des
 données : `screens/runModel.js`, sans affichage, testé.
+
+### Relevés de course (`screens/RaceViews.jsx`)
+
+Lecture seule : Claude écrit les relevés par le connecteur, aucun écran de saisie. Phrases composées par
+`screens/raceModel.js`, sans affichage, testé.
+
+- `<FieldLines run opponents>`, sous les cibles de stats d'une run build : une ligne par stat qui a une cible (valeur
+  de la candidate si une seule vétérane est retenue, cible, étendue et milieu des adverses), puis une seule fois, en
+  gris : provenance (et, si c'est une autre préparation, ce qui la distingue), nombre de fiches, biais. Aucune couleur
+  d'alerte, aucun commentaire de l'écart ; rien sans fiche.
+- `<RaceEntries prep>`, sur la fiche d'une préparation : une ligne dépliable par entrée (date, étiquette, victoires
+  sur courses au résultat relevé, nombre de fiches) ; courses et fiches lues à l'ouverture. Rien sans relevé. Une
+  valeur non lue s'affiche « - » ou « non relevé », jamais zéro ni « non vu ».
 
 ### Accueil : préparations en cours (`screens/Home.jsx`)
 
@@ -255,14 +274,35 @@ la candidate dans l'arbre). Place libre : « Place libre » en gris. Doublon de 
 bloc ; choix ambigu : une ligne `warning` dans la case. Candidates au-delà de trois : une ligne grise « Hors équipe ».
 Aucun accent, aucune action : le bloc est masqué si la préparation n'a pas de candidate.
 
+### Team Trials (`screens/Trials.jsx`)
+
+Atteint par la barre latérale (PC), « Plus » (téléphone, la barre du bas étant pleine) et l'Accueil. Données :
+`trials_team` (docs/fr/team-trials.md) ; mise en forme sans affichage dans `trialsModel.js`, testée.
+
+- `#/trials` : une section par catégorie, trois lignes compactes chacune (`trials-block`) : vignette, nom, score du jeu,
+  lettres d'aptitude de la catégorie et du style, style joué, date ; « Place n libre » sinon. Doublon de personnage : un
+  `notice warn` en tête. Nombre de personnages du roster par catégorie : replié. Une aptitude sous A n'a pas d'autre
+  marque que sa lettre. « Doublon non vérifié pour : … » en gris si un personnage est inconnu du référentiel.
+- Dessous, « Runs à faire », dans l'ordre servi : intitulé, place visée, état ; le toucher ouvre la fiche de run liée.
+  « Voir la raison » déplie la raison entière et la correction de l'intitulé et de la raison (« Modifier » sans raison).
+  Monter, Descendre ; menu : faite, abandonner, lier ou retirer une fiche de run existante. « Ajouter une run » est
+  l'action principale ; la place visée se choisit, sans valeur d'office. L'écran ne crée pas de fiche de run.
+  « Runs closes » : mêmes lignes, « Rouvrir », « Voir plus » pour les suivantes.
+- Une erreur d'écriture vient sous les yeux (`ActionError`). Révision périmée : l'équipe est relue et une phrase le dit
+  au joueur ; le message du serveur, écrit pour le connecteur, n'est pas montré.
+- `#/trials/<catégorie>/<place>` : la vétérane posée (faits, style joué, note, retrait), puis la liste des
+  vétérans en jeu (`FilterBar`, tri au choix) avec « Poser ». Case « Gazon et Medium à A ou
+  mieux » cochée d'emblée, décochable.
+- Accueil : lien vers l'écran et première ligne de la file, telle que servie.
+
 ### Liens croisés et actions rapides (`links.jsx`)
 
 - `entityHref(kind, id, ctx)` : adresse de la fiche : `skill`, `uma`, `owned_uma`, `support_card`, `owned_support`,
   `veteran`, `preparation`, `run` (`ctx.prepId`), `note`, `doc_section` ; `null` sinon
 - `<EntityLink kind id ctx className>` : lien vers la fiche, ou texte seul si le kind n'a pas de fiche
 - `<ItemRow kind id pin actions>` : ligne de liste : lien principal + actions ; `pin` = libellé à épingler
-- `<RowActions actions label>` : boutons de 44 px ; `{ label, icon, onClick, pressed, menu, danger }`, `menu: true`
-  range l'action dans le menu « … »
+- `<RowActions actions label>` : boutons de 44 px ; `{ label, icon, onClick, pressed, disabled, menu, danger }`,
+  `menu: true` range l'action dans le menu « … »
 - `usePins()`, `<PinButton kind id label>` : épingles (étoile) gardées sur l'appareil, par compte, montrées à l'Accueil
   (30 au plus)
 

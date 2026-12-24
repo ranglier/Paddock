@@ -14,6 +14,7 @@ import More from './screens/More.jsx';
 import Roster from './screens/Roster.jsx';
 import Import from './screens/Import.jsx';
 import Preps from './screens/Preps.jsx';
+import Trials from './screens/Trials.jsx';
 import Knowledge from './screens/Knowledge.jsx';
 import Reference from './screens/Reference.jsx';
 import Docs from './screens/Docs.jsx';
@@ -39,9 +40,10 @@ function useRoute() {
 // Onglets de la barre du bas (téléphone, à portée du pouce) ; les écrans moins fréquents passent par « Plus ».
 const TABS = [['', 'Accueil', 'home'], ['preps', 'Prépas', 'flag'], ['roster', 'Roster', 'list'],
   ['ref', 'Réf.', 'book'], ['notes', 'Notes', 'note'], ['plus', 'Plus', 'more']];
-const UNDER_MORE = ['plus', 'import', 'claude', 'admin', 'docs', 'palette'];
+const UNDER_MORE = ['plus', 'trials', 'import', 'claude', 'admin', 'docs', 'palette'];
 // Barre latérale (PC) : navigation principale, puis les écrans de « Plus » ; le compte en bas.
-const SIDE_MAIN = [['', 'Accueil', 'home'], ['preps', 'Préparations', 'flag'], ['roster', 'Roster', 'list'],
+const SIDE_MAIN = [['', 'Accueil', 'home'], ['preps', 'Préparations', 'flag'],
+  ['trials', 'Team Trials', 'grid'], ['roster', 'Roster', 'list'],
   ['ref', 'Référentiel', 'book'], ['notes', 'Notes', 'note']];
 const SIDE_MORE = [['import', 'Import', 'upload'], ['claude', 'Connecteur Claude', 'plug'],
   ['docs', 'Documents de référence', 'docs', 'admin'], ['admin', 'Administration', 'shield', 'admin'],
@@ -119,7 +121,7 @@ export default function App() {
   const user = state.user;
   setStorageAccount(user.id);
   const [route = '', ...rest] = path;
-  const known = ['', 'preps', 'roster', 'ref', 'notes', 'plus', 'import', 'claude', 'palette'];
+  const known = ['', 'preps', 'trials', 'roster', 'ref', 'notes', 'plus', 'import', 'claude', 'palette'];
   if (user.role === 'admin') known.push('admin', 'docs');
   const current = known.includes(route) ? route : '';
   const tab = UNDER_MORE.includes(current) ? 'plus' : current;
@@ -143,6 +145,7 @@ export default function App() {
         <main className="content" id="contenu">
           {current === '' && <Home user={user} />}
           {current === 'preps' && <Preps path={rest} />}
+          {current === 'trials' && <Trials path={rest} />}
           {current === 'roster' && <Roster path={rest} />}
           {current === 'ref' && <Reference path={rest} />}
           {current === 'notes' && <Knowledge path={rest} />}

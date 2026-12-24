@@ -114,6 +114,21 @@ class WithReferenceTest(NamesTestCase):
         self.assertNotIn("wins", parent)
         self.assertEqual(vet["deck"][0]["name"], "[Test Card] Beta Comet")
 
+    def test_owned_uma_base_aptitudes(self) -> None:
+        """Aptitudes de base de la carte (référentiel), en lettres, dans list et get ; mêmes clés que veteran."""
+        expected = {"turf": "A", "dirt": "G", "short": "F", "mile": "C", "middle": "A", "long": "A", "front": "G",
+                    "pace": "A", "late": "A", "end": "C"}
+        self.assertEqual(self.get("owned_uma", 900101)["base_aptitudes"], expected)
+        listed = {i["id"]: i for i in self.list("owned_uma")["items"]}
+        self.assertEqual(listed[900101]["base_aptitudes"], expected)
+
+    def test_owned_uma_base_aptitudes_unknown_card(self) -> None:
+        with db.transaction(self.db_path) as conn:
+            conn.execute("UPDATE ref_uma_cards SET apt_mile = NULL WHERE id = 900101")
+            conn.execute("DELETE FROM ref_uma_cards WHERE id = 900201")
+        self.assertIsNone(self.get("owned_uma", 900101)["base_aptitudes"]["mile"])
+        self.assertIsNone(self.get("owned_uma", 900201)["base_aptitudes"])
+
     def test_name_filter(self) -> None:
         self.assertEqual([i["id"] for i in self.list("owned_uma", {"name": "beta"})["items"]], [900201])
         self.assertEqual([i["id"] for i in self.list("owned_uma", {"name": "Dawn"})["items"]], [900101])

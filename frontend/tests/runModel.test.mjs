@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import {
   buyList, conditionMarks, conditionText, homePreps, lendersOf, readBought, runTitles, settledPreps, splitCardName,
-  writeBought,
+  uniqueChain, writeBought,
 } from '../src/screens/runModel.js';
 import { setStorageAccount } from '../src/storage.js';
 
@@ -66,6 +66,81 @@ test('repères de condition : le fait seulement, rien si inconnu', () => {
   assert.deepEqual(conditionMarks({ flags: flags() }), []);
   assert.deepEqual(conditionMarks({ flags: null }), []);
   assert.deepEqual(conditionMarks({}), []);
+});
+
+const chain = (changes = {}) => ({ unique: 'Unique A', counter: 'activate_count_heal', needs: 3, planned: 3,
+  planned_max: 3, spare: 0, counted_skills: [{ skill_id: 1, name: 'Un', position_dependent: true },
+    { skill_id: 2, name: 'Deux', position_dependent: false },
+    { skill_id: 3, name: 'Trois', position_dependent: false }],
+  position_dependent: ['Un'], counts: { position: 1 }, wit_only_chance: 0.774, wit_used: 1100, ignores: 'position',
+  conditions: ['activate_count_heal>=3'], ...changes });
+const line = (changes) => uniqueChain(chain(changes)).line;
+
+test('chaîne de l\'unique : une ligne de faits', () => {
+  assert.equal(line(), 'Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position');
+  assert.equal(line({ needs: 1, planned: 0, planned_max: 0, counts: {} }),
+    'Unique : 1 récupération demandée, 0 prévue');
+  assert.equal(uniqueChain(null), null);
+  assert.equal(uniqueChain(undefined), null);
+});
+
+test('chaîne de l\'unique : une liste au choix ne passe pas pour prévue', () => {
+  assert.equal(line({ planned: 1, spare: -2, counts: {} }),
+    'Unique : 3 récupérations demandées, 1 prévue d\'office, jusqu\'à 3 selon une liste au choix');
+  assert.equal(line({ planned: 1, spare: -2 }), 'Unique : 3 récupérations demandées, 1 prévue d\'office, '
+    + 'jusqu\'à 3 selon une liste au choix ; sur ces 3, 1 dépend de la position');
+});
+
+test('chaîne de l\'unique : position et comptes servis, rien de déduit de la liste tronquée', () => {
+  assert.equal(line({ planned: 14, planned_max: 14, counts: { position: 2 }, counted_skills: [] }),
+    'Unique : 3 récupérations demandées, 14 prévues, dont 2 dépendent de la position');
+  assert.equal(line({ counts: { position: 1, position_some_cases: 1, position_unknown: 1, unverified: 1 } }),
+    'Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position, 1 en dépend dans un des cas, '
+      + '1 à la condition inconnue, 1 au compte non établi');
+  assert.equal(line({ counts: { position_some_cases: 1 } }),
+    'Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position dans un des cas');
+  assert.equal(line({ counts: { position_unknown: 1 } }),
+    'Unique : 3 récupérations demandées, 3 prévues, dont 1 à la condition inconnue');
+});
+
+test('chaîne de l\'unique : branches alternatives et autres compteurs', () => {
+  assert.equal(line({ needs: null, needs_by_case: [3, 1], spare: null, counts: {} }),
+    'Unique : récupérations demandées selon le cas : 3 ou 1 ; 3 prévues');
+  assert.equal(line({ needs: null, needs_by_case: [3, 1], in_all_cases: false, spare: null, counts: {} }),
+    'Unique : récupérations demandées selon le cas : 3 ou 1, pas dans tous les cas ; 3 prévues');
+  assert.equal(line({ in_all_cases: false, spare: null, counts: {} }),
+    'Unique : 3 récupérations demandées dans un des cas, 3 prévues');
+  const other = { other_counters: [{ counter: 'activate_count_start', needs: 1 }], counts: {} };
+  assert.equal(line(other), 'Unique : 3 récupérations demandées, 3 prévues ; d\'autres déclenchements sont demandés');
+  const none = { planned: null, planned_max: null, spare: null, counted_skills: [], counts: {} };
+  assert.equal(line({ counter: 'activate_count_middle', needs: 1, ...none }),
+    'Unique : 1 déclenchement de skill demandé, nombre prévu non établi');
+});
+
+test('chaîne de l\'unique : termes non lus', () => {
+  const raw = { unparsed: ['x==1'], counts: {} };
+  assert.equal(line(raw), 'Unique : 3 récupérations demandées, 3 prévues ; condition non lue en entier');
+  assert.equal(line({ ...raw, needs: null, spare: null }),
+    'Unique : nombre de récupérations demandé non lu, 3 prévues');
+});
+
+test('chaîne de l\'unique : détail des skills et de la chance', () => {
+  const out = uniqueChain(chain({ counted_skills: [
+    { skill_id: 1, name: 'Un', position_dependent: true, position_in_all_cases: false, unverified: true },
+    { skill_id: 2, name: 'Deux', position_dependent: null, choice: true }], planned_max: 14,
+  other_counters: [{ counter: 'activate_count_start', needs: 1 },
+    { counter: 'activate_count_end', needs: null, needs_by_case: [2, 1] }],
+  unparsed: ['x==1'], unverified: 'effet mixte : Un' }));
+  assert.deepEqual(out.skills, [{ id: 1, name: 'Un', marks: ['dépend de la position dans un des cas',
+    'compte non établi'] }, { id: 2, name: 'Deux', marks: ['condition inconnue', 'liste au choix'] }]);
+  assert.equal(out.more, 12);
+  assert.deepEqual(out.conditions, ['activate_count_heal>=3']);
+  assert.deepEqual(out.notes, [
+    '3 skills donnés partent tous dans 77 % des cas, au seul test de Wit (cible 1100) : estimation, la position '
+      + 'n\'est pas prise en compte.',
+    'Aussi demandé : activate_count_start (1), activate_count_end (2 ou 1 selon le cas).', 'Non lu : x==1.',
+    'Non établi : effet mixte : Un.']);
+  assert.deepEqual(uniqueChain(chain({ wit_only_chance: null })).notes, []);
 });
 
 test('condition lisible : précondition et blocs, tels que servis', () => {

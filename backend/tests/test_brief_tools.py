@@ -152,7 +152,8 @@ class CmBriefTest(BriefTestCase):
 
     def test_default_pages_are_small(self) -> None:
         self.assertEqual({k: v[0] for k, v in brief.PAGES.items()},
-                         {"umas": 10, "supports": 20, "veterans": 6, "knowledge": 10, "affinities": 10})
+                         {"umas": 10, "supports": 20, "veterans": 6, "knowledge": 10, "affinities": 10,
+                          "unique_chains": 10})
         from paddock.core import mcp
         self.assertLessEqual(brief.BUDGET_BYTES, mcp.RESULT_MAX * 3 // 4)
 

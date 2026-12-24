@@ -307,6 +307,15 @@ const RUN = {
     { category: 'accel', label: 'Accélération', rank: 2, reason: 'Fin de course courte (raison inventée).',
       skills: [sk(80003)] },
     { category: 'other', label: 'Reste des points', rank: 3, reason: '', skills: [sk(80001), sk(80004)] }],
+  unique_chain: { unique: 'Unique inventé', counter: 'activate_count_heal', needs: 3, planned: 2, planned_max: 3,
+    spare: -1,
+    counted_skills: [{ skill_id: 80001, name: skillName(80001), position_dependent: true, choice: true },
+      { skill_id: 80002, name: skillName(80002), position_dependent: true, position_in_all_cases: false },
+      { skill_id: 80004, name: skillName(80004), position_dependent: false }],
+    position_dependent: [skillName(80001), skillName(80002)],
+    counts: { position: 1, position_some_cases: 1 }, wit_only_chance: null, wit_used: 600,
+    status: { counts: 'données du jeu', wit_only_chance: 'heuristique' },
+    ignores: 'position', conditions: ['activate_count_heal>=3&distance_rate>=50'], rule: 'règle inventée' },
   parents: { owned: { veteran_id: 101, veteran: vetSummary(101) },
     affinity: { available: true, exact: true, value: 158, min: 158, max: 158, symbol_certain: 'double cercle',
       status_label: 'vérifié en jeu', missing: [], lender: { lender_id: '000000000002', name: 'Remplaçante inventée',
@@ -389,10 +398,145 @@ const TEAMS = {
 };
 const emptyTeam = { size: 3, target: { surface: null, distance_category: null }, members: [], empty_slots: 3,
   extra: [], duplicates: [], chara_unknown: [], rule: TEAM_RULE };
-const prepOut = (p) => ({ ...p, team: TEAMS[p.id] || emptyTeam, trimmed: null,
+// Relevés de course (docs/fr/releves-course.md), données inventées ; opponents : bloc « face au peloton » d'une run.
+const ENTRIES = [{ id: 1, preparation_id: 1, date: '2026-12-01', label: 'manche 1', note: 'Relevé inventé.',
+  source: 'video', source_label: 'vidéo', revision: 1, created_at: ago(1), updated_at: ago(1), races_total: 2,
+  races_known: 1, wins: 1, opponents_total: 2,
+  races: [{ number: 1, won: true, winner_card_id: 900301, winner_uma: { name: umaName(900301) }, winner_style: 'pace',
+    time: '2:01.3', team: [{ veteran_id: 102, card_id: 900301, uma: { name: umaName(900301) }, place: 1 }] },
+  { number: 2, won: null, winner_card_id: null, winner_uma: null, winner_style: null, time: null, team: [] }],
+  opponents: [{ card_id: 900201, uma: { name: umaName(900201) }, race: 1, style: 'late', role: 'ace',
+    stats: { speed: 1200, stamina: 800, power: 950, guts: 640, wiz: null }, rank: 'SS', rank_score: 14000, place: 2,
+    scenario_id: null, scenario: null, unique: { ...sk(80004), activation: 'seen' },
+    skills: [{ ...sk(80001), activation: 'not_seen' }, { ...sk(80002), activation: null }] },
+  { card_id: 900101, uma: { name: umaName(900101) }, race: null, style: null, role: 'unknown',
+    stats: { speed: 1100, stamina: 700, power: 900, guts: 720, wiz: 600 }, rank: null, rank_score: null, place: null,
+    scenario_id: null, scenario: null, unique: null, skills: [] }] }];
+const seenStat = (min, median, max, count = 2) => ({ min, median, max, count });
+const OPPONENTS = { from: 'Coupe de démonstration, 2000 m', preparation_id: 1, same_preparation: true, count: 2,
+  speed: seenStat(1100, 1150, 1200), stamina: seenStat(700, 750, 800), power: seenStat(900, 925, 950),
+  guts: seenStat(640, 680, 720), wiz: seenStat(600, 600, 600, 1), last_entry_date: '2026-12-01',
+  bias: 'fiches ouvertes par le joueur ; débuffeuses exclues', by_role_excluded: { debuffer: 0 } };
+const prepEntries = (prepId) => ENTRIES.filter((e) => e.preparation_id === prepId);
+const prepOut = (p) => ({ ...p, entries: { total: prepEntries(p.id).length }, team: TEAMS[p.id] || emptyTeam,
+  trimmed: null,
   limits: { candidates: 8, runs_per_candidate: 6, veterans_per_run: 60,
   veterans_shown_per_run: PREVIEW },
 candidates: p.candidates.map((c) => ({ ...c, runs: c.runs.map((r) => runOut(r, true)) })) });
+// Team Trials (docs/fr/team-trials.md) : places et file en mémoire, mêmes révisions et mêmes refus que le serveur.
+const TRIALS = { sprint: ['Sprint', 'turf', 'sprint'], mile: ['Mile', 'turf', 'mile'],
+  medium: ['Medium', 'turf', 'medium'], long: ['Long', 'turf', 'long'], dirt: ['Dirt', 'dirt', 'mile'] };
+const SLOTS = {};
+for (const c of Object.keys(TRIALS)) for (const n of [1, 2, 3]) {
+  SLOTS[`${c}:${n}`] = { category: c, position: n, revision: 0, style: null, note: '', updated_at: null, vet: null };
+}
+if (!EMPTY) {
+  const put = (key, vet, style, note = '') => Object.assign(SLOTS[key], { vet, style, note, revision: 1,
+    updated_at: ago(2) });
+  put('medium:1', 102, 'pace', 'Note inventée.');
+  put('medium:2', 101, 'late');
+  put('mile:1', 104, 'front');
+  put('mile:2', 103, null);
+  put('long:3', -1, 'pace');
+}
+const lineOf = (id, title, category, slot, runId = null, reason = '') => ({ id, title, category, slot, reason,
+  run_id: runId, state: 'todo', revision: 1, created_at: ago(2), updated_at: ago(2), closed_at: null });
+let QUEUE = EMPTY ? [] : [
+  lineOf(1, 'Refaire le Mile 1', 'mile', 1, null, 'Raison inventée, assez longue pour vérifier le retour à la ligne '
+    + 'puis la coupure du texte sur un écran étroit de téléphone.'),
+  lineOf(2, 'Run Pace pour le Medium', 'medium', 3, 77), lineOf(3, 'Essai sur terre', 'dirt', null)];
+const CLOSED = EMPTY ? [] : Array.from({ length: 13 }, (_, i) => ({ ...lineOf(100 + i, `Run close ${i + 1}`, 'long', 3,
+  null, i ? '' : 'Raison inventée d\'une run close.'), state: 'done', closed_at: ago(3 + i) }));
+const trialsSlot = ({ vet, ...slot }) => {
+  const v = vet === null ? null : VETERANS.find((x) => x.id === vet);
+  if (!v) return { ...slot, note_cut: false, veteran: null };
+  const all = vetSummary(v.id).aptitudes;
+  const keys = [...TRIALS[slot.category].slice(1), slot.style].filter(Boolean);
+  const aptitudes = Object.fromEntries(keys.map((k) => [k, all[k]]));
+  return { ...slot, note_cut: false, veteran: { id: v.id, card_id: v.card_id, chara_id: CHARA[v.card_id],
+    name: v.name, title: null,
+    rank_score: v.rank_score, stats: v.stats, aptitudes, below_a: keys.filter((k) => !'SA'.includes(all[k])),
+    skills: { white: 9, gold: 1, unique: 1, other: 0 }, scenario: { id: v.scenario_id, name: v.scenario_name },
+    created_at: v.created_at, status: v.status, left_at: v.left_at, provenance: v.provenance,
+    capture: v.capture || null } };
+};
+const trialsLine = ({ run_id: runId, ...line }) => {
+  const run = RUNS.find((r) => r.id === runId);
+  const rank = QUEUE.findIndex((l) => l.id === line.id);
+  return { ...line, position: rank < 0 ? null : rank + 1, reason_cut: false, title_cut: false,
+    run: run ? { id: run.id, label: run.label, kind: run.kind, preparation_id: 1, preparation_title: 'CM inventé',
+      card_id: run.card_id, uma: umaName(run.card_id), cut: false } : null };
+};
+// Comme le serveur : une ligne close est servie sans sa raison (has_reason) ; ici, une raison longue est coupée.
+const trialsClosed = (offset, limit) => {
+  const items = CLOSED.slice(offset, offset + limit).map((l) => {
+    const { reason, ...line } = trialsLine(l);
+    return { ...line, has_reason: Boolean(reason) };
+  });
+  const after = offset + items.length;
+  return { items, total: CLOSED.length, offset, limit, next_offset: after < CLOSED.length ? after : null };
+};
+const trialsCut = (line) => (line.reason.length > 60
+  ? { ...line, reason: line.reason.slice(0, 60), reason_cut: true } : line);
+function trialsTeam(args = {}) {
+  const slots = Object.values(SLOTS).map(trialsSlot);
+  const byChara = {};
+  slots.filter((s) => s.veteran).forEach((s) => (byChara[s.veteran.chara_id] ||= []).push(s));
+  return {
+    categories: Object.entries(TRIALS).map(([key, [label, surface, distance]], i) => ({ category: key, label, surface,
+      distance, slots: slots.filter((s) => s.category === key),
+      coverage: { veteran_characters: i, owned_characters: 2 * i } })),
+    filled: slots.filter((s) => s.veteran).length, empty: slots.filter((s) => !s.veteran).length,
+    duplicates: Object.entries(byChara).filter(([, g]) => g.length > 1).map(([id, g]) => ({ chara_id: Number(id),
+      name: g[0].veteran.name.replace(/^\[.*\] /, ''),
+      places: g.map((s) => ({ category: s.category, position: s.position, veteran_id: s.veteran.id })) })),
+    chara_unknown: EMPTY ? [] : [103], trimmed: null,
+    queue: { items: QUEUE.map((l) => trialsCut(trialsLine(l))), total: QUEUE.length, limit: 30 },
+    closed: trialsClosed(args.closed_offset || 0, args.closed_limit ?? 10),
+    rule: 'Texte du serveur.', scoring: 'Texte du serveur.', freshness: rosterFresh('veterans'),
+  };
+}
+function trialsTool(name, args) {
+  const check = (row) => {
+    if (args.base_revision !== row.revision) {
+      throw Object.assign(new Error('Révision périmée (base_revision) ; relire (trials_team) puis réessayer'),
+        { status: 409 });
+    }
+    row.revision += 1;
+    row.updated_at = new Date().toISOString();
+  };
+  if (name === 'trials_team') {
+    if (args.line_id) return { line: trialsLine([...QUEUE, ...CLOSED].find((l) => l.id === args.line_id)) };
+    if (args.category) return { slot: trialsSlot(SLOTS[`${args.category}:${args.position}`]) };
+    return trialsTeam(args);
+  }
+  if (name === 'trials_slot_set') {
+    const slot = SLOTS[`${args.category}:${args.position}`];
+    check(slot);
+    if ('veteran_id' in args) slot.vet = args.veteran_id;
+    for (const k of ['style', 'note']) if (k in args) slot[k] = args[k];
+    return { slot: trialsSlot(slot), duplicates: trialsTeam().duplicates };
+  }
+  if (name === 'trials_queue_add') {
+    QUEUE.push(lineOf(Date.now(), args.title, args.category, args.slot, args.run_id, args.reason));
+    return { item: trialsLine(QUEUE.at(-1)) };
+  }
+  if (name === 'trials_queue_update') {
+    const line = [...QUEUE, ...CLOSED].find((l) => l.id === args.id);
+    check(line);
+    Object.assign(line, args.changes);
+    if (args.changes.state) {
+      QUEUE = QUEUE.filter((l) => l !== line);
+      if (CLOSED.includes(line)) CLOSED.splice(CLOSED.indexOf(line), 1);
+      line.closed_at = line.state === 'todo' ? null : line.updated_at;
+      if (line.state === 'todo') QUEUE.push(line);
+      else CLOSED.unshift(line);
+    }
+    return { item: trialsLine(line) };
+  }
+  QUEUE = args.lines.map((l) => QUEUE.find((x) => x.id === l.id));
+  return { order: QUEUE.map(trialsLine) };
+}
 const PREPS = EMPTY ? [] : [{
   id: 1, title: 'CM inventé, Pace', state: 'in_progress', state_label: 'en cours',
   notes: 'Notes libres de la préparation.', revision: 3, created_at: ago(6), updated_at: ago(1),
@@ -541,6 +685,7 @@ function listKindRaw(kind, url) {
         && (!f.provenance || f.provenance === 'all' || v.provenance === f.provenance)
         && (!f.tag || v.annotation.tags.includes(f.tag))
         && (!f.distance || order.indexOf(v.aptitudes[f.distance]) >= order.indexOf(f.distance_min || 'A'))
+        && (!f.ground || order.indexOf(v.aptitudes[f.ground]) >= order.indexOf(f.ground_min || 'A'))
         && (!f.style || order.indexOf(v.aptitudes[f.style]) >= order.indexOf(f.style_min || 'A')));
       return page(items, url, { freshness: rosterFresh('veterans') });
     }
@@ -580,10 +725,15 @@ function getKind(kind, id) {
     case 'note': return NOTES.find((x) => x.id === n);
     case 'doc_section': { const s = SECTIONS.find((x) => x.id === n); return s && { ...s, text: s.excerpt.repeat(4) }; }
     case PREP_KIND: {
-      const node = String(id).match(/^(run|candidate):(\d+)$/);
+      const node = String(id).match(/^(run|candidate|entry):(\d+)$/);
       if (node && node[1] === 'run') {
         const run = RUNS.find((r) => r.id === Number(node[2]));
-        return run ? { node: 'run', item: runOut(run, false), freshness: PREPS[0].freshness } : null;
+        return run ? { node: 'run', item: runOut(run, false), opponents: OPPONENTS, freshness: PREPS[0].freshness }
+          : null;
+      }
+      if (node && node[1] === 'entry') {
+        const item = ENTRIES.find((e) => e.id === Number(node[2]));
+        return item ? { node: 'entry', item, freshness: PREPS[0].freshness } : null;
       }
       const p = PREPS.find((x) => x.id === n);
       return p && prepOut(p);
@@ -660,6 +810,8 @@ function tool(name, args) {
       v.annotation.updated_at = new Date().toISOString();
       return { id: v.id, annotation: v.annotation, freshness: rosterFresh('veterans') };
     }
+    case 'trials_team': case 'trials_slot_set': case 'trials_queue_add': case 'trials_queue_update':
+    case 'trials_queue_reorder': return trialsTool(name, args);
     default: return prepTool(name, args);
   }
 }
@@ -692,6 +844,10 @@ function prepTool(name, args) {
     RUN.veterans = RUN.veterans.filter((a) => a.veteran_id !== args.veteran_id);
     return { removed: { run_id: args.run_id, veteran_id: args.veteran_id }, preparation_id: 1 };
   }
+  if (name === 'entry_list') {
+    const items = prepEntries(args.preparation_id);
+    return { items, total: items.length, offset: 0, limit: 40, next_offset: null, trimmed: null };
+  }
   if (name === 'run_compare') {
     const items = RUN.veterans.map((a) => {
       const v = vetSummary(a.veteran_id);
@@ -713,7 +869,8 @@ function prepTool(name, args) {
         skills: { present: [sk(80002)], absent: a.veteran_id === 102 ? [sk(80003)] : [sk(80003), sk(80004)] } };
     });
     return { run: { id: RUN.id, kind: RUN.kind, label: RUN.label, card_id: RUN.card_id, uma: RUN.uma,
-      candidate_id: 40, preparation_id: 1 }, stat_targets: RUN.stat_targets, keep_rule: RUN.keep_rule,
+      candidate_id: 40, preparation_id: 1 }, stat_targets: RUN.stat_targets, opponents: OPPONENTS,
+    keep_rule: RUN.keep_rule,
     expected_skills: [{ ...sk(80002), from: ['purchases', 'keep_rule'] }, { ...sk(80003), from: ['purchases'] },
       { ...sk(80001), from: ['purchases'] }, { ...sk(80004), from: ['purchases'] }],
     veterans: { items, total: items.length, offset: 0, limit: 25 },

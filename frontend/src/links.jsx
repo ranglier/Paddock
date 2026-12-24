@@ -89,7 +89,7 @@ export function PinButton({ kind, id, label }) {
 }
 
 // Actions rapides d'une ligne : boutons visibles (au plus deux sur téléphone) et menu « … » pour le reste.
-// actions : [{ label, onClick, icon, pressed, danger, menu }] ; menu=true range l'action dans le menu.
+// actions : [{ label, onClick, icon, pressed, danger, disabled, menu }] ; menu=true range l'action dans le menu.
 export function RowActions({ actions = [], label = 'Actions', children }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
@@ -114,7 +114,7 @@ export function RowActions({ actions = [], label = 'Actions', children }) {
       {children}
       {visible.map((a) => (
         <button key={a.label} type="button" onClick={a.onClick} aria-label={a.label} title={a.label}
-          aria-pressed={a.pressed === undefined ? undefined : a.pressed}>
+          disabled={a.disabled} aria-pressed={a.pressed === undefined ? undefined : a.pressed}>
           <Icon name={a.icon || 'dots'} />
         </button>
       ))}

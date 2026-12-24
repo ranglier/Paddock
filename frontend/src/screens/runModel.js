@@ -51,6 +51,65 @@ export function conditionText(skill) {
   return (skill?.conditions || []).map((b) => (b.precondition ? `${b.precondition} puis ${b.condition}` : b.condition));
 }
 
+// Chaîne de l'unique (bloc unique_chain) : line, une ligne de faits ; au toucher, conditions brutes, skills comptés
+// (marks : repères) et notes. null si l'unique ne demande aucun déclenchement de skill.
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+// « 3 récupérations demandées », « selon le cas : 3 ou 1 », « dans un des cas ».
+function demanded(chain) {
+  const heal = chain.counter === 'activate_count_heal';
+  const partial = chain.in_all_cases === false;
+  if (chain.needs_by_case) {
+    return `${heal ? 'récupérations demandées' : 'déclenchements de skills demandés'} selon le cas : `
+      + `${chain.needs_by_case.join(' ou ')}${partial ? ', pas dans tous les cas' : ''} ; `;
+  }
+  if (chain.needs === null) return `nombre de ${heal ? 'récupérations' : 'déclenchements de skills'} demandé non lu, `;
+  return `${heal ? plural(chain.needs, 'récupération demandée', 'récupérations demandées')
+    : plural(chain.needs, 'déclenchement de skill demandé', 'déclenchements de skills demandés')}`
+    + `${partial ? ' dans un des cas' : ''}, `;
+}
+
+// Comptes servis (counts, sur la liste entière) : jamais déduits de counted_skills, qui peut être tronquée.
+function countedFacts(counts = {}) {
+  const some = counts.position_some_cases;
+  return [
+    counts.position && `${plural(counts.position, 'dépend', 'dépendent')} de la position`,
+    some && (counts.position ? `${plural(some, 'en dépend', 'en dépendent')} dans un des cas`
+      : `${plural(some, 'dépend', 'dépendent')} de la position dans un des cas`),
+    counts.position_unknown && `${counts.position_unknown} à la condition inconnue`,
+    counts.unverified && `${counts.unverified} au compte non établi`].filter(Boolean).join(', ');
+}
+
+export function uniqueChain(chain) {
+  if (!chain) return null;
+  const skills = (chain.counted_skills || []).map((s) => ({ id: s.skill_id, name: s.name, marks: [
+    s.position_dependent && (s.position_in_all_cases === false ? 'dépend de la position dans un des cas'
+      : 'dépend de la position'),
+    s.position_dependent === null && 'condition inconnue', s.unverified && 'compte non établi',
+    s.choice && 'liste au choix'].filter(Boolean) }));
+  const facts = countedFacts(chain.counts);
+  let line = `Unique : ${demanded(chain)}`;
+  if (chain.planned === null) line += 'nombre prévu non établi';
+  else if (chain.planned_max > chain.planned) {
+    line += `${plural(chain.planned, 'prévue', 'prévues')} d'office, jusqu'à ${chain.planned_max} selon une liste au `
+      + `choix${facts && ` ; sur ces ${chain.planned_max}, ${facts}`}`;
+  } else line += `${plural(chain.planned, 'prévue', 'prévues')}${facts && `, dont ${facts}`}`;
+  if (chain.other_counters?.length) line += ' ; d\'autres déclenchements sont demandés';
+  if (chain.unparsed?.length && (chain.needs !== null || chain.needs_by_case)) line += ' ; condition non lue en entier';
+  const chance = chain.wit_only_chance;
+  const others = (chain.other_counters || []).map((c) => `${c.counter} (${c.needs_by_case
+    ? `${c.needs_by_case.join(' ou ')} selon le cas` : c.needs ?? 'nombre non lu'})`);
+  const notes = [
+    typeof chance === 'number' && `${plural(chain.needs, 'skill donné part', 'skills donnés partent tous')} dans `
+      + `${Math.round(chance * 100)} % des cas, au seul test de Wit (cible ${chain.wit_used}) : estimation, la `
+      + 'position n\'est pas prise en compte.',
+    others.length > 0 && `Aussi demandé : ${others.join(', ')}.`,
+    chain.unparsed?.length && `Non lu : ${chain.unparsed.join(', ')}.`,
+    chain.unverified && `Non établi : ${chain.unverified}.`].filter(Boolean);
+  return { line, conditions: chain.conditions || [], skills, notes,
+    more: Math.max(0, (chain.planned_max || 0) - skills.length) };
+}
+
 // Achats dans l'ordre des rangs. why : raison de la catégorie et notes des skills, à replier.
 export function buyList(run) {
   const kept = new Set((run?.keep_rule || []).flatMap((c) => c.skill_ids || []));

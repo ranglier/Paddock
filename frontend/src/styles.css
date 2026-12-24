@@ -907,4 +907,28 @@ button.link-button { min-height: var(--tap); padding: 0; margin: 0; border: 0; b
   text-underline-offset: 3px; }
 .cond-mark > summary::-webkit-details-marker { display: none; }
 .cond-mark > summary::after { content: ''; position: absolute; inset: -4px 0 -8px; }
+/* Chaîne de l'unique, en tête de « Acheter les skills » : même repère, taille de texte courante, retour à la ligne. */
+.unique-chain { margin: 4px 0 12px; }
+.unique-chain > summary { min-height: var(--tap); font-size: 15px; color: var(--text); }
 .checks.buys .cond-mark { margin: -8px 0 4px 34px; }
+
+/* --- Relevés de course (RaceViews.jsx) : lignes « face au peloton » et entrées dépliables ------------------------ */
+ul.field-lines > li { padding: 6px 0; font-size: 15px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.rows.entries > li { padding: 4px 0; }
+.entry-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; padding: 6px 0;
+  overflow-wrap: anywhere; }
+.entry .stat-line { margin-top: 8px; }
+
+/* --- Team Trials (Trials.jsx) : une catégorie par bloc, trois lignes compactes ; aucun accent sur une place. ------ */
+.card.trials-block { margin-bottom: 24px; }
+.trials-block h2 { margin-bottom: 2px; }
+.trials-head { flex-wrap: nowrap; }
+.trials-head strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.trials-queue + button { margin-top: 12px; }
+.row-actions button:disabled { opacity: 0.35; }
+.trials-lines > li { padding: 4px 0; }
+.line-more { margin: -6px 0 4px; }
+.line-more .actions { margin-bottom: 8px; }
+.line-more button.small { margin-bottom: 8px; }
+.trials-note { margin-top: 8px; }
+.trials-note p { margin: 0; }

@@ -10,6 +10,7 @@ from typing import Any
 from paddock.core.toolkit import Kind, Sort, SortChoice, Tool, ToolContext, ToolError, clamp_limit, \
     register_guide_section, register_kind, register_tool, require_account
 from paddock.prep import common, compare, model
+from paddock.races import field as race_field, model as race_model
 
 COMPARE_MAX = 50
 NODE_SCHEMA = {"type": "string", "enum": list(model.NODES)}
@@ -29,16 +30,25 @@ def _list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit: int,
 
 
 def _get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
-    """Préparation (identifiant), ou un nœud entier : « run:<id> » (tous ses rattachements), « candidate:<id> »."""
+    """Préparation (identifiant), ou un nœud entier : « run:<id> » (tous ses rattachements), « candidate:<id> », ou une
+    entrée de course : « entry:<id> ». Une run porte aussi opponents, les stats des fiches adverses relevées."""
     account_id = require_account(ctx)
     reader = model.Reader(ctx.conn, account_id)
     text = str(ident).strip()
     if ":" in text:
         node, _, number = text.partition(":")
-        if node not in ("run", "candidate") or not number.strip().isdigit():
-            raise ToolError("id : identifiant de préparation, ou run:<id>, ou candidate:<id>")
-        return {"node": node, "item": reader.node(node, int(number)), "freshness": reader.freshness()}
-    return reader.preparation(model.prep_row(ctx.conn, account_id, ident))
+        if node not in ("run", "candidate", "entry") or not number.strip().isdigit():
+            raise ToolError("id : identifiant de préparation, ou run:<id>, ou candidate:<id>, ou entry:<id>")
+        if node == "entry":
+            row = race_model.entry_row(ctx.conn, account_id, int(number))
+            return {"node": node, "item": race_model.Reader(ctx.conn, account_id).entry(row),
+                    "freshness": reader.freshness()}
+        out = {"node": node, "item": reader.node(node, int(number)), "freshness": reader.freshness()}
+        if node == "run":
+            out["opponents"] = race_field.for_run(ctx.conn, account_id, out["item"]["preparation_id"])
+        return out
+    prep = reader.preparation(model.prep_row(ctx.conn, account_id, ident))
+    return {**prep, "entries": race_model.Reader(ctx.conn, account_id).summary(prep["id"])}
 
 
 def _search(ctx: ToolContext, query: str, limit: int) -> list[dict[str, Any]]:
@@ -54,7 +64,8 @@ register_kind(Kind(
                 "révision par nœud (à passer en base_revision pour modifier). Bornée : dans get d'une préparation, 5 "
                 "vétérans rattachés par run (veterans_total, veterans_more) ; une run ou une candidate entière : "
                 "get avec id run:<id> ou candidate:<id>. get renvoie aussi team : l'équipe déduite (trois premières "
-                "candidates, vétérane rattachée « candidate » d'une run build, doublons de personnage).",
+                "candidates, vétérane rattachée « candidate » d'une run build, doublons de personnage). entries : "
+                "nombre de relevés de course (entry_list ; un relevé : id entry:<id>).",
     list=_list, get=_get, search=_search,
     filters={"state": "draft (brouillon), in_progress (en cours) ou done (terminée)"},
     sorts=(Sort("updated_at", "Modification", "desc"), Sort("title", "Titre"),
@@ -182,7 +193,8 @@ register_tool(Tool(
 ))
 register_tool(Tool(
     name="prep_remove",
-    description="Supprime un nœud et ses descendants (préparation : candidates, runs et rattachements). "
+    description="Supprime un nœud et ses descendants (préparation : candidates, runs et rattachements, et aussi ses "
+                "relevés de course : entrées, courses et fiches adverses, qui ne se réimportent pas). "
                 "base_revision obligatoire. Les vétérans eux-mêmes ne sont pas touchés.",
     input_schema={"type": "object", "required": ["node", "id", "base_revision"], "additionalProperties": False,
                   "properties": {"node": NODE_SCHEMA, "id": ID, "base_revision": REVISION}},
@@ -210,8 +222,10 @@ register_tool(Tool(
     name="run_compare",
     description="Pour une run, les vétérans rattachés face aux cibles et à la règle de conservation : stats et "
                 "écart à chaque cible, chaque condition remplie, non remplie ou inconnue avec la valeur constatée, "
-                "skills attendus présents et absents. Des faits seulement : aucun score, aucun classement ; ordre "
-                "de rattachement. À Claude de comparer et de dire ce qu'il en tire, sources à l'appui.",
+                "skills attendus présents et absents ; unique_chain : déclenchements de skills demandés par l'unique "
+                "et skills prévus qui comptent. Des faits seulement : aucun score, aucun classement ; ordre "
+                "de rattachement. opponents : stats des fiches adverses relevées en course, avec leur biais (null sans "
+                "fiche). À Claude de comparer et de dire ce qu'il en tire, sources à l'appui.",
     input_schema={"type": "object", "required": ["run_id"], "additionalProperties": False, "properties": {
         "run_id": ID, "offset": {"type": "integer", "minimum": 0},
         "limit": {"type": "integer", "minimum": 1, "maximum": COMPARE_MAX}}},
@@ -254,6 +268,17 @@ Lecture d'une run entière (get run:<id>) : chaque skill de keep_rule et de purc
 base, hors indices), conditions (condition brute, par bloc) et flags (depends_on_position, depends_on_other_runner, \
 random_point : variables de la condition ; position_in_all_cases, other_runner_in_all_cases : false si une branche \
 « @ » ou un bloc s'en passe). Des faits, pas une fiabilité ; get d'une préparation ne les reprend pas.
+unique_chain (runs build : get run:<id>, run_compare, cm_brief rubrique unique_chains) : ce que la condition de \
+l'unique demande en déclenchements de skills ; null si elle ne porte aucun compteur activate_count_* ou si l'unique \
+est inconnu. counter et needs (compteur, minimum) ; planned : récupérations prévues d'office (obligatoires de \
+keep_rule, purchases, et ce qu'une liste skills_count impose au minimum) ; planned_max : listes prises en entier ; \
+spare (planned - needs) ; counted_skills (choice : ne vient que d'une liste au choix) ; counts : combien dépendent \
+de la position (position), dans un des cas de leur condition (position_some_cases), ont une condition inconnue \
+(position_unknown) ou un compte par le jeu non établi (unverified). wit_only_chance (heuristique) : needs skills \
+donnés partent tous au seul test de Wit, cible wit_used ; ignores : la position n'est pas modélisée. Selon le cas : \
+needs_by_case (minimums différents d'une branche à l'autre ; needs, spare null), in_all_cases false (un des cas \
+s'en passe ; spare null), other_counters (autres compteurs exigés), unverified, unparsed (termes non lus, bruts). \
+planned null : compteur dont les skills comptés ne sont pas établis.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
 weather, ground_condition, start_at, end_at (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ), date_status \
