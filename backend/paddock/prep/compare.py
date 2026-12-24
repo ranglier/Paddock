@@ -11,6 +11,7 @@ import sqlite3
 from typing import Any
 
 from paddock.prep import common, model, rules
+from paddock.races import field
 
 
 def expected_skills(purchases: list[dict[str, Any]], keep_rule: list[dict[str, Any]],
@@ -78,6 +79,7 @@ def run_compare(conn: sqlite3.Connection, account_id: int, run_id: Any, offset: 
                 "uma": names.uma(card_id), "candidate_id": row["candidate_id"],
                 "preparation_id": row["preparation_id"]},
         "stat_targets": targets,
+        "opponents": field.for_run(conn, account_id, row["preparation_id"]),
         "keep_rule": [rules.decorate(c, names) for c in keep_rule],
         "expected_skills": expected,
         "veterans": {"items": items, "total": total, "offset": offset, "limit": limit},
