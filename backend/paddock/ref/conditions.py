@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import operator
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 TERM = re.compile(r"([a-z_0-9]+)(==|!=|>=|<=|>|<)(-?\d+)")
@@ -27,7 +27,7 @@ DISTANCE_VAR = "distance_type"
 GROUND_VAR = "ground_type"
 
 # Classement par le nom de la variable.
-POSITION_VARS = {"order", "order_rate", "distance_diff_top", "distance_diff_rate"}
+POSITION_VARS = {"order", "order_rate", "distance_diff_top", "distance_diff_top_float", "distance_diff_rate"}
 POSITION_PREFIXES = ("order_rate_", "change_order_", "bashin_diff_")
 OTHER_RUNNER_VARS = {"near_count", "is_surrounded", "is_overtake", "is_exist_chara_id", "same_skill_horse_count",
                      "compete_fight_count", "is_other_character_activate_advantage_skill",
@@ -124,6 +124,12 @@ def _is_random(var: str) -> bool:
     return "random" in var
 
 
+def in_all_cases(blocks: Iterable[tuple[str | None, str | None]], belongs: Callable[[str], bool]) -> bool:
+    """Chaque branche (« @ ») de chaque bloc porte-t-elle une variable de la classe ? Faux si une seule s'en passe."""
+    branches = [b for pre, cond in blocks for b in effective_branches(pre, cond)]
+    return bool(branches) and all(any(isinstance(t, tuple) and belongs(t[0]) for t in b) for b in branches)
+
+
 def profile(blocks: list[tuple[str | None, str | None]]) -> dict[str, Any]:
     """Classe de fiabilité factuelle d'une condition : variables présentes et drapeaux dérivés de leurs noms."""
     names = variables(t for block in blocks for t in block)
@@ -131,6 +137,8 @@ def profile(blocks: list[tuple[str | None, str | None]]) -> dict[str, Any]:
         "variables": names,
         "depends_on_position": sorted(v for v in names if _is_position(v)),
         "depends_on_other_runner": sorted(v for v in names if _is_other_runner(v)),
+        "position_in_all_cases": in_all_cases(blocks, _is_position),
+        "other_runner_in_all_cases": in_all_cases(blocks, _is_other_runner),
         "random_point": sorted(v for v in names if _is_random(v)),
         "track_or_course": sorted(v for v in names if v in TRACK_VARS),
         "race_environment": sorted(v for v in names if v in ENVIRONMENT_VARS),

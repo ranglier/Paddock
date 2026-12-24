@@ -48,6 +48,8 @@ ATTACHED_PREVIEW = 5
 GET_BUDGET = 55_000
 # Conditions des skills d'une run lue en entier (caractères) : une vingtaine de skills en pèse 6 000 à 8 000.
 SKILL_FACTS_BUDGET = 15_000
+# Taille visée pour une run entière, sous la limite du connecteur (80 000) : le reste va à l'enveloppe de la réponse.
+RUN_BUDGET = 77_000
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?Z?)?")
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
@@ -175,9 +177,12 @@ LENDER_KEYS = ("lender_id", "lender_name", "card_id", "score")
 
 def _lender_id(value: Any, field: str) -> str | None:
     text = "" if value is None else str(value).strip()
-    if text and not (text.isascii() and text.isdigit() and len(text) <= 20):
-        raise ToolError(f"{field} : identifiant de joueur en chiffres attendu (20 au plus)")
-    return text or None
+    if not text:
+        return None
+    number = common.lender_number(text)
+    if number is None:
+        raise ToolError(f"{field} : identifiant de joueur en chiffres attendu (de 1 à {common.LENDER_ID_MAX})")
+    return str(number)      # sans zéros de tête : un même prêteur n'a qu'une écriture
 
 
 def _lender(value: Any, extra: tuple[str, ...], where: str) -> dict[str, Any]:
@@ -197,10 +202,19 @@ def _lender(value: Any, extra: tuple[str, ...], where: str) -> dict[str, Any]:
     return out
 
 
-def validate_borrowed(conn: sqlite3.Connection, value: Any) -> dict[str, Any]:
-    """Prêteur principal, remplaçants (alternates) et prêteur réellement utilisé (chosen_lender_id, l'un d'eux)."""
+def validate_borrowed(conn: sqlite3.Connection, value: Any, before: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Prêteur principal, remplaçants (alternates) et prêteur réellement utilisé (chosen_lender_id, l'un d'eux).
+    before : bloc déjà enregistré ; ses cartes ne sont pas recontrôlées, une run relue se renvoie telle quelle."""
     where = "parents.borrowed"
+    before = before or {}
+    kept_cards = {e.get("card_id") for e in (before, *(before.get("alternates") or []))}
+
+    def check_card(entry: dict[str, Any]) -> None:
+        if entry.get("card_id") is not None and entry["card_id"] not in kept_cards:
+            common.check_ref(conn, "uma", entry["card_id"])
+
     out = _lender(value, ("description", "alternates", "chosen_lender_id"), where)
+    check_card(out)
     out["description"] = common.text(value.get("description"), f"{where}.description", NOTE)
     raw = value.get("alternates")
     if raw is not None and not isinstance(raw, list):
@@ -217,8 +231,7 @@ def validate_borrowed(conn: sqlite3.Connection, value: Any) -> dict[str, Any]:
         if entry["lender_id"] in seen:
             raise ToolError(f"{spot} : le même prêteur figure deux fois")
         seen.add(entry["lender_id"])
-        if "card_id" in entry:
-            common.check_ref(conn, "uma", entry["card_id"])
+        check_card(entry)
         if item.get("affinity") is not None:
             entry["affinity"] = common.integer(item["affinity"], f"{spot}.affinity", 0, AFFINITY_MAX)
         note = common.text(item.get("note"), f"{spot}.note", LENDER_NOTE)
@@ -236,7 +249,8 @@ def validate_borrowed(conn: sqlite3.Connection, value: Any) -> dict[str, Any]:
     return out
 
 
-def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> dict[str, Any]:
+def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any,
+                     before: dict[str, Any] | None = None) -> dict[str, Any]:
     _known(value, ("owned", "borrowed"), "parents")
     out: dict[str, Any] = {"owned": None, "borrowed": None}
     owned = value.get("owned")
@@ -245,7 +259,7 @@ def validate_parents(conn: sqlite3.Connection, account_id: int, value: Any) -> d
         out["owned"] = {"veteran_id": common.require_veteran(conn, account_id, owned.get("veteran_id"))}
     borrowed = value.get("borrowed")
     if borrowed is not None:
-        out["borrowed"] = validate_borrowed(conn, borrowed)
+        out["borrowed"] = validate_borrowed(conn, borrowed, (before or {}).get("borrowed"))
     return out
 
 
@@ -282,7 +296,7 @@ def _candidate_values(conn: sqlite3.Connection, fields: dict[str, Any]) -> dict[
 
 
 def _run_values(conn: sqlite3.Connection, account_id: int, fields: dict[str, Any],
-                current_kind: str | None) -> dict[str, Any]:
+                current_kind: str | None, parents: dict[str, Any] | None = None) -> dict[str, Any]:
     values: dict[str, Any] = {}
     kind = current_kind
     if "kind" in fields:
@@ -311,7 +325,7 @@ def _run_values(conn: sqlite3.Connection, account_id: int, fields: dict[str, Any
     if "purchases" in fields:
         values["purchases_json"] = json.dumps(validate_purchases(conn, fields["purchases"] or []))
     if "parents" in fields:
-        values["parents_json"] = json.dumps(validate_parents(conn, account_id, fields["parents"] or {}))
+        values["parents_json"] = json.dumps(validate_parents(conn, account_id, fields["parents"] or {}, parents))
     if "reasons" in fields:
         values["reasons"] = common.text(fields["reasons"], "reasons", LONG)
     if "position" in fields:
@@ -428,7 +442,8 @@ def update_node(conn: sqlite3.Connection, account_id: int, node: str, ident: Any
         _update(conn, "prep_candidates", row["id"], _candidate_values(conn, changes))
     else:
         _known(changes, RUN_FIELDS, "changes")
-        _update(conn, "prep_runs", row["id"], _run_values(conn, account_id, changes, row["kind"]))
+        _update(conn, "prep_runs", row["id"], _run_values(conn, account_id, changes, row["kind"],
+                                                          json.loads(row["parents_json"])))
     return row["id"], _prep_id(node, row)
 
 
@@ -572,41 +587,48 @@ class Reader:
             purchase["skills"] = [{"skill_id": s["skill_id"], "name": self.names.skill(s["skill_id"]),
                                    "note": s["note"]} for s in purchase["skills"]]
         keep_rule = [rules.decorate(c, self.names) for c in json.loads(row["keep_rule_json"])]
-        facts = {} if preview else self.skill_facts(keep_rule, purchases)
         parents = json.loads(row["parents_json"]) or {}
         owned = parents.get("owned")
         if owned:
             owned = {**owned, "veteran": self.veteran(owned["veteran_id"])}
         scenario = self.names.scenario(row["scenario_id"])
-        return {
+        out = {
             "id": row["id"], "candidate_id": row["candidate_id"], "preparation_id": prep_id,
             "kind": row["kind"], "label": row["label"], "card_id": card_id, "uma": self.names.uma(card_id),
             "scenario_id": row["scenario_id"], "scenario": {"name": scenario["name"]} if scenario else None,
             "deck": deck, "deck_check": self.deck_check(row, card_id, prep_id, preview),
             "stat_targets": json.loads(row["stat_targets_json"]),
-            "keep_rule": keep_rule, "purchases": purchases, **facts,
+            "keep_rule": keep_rule, "purchases": purchases,
             "parents": {"owned": owned, "borrowed": self.borrowed_parent(parents.get("borrowed")),
                         "affinity": self.parents_affinity(card_id, parents)},
             "reasons": row["reasons"], "position": row["position"], "revision": row["revision"],
             "created_at": row["created_at"], "updated_at": row["updated_at"], "detail": True,
             **self._veterans_block(row["id"], preview),
         }
+        if not preview:
+            self.skill_facts(out)
+        return out
 
-    def skill_facts(self, keep_rule: list[dict[str, Any]], purchases: list[dict[str, Any]]) -> dict[str, Any]:
+    def skill_facts(self, run: dict[str, Any]) -> None:
         """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux.
-        Au-delà de SKILL_FACTS_BUDGET caractères, conditions et flags valent None et skills_trimmed le dit."""
-        skills = [s for block in (*keep_rule, *purchases) for s in block.get("skills") or []]
-        left, trimmed = SKILL_FACTS_BUDGET, 0
+        Budget : SKILL_FACTS_BUDGET caractères, moins si le reste de la run (vétérans, textes) approche RUN_BUDGET ;
+        au-delà, conditions et flags valent None et skills_trimmed le dit."""
+        skills = [s for block in (*run["keep_rule"], *run["purchases"]) for s in block.get("skills") or []]
+        for skill in skills:
+            skill.update(need_skill_point=self.names.skill_cost(skill["skill_id"]), **common.NO_SKILL_CONDITION)
+        run["skills_trimmed"] = None
+        rest = len(json.dumps(run, ensure_ascii=False, default=str))
+        left, trimmed = min(SKILL_FACTS_BUDGET, max(0, RUN_BUDGET - rest)), 0
         for skill in skills:
             facts = self.names.skill_condition(skill["skill_id"])
             size = len(json.dumps(facts, ensure_ascii=False))
             if size > left:
                 facts, left, trimmed = common.NO_SKILL_CONDITION, 0, trimmed + 1
             left = max(0, left - size)
-            skill.update(need_skill_point=self.names.skill_cost(skill["skill_id"]), **facts)
-        message = (f"Condition non reprise pour {trimmed} skill(s), réponse trop grosse : la lire par get (kind skill)"
-                   if trimmed else None)
-        return {"skills_trimmed": message}
+            skill.update(facts)
+        if trimmed:
+            run["skills_trimmed"] = (f"Condition non reprise pour {trimmed} skill(s), réponse trop grosse : la lire "
+                                     "par get (kind skill)")
 
     def borrowed_parent(self, lent: dict[str, Any] | None) -> dict[str, Any] | None:
         """Parent emprunté de la run et ses remplaçants, chacun complété par uma (nom de la carte) et lender."""
@@ -621,27 +643,34 @@ class Reader:
         """lender : nom du prêteur et score du parent partagé tirés du relevé gardé de uma.moe pour ce compte
         (paddock.umamoe.lender.identity), sans appel réseau ; None sans relevé."""
         from paddock.umamoe import lender
-        record = lender.read_cached(self.conn, self.account_id, lent["lender_id"]) if lent.get("lender_id") else None
+        number = common.lender_number(lent.get("lender_id"))
+        record = lender.read_cached(self.conn, self.account_id, str(number)) if number else None
         return {**lent, "uma": self.names.uma(lent.get("card_id")),
                 "lender": lender.identity(record, lent.get("card_id"))}
 
     def parents_affinity(self, card_id: int | None, parents: dict[str, Any]) -> dict[str, Any] | None:
-        """Affinité du trio de la run (paddock.calc.borrowed.trio), sans appel réseau ; None sans aucun parent."""
+        """Affinité du trio de la run (paddock.calc.borrowed.trio), sans appel réseau ; None sans aucun parent. Parent
+        emprunté : celui du prêteur réellement utilisé, sinon du principal (lender dit lequel)."""
         owned, lent = parents.get("owned"), parents.get("borrowed")
         if not owned and not lent:
             return None
         from paddock.calc import borrowed
+        used = common.used_lender(lent or {})
+        lender = {"lender": {k: used[k] for k in ("lender_id", "name", "role", "label")}} if lent else {}
         missing = []
         if not owned:
             missing.append("parent possédé non renseigné")
-        if not lent or not lent.get("lender_id"):
+        if not used["lender_id"]:
             missing.append("identifiant du prêteur du parent emprunté non renseigné")
+        elif common.lender_number(used["lender_id"]) is None:
+            missing.append(f"identifiant de prêteur impossible, à corriger : {used['label']}")
         if card_id is None:
             missing.append("uma de la run inconnue")
         if missing:
-            return borrowed.unavailable(missing)
-        spec = {"lender_id": lent["lender_id"], "card_id": lent.get("card_id")}
-        return borrowed.trio(self.conn, self.account_id, card_id, owned["veteran_id"], spec)
+            return {**borrowed.unavailable(missing), **lender}
+        spec = {"lender_id": used["lender_id"], "card_id": used["card_id"]}
+        block = borrowed.trio(self.conn, self.account_id, card_id, owned["veteran_id"], spec, used["label"])
+        return {**block, **lender}
 
     def _veterans_block(self, run_id: int, preview: bool) -> dict[str, Any]:
         veterans, total = self.attachments(run_id, ATTACHED_PREVIEW if preview else None)

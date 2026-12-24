@@ -215,12 +215,14 @@ sous le titre, chacun avec son adresse, donc atteignable en un geste depuis l'Ac
   par skill : case, nom (« règle » s'il figure dans la règle de conservation), coût de base hors indices. Raison de la
   catégorie et notes des skills repliées derrière « pourquoi ».
 
-Repère de condition (`cond-mark`) : « dépend de la position », « dépend d'une autre coureuse », en gris souligné de
+Repère de condition (`cond-mark`) : « dépend de la position », « dépend d'une autre coureuse », suivi de « dans un des
+cas » quand une branche de la condition s'en passe (même libellé sur la fiche du skill), en gris souligné de
 points, sans couleur ni pictogramme ; au toucher, la condition brute et le lien vers la fiche du skill. C'est le fait
 servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si le serveur ne le donne pas.
 
 Coches : `bought.<run>` de `storage.js`, par compte et par run, rangées par identifiant de skill ; gardées après
-rechargement, jamais envoyées ; « Effacer les coches » les retire.
+rechargement (le temps de la page si le navigateur refuse d'écrire), jamais envoyées ; « Effacer les coches », en tête
+de la liste avec le compte, les retire.
 
 Dessous, commun aux deux onglets : « Raisons » et « Parents : aptitudes et affinité » repliées (`Fold`), contrôles du
 deck, cibles de stats, vétérans obtenus et lien « Comparer ». Aucun bouton principal sur cet écran. Mise en forme des
@@ -230,7 +232,8 @@ données : `screens/runModel.js`, sans affichage, testé.
 
 Un cadre par préparation à l'état « en cours » (cinq au plus, la plus récemment modifiée d'abord ; à défaut, le dernier
 brouillon). Chaque run : titre entier (retour à la ligne), uma, rôle et style, puis deux boutons neutres vers ses deux
-vues. Deux runs de même titre portent leur numéro.
+vues. Deux runs de même titre portent leur numéro. Une préparation illisible montre son erreur sans cacher les autres ;
+« Toutes les préparations » apparaît quand des préparations non terminées ne sont pas montrées.
 
 ### Contrôles du deck (`screens/Preps.jsx`, `DeckCheck`)
 

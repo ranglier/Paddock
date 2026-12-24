@@ -145,7 +145,34 @@ def check_ref(conn: sqlite3.Connection, what: str, ident: int) -> None:
         raise ToolError(f"{message.format(ident)} dans le référentiel")
 
 
-SKILL_FLAGS = ("depends_on_position", "depends_on_other_runner", "random_point")
+LENDER_ID_MAX = 2 ** 63 - 1   # plus grand entier de SQLite
+
+
+def lender_number(value: Any) -> int | None:
+    """Identifiant de prêteur en entier ; None s'il est absent, mal formé ou hors limites."""
+    text = str(value or "").strip()
+    if not (text.isascii() and text.isdigit() and len(text) <= 40) or not 1 <= int(text) <= LENDER_ID_MAX:
+        return None
+    return int(text)
+
+
+def used_lender(lent: dict[str, Any]) -> dict[str, Any]:
+    """Prêteur dont le parent sert aux calculs : celui réellement utilisé (chosen_lender_id), sinon le principal.
+    role : main ou alternate ; label : de qui l'on parle, pour les textes (sans identifiant)."""
+    chosen = lent.get("chosen_lender_id")
+    entry, role = lent, "main"
+    if chosen and chosen != lent.get("lender_id"):
+        found = next((a for a in lent.get("alternates") or [] if a["lender_id"] == chosen), None)
+        if found is not None:
+            entry, role = found, "alternate"
+    what = "prêteur principal" if role == "main" else "remplaçant utilisé"
+    name = entry.get("lender_name")
+    return {"lender_id": entry.get("lender_id"), "card_id": entry.get("card_id"), "name": name, "role": role,
+            "label": f"{name} ({what})" if name else what}
+
+
+SKILL_FLAGS = ("depends_on_position", "position_in_all_cases", "depends_on_other_runner", "other_runner_in_all_cases",
+               "random_point")
 NO_SKILL_CONDITION = {"conditions": None, "flags": None}
 
 
@@ -182,14 +209,14 @@ class Names:
 
     def skill_condition(self, skill_id: int) -> dict[str, Any]:
         """Condition brute (blocs) et drapeaux tirés des seuls noms de variables (paddock.ref.conditions.profile) ;
-        conditions et flags None si le skill est absent du référentiel."""
+        conditions et flags None si le skill est absent du référentiel ou n'y a plus aucun bloc actif (skill retiré)."""
         if self.skill(skill_id) is None:
             return dict(NO_SKILL_CONDITION)
         key = ("skill_condition", skill_id)
         if key not in self._cache:
             blocks = ref_queries.skill_blocks(self.conn, skill_id)
             profile = ref_conditions.profile(blocks)
-            self._cache[key] = {
+            self._cache[key] = dict(NO_SKILL_CONDITION) if not blocks else {
                 "conditions": [{"precondition": pre or None, "condition": cond} for pre, cond in blocks],
                 "flags": {k: profile[k] for k in SKILL_FLAGS}}
         return self._cache[key]

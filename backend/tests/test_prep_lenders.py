@@ -106,6 +106,36 @@ class LendersTest(PrepTestCase):
             with self.assertRaisesRegex(ToolError, message, msg=str(borrowed)[:120]):
                 self.write(borrowed)
 
+    def test_main_card_is_checked_but_a_stored_one_can_be_written_back(self) -> None:
+        with self.assertRaisesRegex(ToolError, "Carte d'uma 111 inconnue"):
+            self.write(lenders(card_id=111))
+        with db.transaction(self.db_path) as conn:          # run enregistrée avant ce contrôle
+            conn.execute("UPDATE prep_runs SET parents_json = ? WHERE id = ?", (json.dumps(
+                {"owned": None, "borrowed": {"lender_id": MAIN, "description": "", "card_id": 111}}), self.ids["run"]))
+        old = self.read()
+        self.assertIsNone(old["uma"])
+        self.assertEqual(self.write(old)["card_id"], 111)
+
+    def test_lender_ids_are_bounded_and_normalised(self) -> None:
+        for bad in (str(2 ** 63), "9" * 20, "0", "000"):
+            with self.assertRaisesRegex(ToolError, "lender_id", msg=bad):
+                self.write({"lender_id": bad})
+        got = self.write(lenders(lender_id="00" + MAIN, chosen_lender_id="0" + MAIN))
+        self.assertEqual((got["lender_id"], got["chosen_lender_id"]), (MAIN, MAIN))
+        with self.assertRaisesRegex(ToolError, "deux fois"):
+            self.write(lenders(alternates=[{"lender_id": "0" + MAIN}]))
+        self.assertEqual(self.write({"lender_id": str(2 ** 63 - 1)})["lender_id"], str(2 ** 63 - 1))
+
+    def test_oversized_id_already_stored_is_still_readable(self) -> None:
+        with db.transaction(self.db_path) as conn:
+            conn.execute("UPDATE prep_runs SET parents_json = ? WHERE id = ?", (json.dumps(
+                {"owned": {"veteran_id": 5002}, "borrowed": {"lender_id": "9" * 20, "description": ""}}),
+                self.ids["run"]))
+        run = self.get(f"run:{self.ids['run']}")["item"]
+        self.assertFalse(run["parents"]["affinity"]["available"])
+        self.assertNotIn("borrowed", run["parents"]["affinity"]["missing"][0])
+        self.assertTrue(self.get(self.ids["prep"])["candidates"])
+
     def test_lenders_stay_in_their_account(self) -> None:
         self.write(lenders(chosen_lender_id=SECOND))
         with self.assertRaises(NotFound):

@@ -237,7 +237,12 @@ export function BuyView({ run }) {
         </div>
         {list.length === 0 ? <p className="muted">Aucun achat planifié.</p> : (
           <>
-            <p className="muted small">Coût de base en points, hors indices.</p>
+            {/* Bouton toujours en place : la liste ne bouge pas sous le doigt à la première coche. */}
+            <div className="buy-tools">
+              <span className="muted small">Coût de base en points, hors indices.</span>
+              <button type="button" className="small" disabled={!done} onClick={() => save({})}>Effacer les
+                coches</button>
+            </div>
             <ol className="buy-order">
               {list.map((cat, i) => (
                 <Category key={i} cat={cat} bought={bought}
@@ -247,9 +252,6 @@ export function BuyView({ run }) {
           </>
         )}
         {run.skills_trimmed && <p className="muted small">{run.skills_trimmed}.</p>}
-        {done > 0 && (
-          <button type="button" className="small" onClick={() => save({})}>Effacer les coches</button>
-        )}
       </section>
     </>
   );

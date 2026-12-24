@@ -9,17 +9,20 @@ function affinityText(a) {
 
 // Prêteurs, un par ligne : le principal puis les remplaçants, dans l'ordre saisi. Nom et score saisis, à défaut ceux
 // du relevé gardé (fromReading, readAt) ; readScore : score du relevé quand il diffère du score saisi.
+// Affinité calculée par le serveur : posée sur le prêteur qu'elle concerne (affinity.lender), jamais sur un autre.
 export function lendersOf(run) {
   const lent = run?.parents?.borrowed;
   if (!lent) return [];
+  const about = run.parents.affinity?.lender;
   const row = (item, main) => {
+    const concerned = about ? (about.role === 'alternate' ? !main && item.lender_id === about.lender_id : main) : main;
+    const computed = concerned ? affinityText(run.parents.affinity) : null;
     const read = item.lender || {};
     const score = item.score ?? read.parent_rank ?? null;
     return {
       id: item.lender_id || null, name: item.lender_name || read.name || null, cardId: item.card_id ?? null,
       uma: item.uma?.name || null, score,
-      affinity: main ? affinityText(run.parents.affinity)
-        : item.affinity === undefined || item.affinity === null ? null : String(item.affinity),
+      affinity: computed ?? (item.affinity === undefined || item.affinity === null ? null : String(item.affinity)),
       note: item.note || '', main, chosen: Boolean(item.lender_id) && item.lender_id === lent.chosen_lender_id,
       fromReading: Boolean((!item.score && read.parent_rank) || (!item.lender_name && read.name)),
       readScore: item.score && read.parent_rank && read.parent_rank !== item.score ? read.parent_rank : null,
@@ -29,12 +32,18 @@ export function lendersOf(run) {
   return [row(lent, true), ...(lent.alternates || []).map((item) => row(item, false))];
 }
 
-// Faits tirés de la condition d'un skill (flags servis) ; rien si le serveur ne les donne pas.
+// Ce dont dépend la condition d'un skill, d'après les drapeaux servis (flags ou condition_profile) : [clé, libellé].
+// « dans un des cas » : une branche « @ » ou un bloc de la condition s'en passe.
+const DEPENDENCIES = [['depends_on_position', 'position_in_all_cases', 'dépend de la position'],
+  ['depends_on_other_runner', 'other_runner_in_all_cases', 'dépend d\'une autre coureuse']];
+
+export function dependencies(flags) {
+  return DEPENDENCIES.filter(([key]) => flags?.[key]?.length)
+    .map(([key, always, label]) => [key, flags[always] === false ? `${label} dans un des cas` : label]);
+}
+
 export function conditionMarks(skill) {
-  const marks = [];
-  if (skill?.flags?.depends_on_position?.length) marks.push('dépend de la position');
-  if (skill?.flags?.depends_on_other_runner?.length) marks.push('dépend d\'une autre coureuse');
-  return marks;
+  return dependencies(skill?.flags).map(([, label]) => label);
 }
 
 // Condition brute, une ligne par bloc.
@@ -66,6 +75,18 @@ export function readBought(runId) {
 export function writeBought(runId, marks) {
   const kept = Object.fromEntries(Object.entries(marks).filter(([, on]) => on));
   writeStore(boughtKey(runId), Object.keys(kept).length ? kept : null);
+}
+
+// Accueil : préparations en cours, à défaut le dernier brouillon ; hidden : non terminées, non montrées.
+export function homePreps(inProgress, drafts) {
+  const shown = inProgress.items?.length ? inProgress.items : (drafts.items || []).slice(0, 1);
+  return { shown, hidden: (inProgress.total || 0) + (drafts.total || 0) - shown.length };
+}
+
+// Résultats de Promise.allSettled rangés avec leur préparation : { prep, tree } ou { prep, error }.
+export function settledPreps(preps, results) {
+  return preps.map((prep, i) => (results[i].status === 'fulfilled' ? { prep, tree: results[i].value }
+    : { prep, error: results[i].reason }));
 }
 
 // Titres d'une liste de runs : le nom saisi, complété par le numéro de la run quand deux runs portent le même.

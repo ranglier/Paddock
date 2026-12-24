@@ -639,6 +639,8 @@ th[data-stat]::before {
 .run-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
 .run-actions a.button { justify-content: center; padding: 0 8px; font-size: 14px; text-align: center; }
 .prep-foot { margin: 12px 0 0; font-size: 14px; color: var(--muted); }
+.all-preps { margin: -20px 0 var(--gap-section); }
+.all-preps a { display: inline-block; padding: 10px 0; }
 .alert-list { list-style: none; margin: 0; padding: 0; }
 .alert-list li {
   display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line);
@@ -885,6 +887,8 @@ button.link-button { min-height: var(--tap); padding: 0; margin: 0; border: 0; b
 .keep-skills { list-style: none; margin: 0; padding: 0; }
 .keep-skills > li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 2px 0; }
 .keep-skills .cond-mark[open] { flex-basis: 100%; }
+.buy-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.buy-tools button { flex: none; }
 .buy-order { list-style: none; margin: 0; padding: 0; }
 .buy-order > li { border-top: 1px solid var(--line); padding: 4px 0; }
 .buy-order h3 { margin: 0; }

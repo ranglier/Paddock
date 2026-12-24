@@ -279,11 +279,13 @@ la composition (rôles, styles) et ne contrôle pas les doublons parmi les candi
 - `purchases` : triés par `rank`, puis dans l'ordre saisi.
 - `parents.owned` et `parents.borrowed` : `null` si non renseignés. `veteran` vaut `null` si le vétéran n'est plus
   dans la base. Contenu de `parents.borrowed` : section « Prêteurs » ci-dessous.
-- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent du prêteur principal), calculée sans
+- `parents.affinity` : affinité du trio (uma de la run, parent possédé, parent du prêteur utilisé), calculée sans
   appel réseau (lignée du roster ou relevé uma.moe déjà gardé, `docs/fr/calculs.md`) ; `null` sans aucun parent ;
   `{"available": false, "missing": [...]}` si un élément manque (phrases pour le joueur ; `detail` : message
-  technique quand le parent emprunté n'est pas résolu). Si des victoires manquent : `exact: false`,
-  `value: null`, fourchette `min` / `max`, palier sûr `rank_certain` et palier possible `rank_possible_max`.
+  technique quand un parent n'est pas utilisable). `lender` (`lender_id`, `name`, `role` `main` ou `alternate`,
+  `label`) dit de quel prêteur il s'agit : `chosen_lender_id`, sinon le principal. Si des victoires manquent :
+  `exact: false`, `value: null`, fourchette `min` / `max`, palier sûr `rank_certain` et palier
+  possible `rank_possible_max`.
 - `deck_check` : contrôles du deck (section suivante) ; résumé dans `get` d'une préparation, absent d'une run réduite
   (`detail: false`).
 - Noms (`name`, `title`, `type_label`, `factor_name`, `scenario`) : traduits par le référentiel s'il est chargé,
@@ -298,14 +300,17 @@ conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
 ```json
 {"skill_id": 290001, "name": "Front Push", "note": "", "need_skill_point": 180,
  "conditions": [{"precondition": null, "condition": "running_style==2&order_rate<=50"}],
- "flags": {"depends_on_position": ["order_rate"], "depends_on_other_runner": [], "random_point": []}}
+ "flags": {"depends_on_position": ["order_rate"], "position_in_all_cases": true, "depends_on_other_runner": [],
+           "other_runner_in_all_cases": false, "random_point": []}}
 ```
 
 - `need_skill_point` : coût de base du référentiel, hors indices ; `null` si inconnu.
 - `conditions` : condition brute de chaque bloc. `flags` : variables de la condition rangées par leur seul nom
   (`condition_profile`, listes dans `referentiel.md`) ; une liste vide veut dire « aucune ». Ni l'un ni l'autre ne dit
-  qu'un skill est fiable ou non. Les deux valent `null` pour un skill absent du référentiel.
-- Taille : 15 000 caractères de conditions au plus par run (règle d'abord, puis achats) ; au-delà, `conditions` et
+  qu'un skill est fiable ou non. `*_in_all_cases` : faux si une branche `@` ou un bloc s'en
+  passe. Les deux valent `null` pour un skill absent du référentiel ou sans condition active (skill retiré).
+- Taille : 15 000 caractères de conditions au plus par run (règle d'abord, puis achats), moins quand le reste de la
+  run est lourd (77 000 caractères visés en tout) ; au-delà, `conditions` et
   `flags` valent `null` et `skills_trimmed` (sinon `null`) dit où les lire.
 - `get` d'une préparation ou de `candidate:<id>` ne les reprend pas (budget de la réponse), comme le détail de
   `deck_check`.
@@ -314,7 +319,7 @@ conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
 
 | Champ | Sens |
 |---|---|
-| `lender_id` | identifiant du prêteur principal, à saisir dans le jeu (texte de 1 à 20 chiffres) |
+| `lender_id` | identifiant du prêteur principal, à saisir dans le jeu (chiffres, de 1 à 2^63 - 1) |
 | `lender_name` | nom du dresseur, tel qu'affiché dans le jeu (200 caractères) |
 | `card_id` | uma du parent emprunté (carte), utile aussi quand le prêteur en a prêté plusieurs |
 | `score` | score du parent dans le jeu (entier) : c'est par lui qu'on le retrouve |
@@ -324,6 +329,8 @@ conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
 
 - Tout est facultatif, sauf `lender_id` d'un remplaçant. Un champ absent ou `null` n'est pas stocké et n'apparaît pas
   en lecture : une run enregistrée avant ces champs garde sa forme (`lender_id`, `description`).
+- Un identifiant est gardé sans zéros de tête. `card_id` doit exister dans le référentiel ; une carte déjà enregistrée
+  dans la run peut être renvoyée telle quelle.
 - Un prêteur ne figure qu'une fois (principal et remplaçants confondus).
 - En lecture seulement, sur le principal et chaque remplaçant : `uma` (nom de la carte, `null` si inconnue) et `lender`
   (nom du prêteur `name` et score de son parent partagé `parent_rank`, avec `source`, `status` `guide` et `date`,
@@ -331,7 +338,9 @@ conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
   partage aujourd'hui une autre carte que `card_id`). Ces deux blocs sont tolérés au retour et jamais stockés.
 - Remplaçant : `lender_id`, `lender_name`, `card_id`, `score`, `affinity` (entier de 0 à 999), `note`. `affinity` est
   une valeur saisie (résultat de `calc affinity` ou de `parent_search`), pas un calcul
-  de la lecture ; `parents.affinity` et le fait `borrowed_parent` du contrôle de deck portent sur le principal.
+  de la lecture. `parents.affinity` et le fait `borrowed_parent` du contrôle de deck portent sur le prêteur utilisé
+  (`chosen_lender_id`, sinon le principal) et le nomment ; sa lignée inconnue, ils le disent, sans reprendre le
+  principal.
 - Ces identifiants ne sont visibles que du compte qui les a saisis. Celui du compte de jeu du joueur n'est jamais
   enregistré.
 
@@ -409,8 +418,8 @@ Les faits, avec leur cas `notice` et leur source :
   n'est pas un skill propre). `notice` si c'est un skill propre verrouillé par l'éveil actuel. Source :
   `single_mode_hint_gain`, `available_skill_set.need_rank`, éveil du roster.
 - `keep_position` : skills de la règle de conservation dont la condition porte sur la position (`skills` : `terms`, les
-  termes concernés, par exemple `order_rate<=50`), toujours `info` ; absent s'il n'y en a pas. Source :
-  `skill_data`, noms de variables de la condition (statut : lecture des données).
+  termes concernés, par exemple `order_rate<=50`, et `in_all_cases`), toujours `info` ; absent s'il n'y en a pas.
+  Source : `skill_data`, noms de variables de la condition (statut : lecture des données).
 - `locked_skills` : skills propres dont le rang requis dépasse l'éveil du compte (`talent_level` ; 10 listés au plus,
   `total`) ; éveil inconnu si l'uma n'est pas dans le roster. `notice` dès un skill. Règle : disponible si
   `need_rank` est au plus l'éveil, 0 d'emblée (statut : lecture des données).
@@ -581,7 +590,7 @@ vétéran peut être rattaché à plusieurs runs. Réponse : `{"item": <rattache
   quand le référentiel est chargé (au moins un import) ; sans référentiel, il est accepté tel quel.
 - Un vétéran (rattachement, parent possédé) doit appartenir au compte, toujours.
 - Une carte du deck en source `owned` doit figurer dans le roster du compte (sinon : la déclarer `borrowed`).
-- Prêteurs : identifiants en chiffres seulement (texte de 1 à 20 chiffres), `chosen_lender_id` parmi le principal et
+- Prêteurs : identifiants en chiffres seulement (de 1 à 2^63 - 1), `chosen_lender_id` parmi le principal et
   les remplaçants. Visibles du seul compte qui les a saisis.
 
 ### Règle de conservation
@@ -795,7 +804,8 @@ Détails :
   `lineage` à `null` (inconnus, pas vides) et `scenario_id` à `null` s'il n'a pas été saisi.
 - `affinities` : runs des préparations rattachées à ce CM (`cm_id`) qui ont au moins un parent renseigné, dans
   l'ordre préparation, candidate, run : `preparation_id`, `preparation_title`, `candidate_id`, `run_id`, `kind`,
-  `label`, `card_id` (uma de la run), `owned_veteran_id`, `borrowed` (`lender_id`, `card_id`) et `affinity` (forme
+  `label`, `card_id` (uma de la run), `owned_veteran_id`, `borrowed` (`lender_id`, `card_id`,
+  `chosen_lender_id`) et `affinity` (forme
   de `parents.affinity`). Aucun appel réseau. Cible libre : rubrique vide avec une note.
 - `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
   (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles

@@ -534,7 +534,7 @@ function ParentDetails({ run }) {
           <AptitudeList aptitudes={owned.veteran.aptitudes} />
         </>
       )}
-      {affinity && <Affinity a={affinity} several={Boolean(borrowed?.alternates?.length)} />}
+      {affinity && <Affinity a={affinity} />}
     </Fold>
   );
 }
@@ -543,11 +543,11 @@ const BORROWED_SOURCES = { roster: 'lignée d\'un vétéran du roster', umamoe: 
 
 // Affinité du trio de la run : valeur exacte, ou fourchette avec le palier sûr ; source du parent emprunté et
 // ce qui manque (servis par l'API, rien n'est déduit ici).
-function Affinity({ a, several }) {
+function Affinity({ a }) {
   const src = a.borrowed_source;
   return (
     <>
-      <h3>Affinité{several ? ' avec le prêteur principal' : ''}</h3>
+      <h3>Affinité{a.lender ? ` : ${a.lender.label}` : ''}</h3>
       {a.available ? (
         <p>
           {a.exact

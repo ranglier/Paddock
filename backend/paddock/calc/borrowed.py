@@ -34,13 +34,13 @@ DECLARED_LABEL = "Parent décrit dans l'appel (saisie de Claude ou du joueur), n
 
 class UnresolvedParent(LookupError):
     """Aucune source ne connaît ce parent. player : phrase pour le joueur, le message reste technique (Claude)."""
-    player = ("Lignée de ce parent emprunté encore inconnue de Paddock : aucune vétérane du roster entraînée avec lui, "
-              "aucun relevé uma.moe utilisable. Claude peut faire ce relevé ; l'affinité sera alors calculée.")
+    player = ("Lignée du parent emprunté encore inconnue de Paddock, {who} : aucune vétérane du roster entraînée avec "
+              "lui, aucun relevé uma.moe utilisable. Claude peut faire ce relevé ; l'affinité sera alors calculée.")
 
 
 class SeveralParents(ValueError):
     """Le roster connaît plusieurs parents de ce prêteur et la carte n'est pas précisée."""
-    player = ("Plusieurs parents de ce prêteur sont connus dans le roster : l'uma du parent emprunté reste à préciser "
+    player = ("Plusieurs parents connus dans le roster, {who} : l'uma du parent emprunté reste à préciser "
               "dans la run.")
 
 
@@ -61,9 +61,9 @@ def lender_key(value: Any) -> str | None:
     if isinstance(value, bool):
         raise ValueError("borrowed.lender_id : identifiant de joueur en chiffres attendu")
     text = str(value).strip()
-    if not (text.isascii() and text.isdigit() and len(text) <= LENDER_MAX_DIGITS):
+    if not (text.isascii() and text.isdigit() and len(text) <= LENDER_MAX_DIGITS) or not 0 < int(text) < 2 ** 63:
         raise ValueError("borrowed.lender_id : identifiant de joueur en chiffres attendu")
-    return text
+    return str(int(text))
 
 
 def parse_spec(value: Any) -> dict[str, Any]:
@@ -348,16 +348,17 @@ def unavailable(reasons: list[str]) -> dict[str, Any]:
 
 
 def trio(conn: sqlite3.Connection, account_id: int, trainee_card_id: int, owned_veteran_id: int,
-         borrowed: dict[str, Any]) -> dict[str, Any]:
-    """Affinité courte d'un trio (uma, vétéran possédé, parent emprunté), sans aucun appel réseau. Parent non résolu :
-    missing porte une phrase pour le joueur (fiche de run), detail le message technique."""
+         borrowed: dict[str, Any], who: str = "prêteur désigné") -> dict[str, Any]:
+    """Affinité courte d'un trio (uma, vétéran possédé, parent emprunté), sans aucun appel réseau. Parent possédé
+    ou emprunté inutilisable : missing porte une phrase pour le joueur (fiche de run), detail le message technique.
+    who : le prêteur dont on parle."""
     from paddock.calc import affinity, loaders
     try:
         data = loaders.load_affinity(conn, account_id, {"trainee_card_id": trainee_card_id,
                                                         "parent1_id": owned_veteran_id,
                                                         "borrowed": {**borrowed, "fetch": False}})
-    except (UnresolvedParent, SeveralParents) as exc:
-        return {**unavailable([exc.player]), "detail": str(exc)}
+    except (UnresolvedParent, SeveralParents, loaders.OwnedParentError) as exc:
+        return {**unavailable([exc.player.format(who=who)]), "detail": str(exc)}
     except (LookupError, ValueError) as exc:
         return unavailable([str(exc)])
     data.pop("freshness", None)
@@ -378,6 +379,8 @@ def trio_with(conn: sqlite3.Connection, account_id: int, trainee_card_id: int, o
         owned = loaders.owned_parent(conn, account_id, owned_veteran_id, "parent_id")
         result = affinity.affinity_range(loaders.chara_of_card(conn, trainee_card_id), owned, parent,
                                          **loaders.affinity_reference(conn))
+    except loaders.OwnedParentError as exc:
+        return {**unavailable([exc.player]), "detail": str(exc)}
     except (LookupError, ValueError) as exc:
         return unavailable([str(exc)])
     return summary(result, provenance)

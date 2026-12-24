@@ -2,12 +2,13 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import {
-  buyList, conditionMarks, conditionText, lendersOf, readBought, runTitles, splitCardName, writeBought,
+  buyList, conditionMarks, conditionText, homePreps, lendersOf, readBought, runTitles, settledPreps, splitCardName,
+  writeBought,
 } from '../src/screens/runModel.js';
 import { setStorageAccount } from '../src/storage.js';
 
 const flags = (position = [], other = []) => ({ depends_on_position: position, depends_on_other_runner: other,
-  random_point: [] });
+  random_point: [], position_in_all_cases: position.length > 0, other_runner_in_all_cases: other.length > 0 });
 
 beforeEach(() => {
   const data = new Map();
@@ -27,6 +28,14 @@ test('prêteurs : le principal puis les remplaçants, un par ligne, le prêteur 
   assert.equal(rows[0].uma, 'Uma A');
   assert.equal(rows[1].uma, null);
   assert.equal(rows[1].note, 'si plein');
+});
+
+test('prêteurs : l\'affinité calculée va au prêteur utilisé, jamais au principal', () => {
+  const borrowed = { lender_id: '11', chosen_lender_id: '22', alternates: [{ lender_id: '22', affinity: 151 }] };
+  const lender = { lender_id: '22', role: 'alternate' };
+  const shown = (affinity) => lendersOf({ parents: { borrowed, affinity } }).map((r) => r.affinity);
+  assert.deepEqual(shown({ available: true, exact: true, value: 149, lender }), [null, '149']);
+  assert.deepEqual(shown({ available: false, missing: ['x'], lender }), [null, '151']);
 });
 
 test('prêteurs : une run enregistrée avant les champs structurés se complète par le relevé gardé', () => {
@@ -51,6 +60,9 @@ test('repères de condition : le fait seulement, rien si inconnu', () => {
   assert.deepEqual(conditionMarks({ flags: flags([], ['near_count']) }), ['dépend d\'une autre coureuse']);
   assert.deepEqual(conditionMarks({ flags: flags(['bashin_diff_behind'], ['bashin_diff_behind']) }),
     ['dépend de la position', 'dépend d\'une autre coureuse']);
+  assert.deepEqual(conditionMarks({ flags: { ...flags(['order_rate'], ['near_count']), position_in_all_cases: false,
+    other_runner_in_all_cases: false } }),
+  ['dépend de la position dans un des cas', 'dépend d\'une autre coureuse dans un des cas']);
   assert.deepEqual(conditionMarks({ flags: flags() }), []);
   assert.deepEqual(conditionMarks({ flags: null }), []);
   assert.deepEqual(conditionMarks({}), []);
@@ -87,6 +99,32 @@ test('coches : gardées par compte et par run', () => {
   assert.deepEqual(readBought(77), {});
   globalThis.window.localStorage.setItem('paddock:1:bought.77', '"abîmé"');
   assert.deepEqual(readBought(77), {});
+});
+
+test('coches : gardées en mémoire quand le stockage est refusé', () => {
+  const refuse = () => { throw new Error('stockage refusé'); };
+  globalThis.window = { localStorage: { getItem: refuse, setItem: refuse, removeItem: refuse } };
+  writeBought(90, { 2: true });
+  assert.deepEqual(readBought(90), { 2: true });
+  setStorageAccount(2);
+  assert.deepEqual(readBought(90), {});
+  setStorageAccount(1);
+  writeBought(90, {});
+  assert.deepEqual(readBought(90), {});
+});
+
+test('accueil : préparations montrées, celles qui ne le sont pas comptées', () => {
+  const list = (total, ...ids) => ({ total, items: ids.map((id) => ({ id })) });
+  assert.deepEqual(homePreps(list(7, 1, 2), list(3, 9)), { shown: [{ id: 1 }, { id: 2 }], hidden: 8 });
+  assert.deepEqual(homePreps(list(0), list(3, 9)), { shown: [{ id: 9 }], hidden: 2 });
+  assert.deepEqual(homePreps(list(0), list(0)), { shown: [], hidden: 0 });
+});
+
+test('accueil : une préparation illisible n\'empêche pas de montrer les autres', () => {
+  const error = new Error('panne');
+  assert.deepEqual(settledPreps([{ id: 1 }, { id: 2 }], [{ status: 'rejected', reason: error },
+    { status: 'fulfilled', value: { id: 2, title: 'B' } }]),
+  [{ prep: { id: 1 }, error }, { prep: { id: 2 }, tree: { id: 2, title: 'B' } }]);
 });
 
 test('titres : deux runs de même nom se distinguent, une run sans nom a son numéro', () => {

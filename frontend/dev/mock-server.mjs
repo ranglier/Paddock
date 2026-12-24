@@ -223,7 +223,7 @@ const attach = (runId, vid, label, note = '') => ({ run_id: runId, veteran_id: v
   label_text: { candidate: 'candidate', reserve: 'réserve', discarded: 'écarté' }[label], created_at: ago(1),
   updated_at: ago(1), veteran: vetSummary(vid) });
 // Faits d'un skill dans une run lue en entier (docs/fr/preparations.md, « Faits des skills »), conditions inventées.
-const CONDITIONS = { 80002: 'corner!=0&order_rate<=50', 80003: 'is_lastspurt==1&bashin_diff_behind<=1',
+const CONDITIONS = { 80002: 'corner!=0&order_rate<=50@is_lastspurt==1', 80003: 'is_lastspurt==1&bashin_diff_behind<=1',
   80004: 'near_count>=1' };
 const sk = (id) => {
   const condition = CONDITIONS[id] || 'phase==1';
@@ -231,6 +231,7 @@ const sk = (id) => {
   return { skill_id: id, name: skillName(id), need_skill_point: SKILLS.find((s) => s.id === id)?.need_skill_point,
     conditions: [{ precondition: null, condition }],
     flags: { depends_on_position: has('order_rate', 'bashin_diff_behind'),
+      position_in_all_cases: !condition.includes('@'), other_runner_in_all_cases: true,
       depends_on_other_runner: has('bashin_diff_behind', 'near_count'), random_point: [] } };
 };
 const RUN = {
@@ -308,7 +309,9 @@ const RUN = {
     { category: 'other', label: 'Reste des points', rank: 3, reason: '', skills: [sk(80001), sk(80004)] }],
   parents: { owned: { veteran_id: 101, veteran: vetSummary(101) },
     affinity: { available: true, exact: true, value: 158, min: 158, max: 158, symbol_certain: 'double cercle',
-      status_label: 'vérifié en jeu', missing: [], borrowed_source: { source: 'umamoe', date: '2026-12-19T05:00:00Z',
+      status_label: 'vérifié en jeu', missing: [], lender: { lender_id: '000000000002', name: 'Remplaçante inventée',
+        role: 'alternate', label: 'Remplaçante inventée (remplaçant utilisé)' },
+      borrowed_source: { source: 'umamoe', date: '2026-12-19T05:00:00Z',
         status_label: 'guide' } },
     borrowed: { lender_id: '000000000001', lender_name: 'Prêteur inventé', card_id: 900201,
       uma: { name: umaName(900201) }, score: 18000, chosen_lender_id: '000000000002',
@@ -411,9 +414,9 @@ const PREPS = EMPTY ? [] : [{
 }, { id: 2, title: 'Brouillon de démonstration', state: 'draft', state_label: 'brouillon', notes: '', revision: 1,
   created_at: ago(3), updated_at: ago(3), target: { cm_id: null, cm: null, description: {} },
   counts: { candidates: 0, runs: 0, veterans: 0 }, candidates: [], freshness: {} },
-{ id: 3, title: 'Équipe en doublon (démonstration)', state: 'in_progress', state_label: 'en cours', notes: '', revision: 1,
-  created_at: ago(2), updated_at: ago(2), target: { cm_id: null, cm: null, description: { surface: 'turf',
-    distance: 1600, distance_category: 'mile' } },
+{ id: 3, title: 'Équipe en doublon (démonstration)', state: 'in_progress', state_label: 'en cours',
+  notes: '', revision: 1, created_at: ago(2), updated_at: ago(2),
+  target: { cm_id: null, cm: null, description: { surface: 'turf', distance: 1600, distance_category: 'mile' } },
   counts: { candidates: 2, runs: 0, veterans: 0 }, candidates: [
     { id: 50, preparation_id: 3, card_id: 900101, uma: { name: umaName(900101), title: null }, owned: true,
       role: 'as', style: 'pace', position: 1, revision: 1, runs: [] },

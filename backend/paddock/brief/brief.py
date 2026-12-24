@@ -360,7 +360,9 @@ def knowledge_section(conn: sqlite3.Connection, account_id: int, target: Target,
 
 AFFINITIES_RULE = ("Runs des préparations rattachées à ce CM qui ont au moins un parent renseigné : affinité du trio "
                    "(uma de la run, parent possédé, parent emprunté), source du parent emprunté et ce qui manque. "
-                   "Lignée du roster ou relevé uma.moe déjà gardé seulement : aucun appel réseau ici.")
+                   "Parent emprunté : celui de chosen_lender_id s'il est renseigné, sinon du principal "
+                   "(affinity.lender). Lignée du roster ou relevé uma.moe déjà gardé seulement : aucun appel réseau "
+                   "ici.")
 
 
 def affinities_section(conn: sqlite3.Connection, account_id: int, target: Target,
@@ -393,7 +395,7 @@ def affinities_section(conn: sqlite3.Connection, account_id: int, target: Target
             "preparation_id": row["preparation_id"], "preparation_title": row["title"],
             "candidate_id": row["candidate_id"], "run_id": row["run_id"], "kind": row["kind"], "label": row["label"],
             "card_id": card, "owned_veteran_id": (parents.get("owned") or {}).get("veteran_id"),
-            "borrowed": {k: lent.get(k) for k in ("lender_id", "card_id")} if lent else None,
+            "borrowed": {k: lent.get(k) for k in ("lender_id", "card_id", "chosen_lender_id")} if lent else None,
             "affinity": reader.parents_affinity(card, parents),
         })
     return _paged(items, len(runs), offset, limit, rule=AFFINITIES_RULE)

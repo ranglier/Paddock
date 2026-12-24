@@ -7,9 +7,10 @@ import json
 from typing import Any
 from unittest import mock
 
-from paddock.core.mcp import RESULT_MAX
+from paddock.core import db
+from paddock.core.mcp import RESULT_MAX, _text_result
 from paddock.prep import model
-from tests.test_prep_support import PrepTestCase
+from tests.test_prep_support import PrepTestCase, account_export, custom_veteran
 
 POSITION_CONDITION = "running_style==2&phase_firsthalf_random==2&order_rate<=50"
 
@@ -34,7 +35,8 @@ class SkillFactsTest(PrepTestCase):
             "skill_id": 290001, "name": "Front Push", "note": "si l'indice tombe", "need_skill_point": 180,
             "conditions": [{"precondition": None, "condition": POSITION_CONDITION}],
             "flags": {"depends_on_position": ["order_rate"], "depends_on_other_runner": [],
-                      "random_point": ["phase_firsthalf_random"]}})
+                      "random_point": ["phase_firsthalf_random"], "position_in_all_cases": True,
+                      "other_runner_in_all_cases": False}})
         self.assertEqual((mile["need_skill_point"], mile["flags"]["depends_on_position"]), (110, []))
         self.assertIsNone(run["skills_trimmed"])
 
@@ -56,7 +58,7 @@ class SkillFactsTest(PrepTestCase):
         self.assertNotIn("skills_trimmed", run)
 
     def test_details_are_bounded(self) -> None:
-        with mock.patch.object(model, "SKILL_FACTS_BUDGET", 300):
+        with mock.patch.object(model, "SKILL_FACTS_BUDGET", 400):
             run = self.run_item()
         skills = [s for c in run["keep_rule"] for s in c.get("skills", [])]
         skills += [s for p in run["purchases"] for s in p["skills"]]
@@ -77,12 +79,53 @@ class SkillFactsTest(PrepTestCase):
         fact = next(f for f in run["deck_check"]["facts"] if f["code"] == "keep_position")
         self.assertEqual(fact["level"], "info")
         self.assertEqual(fact["skills"], [
-            {"skill_id": 290001, "name": "Front Push", "terms": ["order_rate<=50"]},
-            {"skill_id": 290007, "name": "Two Blocks", "terms": ["bashin_diff_behind<=1", "order==1"]}])
+            {"skill_id": 290001, "name": "Front Push", "terms": ["order_rate<=50"],
+             "in_all_cases": True},
+            {"skill_id": 290007, "name": "Two Blocks", "terms": ["bashin_diff_behind<=1", "order==1"],
+             "in_all_cases": True}])
         self.assertIn("Front Push (order_rate<=50)", fact["text"])
         self.assertIn("master.mdb", fact["source"])
         for word in ("fiable", "risqué", "attention"):
             self.assertNotIn(word, fact["text"].lower())
+
+    def set_condition(self, skill_id: int, condition: str) -> None:
+        with db.transaction(self.db_path) as conn:
+            conn.execute("UPDATE ref_skill_conditions SET condition = ? WHERE skill_id = ?", (condition, skill_id))
+
+    def test_position_in_one_branch_only_is_said(self) -> None:
+        self.set_condition(290001, "order_rate<=50@is_lastspurt==1")
+        run = self.change(keep_rule=[{"type": "skills_all", "skill_ids": [290001]}])
+        flags = run["keep_rule"][0]["skills"][0]["flags"]
+        self.assertEqual((flags["depends_on_position"], flags["position_in_all_cases"]), (["order_rate"], False))
+        fact = next(f for f in run["deck_check"]["facts"] if f["code"] == "keep_position")
+        self.assertFalse(fact["skills"][0]["in_all_cases"])
+        self.assertIn("Front Push (dans un des cas : order_rate<=50)", fact["text"])
+
+    def test_skill_without_active_condition_is_unknown(self) -> None:
+        with db.transaction(self.db_path) as conn:
+            conn.execute("UPDATE ref_skill_conditions SET retired_at = '2026-12-01T00:00:00Z' WHERE skill_id = 290001")
+        skill = self.run_item()["purchases"][0]["skills"][0]
+        self.assertEqual((skill["name"], skill["conditions"], skill["flags"]), ("Front Push", None, None))
+
+    def test_run_with_every_attachment_fits_the_connector(self) -> None:
+        long = "running_style==2&order_rate<=50&" * 8 + "phase==1"
+        for skill_id in range(290001, 290008):
+            self.set_condition(skill_id, long)
+        many = range(7000, 7000 + model.ATTACHED_MAX - 2)
+        self.import_roster(account_export([custom_veteran(i) for i in (5001, 5003, *many)]
+                                          + [custom_veteran(5002, card_id=900201)]))
+        for ident in many:
+            self.tool("prep_attach_veteran", {"run_id": self.ids["run"], "veteran_id": ident, "note": "x" * 40})
+        skills = [{"skill_id": s} for s in range(290001, 290008)]
+        alternates = [{"lender_id": str(1000 + n), "lender_name": "Factice", "note": "n" * 200}
+                      for n in range(model.ALTERNATES_MAX)]
+        run = self.change(purchases=[{"category": f"c{n}", "skills": skills} for n in range(12)], reasons="r" * 4000,
+                          parents={"borrowed": {"lender_id": "999", "alternates": alternates}})
+        self.assertEqual(run["veterans_total"], model.ATTACHED_MAX)
+        self.assertIsNotNone(run["skills_trimmed"])
+        whole = self.get(f"run:{self.ids['run']}")
+        self.assertLessEqual(len(_text_result(whole)["content"][0]["text"]), RESULT_MAX)
+        self.assertIsNotNone(run["keep_rule"][2]["skills"][0]["flags"])   # la règle passe d'abord
 
     def test_no_position_fact_without_such_skill(self) -> None:
         run = self.change(keep_rule=[{"type": "skills_all", "skill_ids": [290003]}])

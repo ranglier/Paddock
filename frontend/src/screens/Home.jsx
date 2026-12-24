@@ -7,7 +7,7 @@ import { Icon } from '../icons.jsx';
 import { EntityLink, usePins } from '../links.jsx';
 import { ErrorBox, Loading, PageHead, freshnessAt, useLoad } from '../ui.jsx';
 import { PREP_KIND, cardName, prepStateLabel, prepTitle } from './prepModel.js';
-import { runTitles } from './runModel.js';
+import { homePreps, runTitles, settledPreps } from './runModel.js';
 
 const PREPS_SHOWN = 5;
 const KIND_LABELS = { skill: 'skills', support_card: 'cartes support', uma: 'umas', factor: 'facteurs' };
@@ -71,16 +71,14 @@ function PrepNow({ tree }) {
 function CurrentPreps() {
   const load = useLoad(async () => {
     const byState = (state, limit) => bridge.list(PREP_KIND, { state, sort: 'updated_at' }, 0, limit);
-    let list = await byState('in_progress', PREPS_SHOWN);
-    if (!list.items?.length) list = await byState('draft', 1);
-    const items = list.items || [];
-    const trees = await Promise.all(items.map((p) => bridge.get(PREP_KIND, p.id)));
-    return { trees, others: (list.total || 0) - items.length };
+    const { shown, hidden } = homePreps(await byState('in_progress', PREPS_SHOWN), await byState('draft', 1));
+    const results = await Promise.allSettled(shown.map((p) => bridge.get(PREP_KIND, p.id)));
+    return { preps: settledPreps(shown, results), hidden };
   }, []);
   if (load.error) return <ErrorBox error={load.error} onRetry={load.reload} />;
   if (load.loading && !load.data) return <section className="panel"><Loading /></section>;
-  const { trees, others } = load.data;
-  if (!trees.length) {
+  const { preps, hidden } = load.data;
+  if (!preps.length) {
     return (
       <section className="panel prep-now" aria-labelledby="prep-title">
         <span className="eyebrow">Préparation</span>
@@ -92,8 +90,16 @@ function CurrentPreps() {
   }
   return (
     <>
-      {trees.map((tree) => <PrepNow key={tree.id} tree={tree} />)}
-      {others > 0 && <p className="muted small"><a href="#/preps">{others} autre(s) préparation(s)</a></p>}
+      {preps.map(({ prep, tree, error }) => (tree ? <PrepNow key={prep.id} tree={tree} /> : (
+        <section key={prep.id} className="panel prep-now" aria-label={prepTitle(prep)}>
+          <h2><a href={`#/preps/${prep.id}`}>{prepTitle(prep)}</a></h2>
+          <ErrorBox error={error} onRetry={load.reload} />
+        </section>
+      )))}
+      {hidden > 0 && (
+        <p className="all-preps"><a href="#/preps/all">Toutes les préparations</a>
+          <span className="muted small"> · {hidden} non affichée(s) ici</span></p>
+      )}
     </>
   );
 }

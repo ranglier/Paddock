@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from paddock.ref import queries
+from paddock.ref import conditions, queries
 from paddock.ref.importer import import_master
 from tests.support import DbTestCase
 from tests.test_ref_fixtures import master_data, write_master
@@ -46,6 +46,19 @@ class QueriesTest(DbTestCase):
         self.assertEqual([b["idx"] for b in double["conditions"]], [1, 2])
         self.assertEqual(double["condition_profile"]["style_required"], [1, 2])
         self.assertEqual(double["condition_profile"]["depends_on_other_runner"], ["bashin_diff_behind"])
+
+    def test_profile_says_whether_every_branch_depends(self) -> None:
+        def cases(*blocks):
+            out = conditions.profile(list(blocks))
+            return out["position_in_all_cases"], out["other_runner_in_all_cases"]
+        self.assertEqual(cases((None, "order_rate<=50@is_lastspurt==1")), (False, False))
+        self.assertEqual(cases((None, "order_rate<=50@order==1&near_count>=1")), (True, False))
+        self.assertEqual(cases(("near_count>=1", "order==1@phase==1")), (False, True))   # précondition : tous les cas
+        self.assertEqual(cases((None, "order==1"), (None, "phase==1")), (False, False))
+        self.assertEqual(cases((None, "phase==1")), (False, False))
+        self.assertEqual(cases(), (False, False))
+        self.assertEqual(conditions.profile([(None, "distance_diff_top_float<=5")])["depends_on_position"],
+                         ["distance_diff_top_float"])
 
     def test_inherited_unique_points_to_its_source(self) -> None:
         skill = queries.skill(self.db, 990011)

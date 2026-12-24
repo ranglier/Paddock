@@ -264,17 +264,20 @@ class DeckChecker:
         """Skills de la règle de conservation dont la condition porte sur la position ; None s'il n'y en a pas."""
         skills = []
         for skill_id in keep_skill_ids(keep_rule):
-            names = set((self.names.skill_condition(skill_id)["flags"] or {}).get("depends_on_position") or [])
+            flags = self.names.skill_condition(skill_id)["flags"] or {}
+            names = set(flags.get("depends_on_position") or [])
             if not names:
                 continue
             terms = [f"{t[0]}{t[1]}{t[2]}" for pre, cond in ref_queries.skill_blocks(self.conn, skill_id)
                      for branch in ref_conditions.effective_branches(pre, cond) for t in branch
                      if isinstance(t, tuple) and t[0] in names]
             skills.append({"skill_id": skill_id, "name": self.names.skill(skill_id),
-                           "terms": list(dict.fromkeys(terms))})
+                           "terms": list(dict.fromkeys(terms)), "in_all_cases": flags["position_in_all_cases"]})
         if not skills:
             return None
-        shown = ", ".join(f"{s['name'] or 'skill ' + str(s['skill_id'])} ({', '.join(s['terms'])})" for s in skills)
+        shown = ", ".join(f"{s['name'] or 'skill ' + str(s['skill_id'])} "
+                          f"({'' if s['in_all_cases'] else 'dans un des cas : '}{', '.join(s['terms'])})"
+                          for s in skills)
         return _fact("keep_position", False, "Skills de la règle de conservation dont la condition dépend de la "
                      f"position : {shown}", SRC_POSITION, skills=skills)
 
@@ -296,22 +299,23 @@ class DeckChecker:
     def borrowed_parent(self, lent: dict[str, Any] | None, category: str | None) -> dict[str, Any] | None:
         if not lent:
             return None
-        lender = lent.get("lender_id")
+        used = common.used_lender(lent)
+        lender, who = common.lender_number(used["lender_id"]), used["label"]
         row = None
         if lender:
             sql = ("SELECT a.trained_chara_id, a.position_id, a.card_id, v.created_at FROM roster_veteran_ancestors a "
                    "JOIN roster_veterans v ON v.account_id = a.account_id AND v.trained_chara_id = a.trained_chara_id "
                    "WHERE a.account_id = ? AND a.lender_viewer_id = ? AND a.position_id IN (10, 20)")
-            params: list[Any] = [self.account_id, int(lender)]
-            if lent.get("card_id") is not None:
+            params: list[Any] = [self.account_id, lender]
+            if used["card_id"] is not None:
                 sql += " AND a.card_id = ?"
-                params.append(lent["card_id"])
+                params.append(used["card_id"])
             row = self.conn.execute(sql + " ORDER BY v.created_at DESC, a.trained_chara_id DESC LIMIT 1",
                                     params).fetchone()
         target = DISTANCE_LABELS.get(category or "", None)
         if row is None:
-            return _fact("borrowed_parent", False, "Étincelle rose du parent emprunté inconnue (aucun vétéran du "
-                         "compte entraîné avec ce parent)", SRC_PARENT_UNKNOWN, state="unknown",
+            return _fact("borrowed_parent", False, f"Étincelle rose du parent emprunté inconnue, {who} : aucun "
+                         "vétéran du compte entraîné avec ce parent", SRC_PARENT_UNKNOWN, state="unknown", lender=who,
                          target_category=category, pink=None, observed_at=None)
         pink = []
         for (factor_id,) in self.conn.execute(
@@ -323,13 +327,13 @@ class DeckChecker:
                 pink.append({"factor_id": factor_id, "name": info["name"], "stars": info["rarity"],
                              "distance": PINK_DISTANCE_GROUPS.get(info["group_id"])})
         shown = ", ".join(f"{p['name']} {p['stars']}★" for p in pink) or "aucune"
-        base = {"target_category": category, "pink": pink, "observed_at": row["created_at"]}
+        base = {"lender": who, "target_category": category, "pink": pink, "observed_at": row["created_at"]}
         if category is None:
-            return _fact("borrowed_parent", False, f"Étincelle rose du parent emprunté : {shown} ; distance de la "
-                         "cible inconnue", SRC_PARENT_ROSTER, state="unknown_target", **base)
+            return _fact("borrowed_parent", False, f"Étincelle rose du parent emprunté, {who} : {shown} ; "
+                         "distance de la cible inconnue", SRC_PARENT_ROSTER, state="unknown_target", **base)
         match = any(p["distance"] == category for p in pink)
-        text = (f"Étincelle rose du parent emprunté : {shown} ; {'' if match else 'pas '}{target} (distance de la "
-                f"cible)")
+        text = (f"Étincelle rose du parent emprunté, {who} : {shown} ; {'' if match else 'pas '}{target} (distance "
+                "de la cible)")
         return _fact("borrowed_parent", not match, text, SRC_PARENT_ROSTER, state="match" if match else "other",
                      **base)
 
