@@ -51,6 +51,45 @@ export function conditionText(skill) {
   return (skill?.conditions || []).map((b) => (b.precondition ? `${b.precondition} puis ${b.condition}` : b.condition));
 }
 
+// Chaîne de l'unique (bloc unique_chain) : line, une ligne de faits ; au toucher, conditions brutes, skills comptés
+// (marks : repères) et notes. null si l'unique ne demande aucun déclenchement de skill.
+const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
+
+export function uniqueChain(chain) {
+  if (!chain) return null;
+  const counted = chain.counted_skills || [];
+  const skills = counted.map((s) => ({ id: s.skill_id, name: s.name, marks: [
+    s.position_dependent && (s.position_in_all_cases === false ? 'dépend de la position dans un des cas'
+      : 'dépend de la position'),
+    s.unverified && 'compte non établi'].filter(Boolean) }));
+  const parts = [];
+  if (chain.counter) {
+    const where = chain.in_all_cases === false ? ' dans un des cas' : '';
+    parts.push(`Unique : ${chain.counter === 'activate_count_heal'
+      ? plural(chain.needs, 'récupération demandée', 'récupérations demandées')
+      : plural(chain.needs, 'déclenchement de skill demandé', 'déclenchements de skills demandés')}${where}`);
+    parts.push(chain.planned === null ? 'nombre prévu non établi' : plural(chain.planned, 'prévue', 'prévues'));
+  } else parts.push('Unique : condition non lue en entier par l\'appli');
+  const position = chain.position_dependent_total ?? chain.position_dependent?.length ?? 0;
+  if (position) {
+    const partial = counted.filter((s) => s.position_dependent)
+      .every((s) => s.position_in_all_cases === false);
+    parts.push(`dont ${plural(position, 'dépend', 'dépendent')} de la position${partial ? ' dans un des cas' : ''}`);
+  }
+  const unsettled = counted.filter((s) => s.unverified).length;
+  if (unsettled) parts.push(`dont ${unsettled} au compte non établi`);
+  const chance = chain.wit_only_chance;
+  const notes = [
+    typeof chance === 'number' && `${plural(chain.needs, 'skill donné part', 'skills donnés partent tous')} dans `
+      + `${Math.round(chance * 100)} % des cas, au seul test de Wit (cible ${chain.wit_used}) : estimation, la `
+      + 'position n\'est pas prise en compte.',
+    chain.other_needs?.length && `Aussi demandé : ${chain.other_needs.join(', ')}.`,
+    chain.unparsed?.length && `Non lu : ${chain.unparsed.join(', ')}.`,
+    chain.unverified && `Non établi : ${chain.unverified}.`].filter(Boolean);
+  return { line: parts.join(', '), conditions: chain.conditions || [], skills, notes,
+    more: Math.max(0, (chain.planned || 0) - skills.length) };
+}
+
 // Achats dans l'ordre des rangs. why : raison de la catégorie et notes des skills, à replier.
 export function buyList(run) {
   const kept = new Set((run?.keep_rule || []).flatMap((c) => c.skill_ids || []));

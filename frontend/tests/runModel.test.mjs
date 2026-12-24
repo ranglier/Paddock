@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import {
   buyList, conditionMarks, conditionText, homePreps, lendersOf, readBought, runTitles, settledPreps, splitCardName,
-  writeBought,
+  uniqueChain, writeBought,
 } from '../src/screens/runModel.js';
 import { setStorageAccount } from '../src/storage.js';
 
@@ -66,6 +66,54 @@ test('repères de condition : le fait seulement, rien si inconnu', () => {
   assert.deepEqual(conditionMarks({ flags: flags() }), []);
   assert.deepEqual(conditionMarks({ flags: null }), []);
   assert.deepEqual(conditionMarks({}), []);
+});
+
+const chain = (changes = {}) => ({ unique: 'Unique A', counter: 'activate_count_heal', needs: 3, planned: 3, spare: 0,
+  counted_skills: [{ skill_id: 1, name: 'Un', position_dependent: true },
+    { skill_id: 2, name: 'Deux', position_dependent: false },
+    { skill_id: 3, name: 'Trois', position_dependent: false }],
+  position_dependent: ['Un'], wit_only_chance: 0.774, wit_used: 1100, status: 'heuristique', ignores: 'position',
+  conditions: ['activate_count_heal>=3'], ...changes });
+
+test('chaîne de l\'unique : une ligne de faits', () => {
+  assert.equal(uniqueChain(chain()).line,
+    'Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position');
+  assert.equal(uniqueChain(chain({ needs: 1, planned: 0, position_dependent: [] })).line,
+    'Unique : 1 récupération demandée, 0 prévue');
+  assert.equal(uniqueChain(chain({ planned: 40, position_dependent_total: 20 })).line,
+    'Unique : 3 récupérations demandées, 40 prévues, dont 20 dépendent de la position');
+  assert.equal(uniqueChain(chain({ in_all_cases: false, position_dependent: [] })).line,
+    'Unique : 3 récupérations demandées dans un des cas, 3 prévues');
+  const partial = { skill_id: 1, name: 'Un', position_dependent: true, position_in_all_cases: false };
+  assert.equal(uniqueChain(chain({ counted_skills: [partial, { skill_id: 2, name: 'Deux', unverified: true }] })).line,
+    'Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position dans un des cas, '
+      + 'dont 1 au compte non établi');
+  assert.equal(uniqueChain(null), null);
+  assert.equal(uniqueChain(undefined), null);
+});
+
+test('chaîne de l\'unique : autre compteur ou condition non lue, dit tel quel', () => {
+  const empty = { planned: null, counted_skills: [], position_dependent: [] };
+  assert.equal(uniqueChain(chain({ counter: 'activate_count_middle', needs: 1, ...empty })).line,
+    'Unique : 1 déclenchement de skill demandé, nombre prévu non établi');
+  assert.equal(uniqueChain(chain({ counter: null, needs: null, ...empty, unparsed: ['x==1'] })).line,
+    'Unique : condition non lue en entier par l\'appli');
+});
+
+test('chaîne de l\'unique : détail des skills et de la chance', () => {
+  const out = uniqueChain(chain({ counted_skills: [
+    { skill_id: 1, name: 'Un', position_dependent: true, position_in_all_cases: false, unverified: true },
+    { skill_id: 2, name: 'Deux', position_dependent: false }], planned: 14,
+  other_needs: ['activate_count_start>=1'], unparsed: ['x==1'], unverified: 'effet mixte : Un' }));
+  assert.deepEqual(out.skills, [{ id: 1, name: 'Un', marks: ['dépend de la position dans un des cas',
+    'compte non établi'] }, { id: 2, name: 'Deux', marks: [] }]);
+  assert.equal(out.more, 12);
+  assert.deepEqual(out.conditions, ['activate_count_heal>=3']);
+  assert.deepEqual(out.notes, [
+    '3 skills donnés partent tous dans 77 % des cas, au seul test de Wit (cible 1100) : estimation, la position '
+      + 'n\'est pas prise en compte.',
+    'Aussi demandé : activate_count_start>=1.', 'Non lu : x==1.', 'Non établi : effet mixte : Un.']);
+  assert.deepEqual(uniqueChain(chain({ wit_only_chance: null })).notes, []);
 });
 
 test('condition lisible : précondition et blocs, tels que servis', () => {

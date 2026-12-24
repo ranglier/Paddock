@@ -220,6 +220,11 @@ cas » quand une branche de la condition s'en passe (même libellé sur la fiche
 points, sans couleur ni pictogramme ; au toucher, la condition brute et le lien vers la fiche du skill. C'est le fait
 servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si le serveur ne le donne pas.
 
+Unique qui dépend de skills déclenchés : une ligne en haut de « Acheter les skills » (`UniqueChain`, bloc
+`unique_chain`) : « Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position ». Au toucher :
+condition brute, skills comptés, chance au seul test de Wit et ce qui n'est pas établi. Même habillage que le repère de
+condition, sans couleur ; rien si l'unique ne demande aucun déclenchement.
+
 Coches : `bought.<run>` de `storage.js`, par compte et par run, rangées par identifiant de skill ; gardées après
 rechargement (le temps de la page si le navigateur refuse d'écrire), jamais envoyées ; « Effacer les coches », en tête
 de la liste avec le compte, les retire.

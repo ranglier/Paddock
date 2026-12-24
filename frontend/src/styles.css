@@ -907,6 +907,9 @@ button.link-button { min-height: var(--tap); padding: 0; margin: 0; border: 0; b
   text-underline-offset: 3px; }
 .cond-mark > summary::-webkit-details-marker { display: none; }
 .cond-mark > summary::after { content: ''; position: absolute; inset: -4px 0 -8px; }
+/* Chaîne de l'unique, en tête de « Acheter les skills » : même repère, taille de texte courante, retour à la ligne. */
+.unique-chain { margin: 4px 0 12px; }
+.unique-chain > summary { min-height: var(--tap); font-size: 15px; color: var(--text); }
 .checks.buys .cond-mark { margin: -8px 0 4px 34px; }
 
 /* --- Relevés de course (RaceViews.jsx) : lignes « face au peloton » et entrées dépliables ------------------------ */
