@@ -12,8 +12,8 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
-from paddock.core.toolkit import Kind, Sort, SortChoice, ToolContext, ToolError, clamp_limit, register_kind, \
-    sql_order
+from paddock.core.toolkit import Kind, Sort, SortChoice, ToolContext, ToolError, clamp_limit, \
+    register_guide_section, register_kind, sql_order
 from paddock.ref import queries
 
 ACTIVE = "retired_at IS NULL"
@@ -226,6 +226,9 @@ def skill_get(ctx: ToolContext, ident: Any) -> dict[str, Any]:
     data["own_skill_of"] = queries.umas_with_skill(ctx.conn, number)
     data["unique_of"] = queries.umas_with_unique(ctx.conn, number)
     data["hint_from"] = queries.cards_giving_hint(ctx.conn, number)
+    meta = queries.event_skills_meta(ctx.conn)
+    data["event_from"] = {**meta, "cards": queries.cards_with_event_skill(ctx.conn, number)
+                          if meta["state"] == "fetched" else None}
     data["freshness"] = freshness(ctx)
     return data
 
@@ -417,8 +420,9 @@ def scenario_list(ctx: ToolContext, filters: dict[str, Any], offset: int, limit:
 REF_KINDS: dict[str, Kind] = {
     k.name: k for k in (
         Kind("skill", "ref", "Skill du jeu : nom, description, rareté, coût, conditions, effets lisibles, classe "
-             "factuelle de la condition, umas qui l'ont en propre ou en unique, cartes qui le donnent en indice. "
-             "get accepte l'identifiant ou le nom exact.", skill_list, skill_get,
+             "factuelle de la condition, umas qui l'ont en propre ou en unique, cartes qui le donnent en indice, "
+             "cartes dont un événement peut le donner en indice (event_from, source GameTora). get accepte "
+             "l'identifiant ou le nom exact.", skill_list, skill_get,
              _search("skill", "ref_skills", "t.name", "t.description", ("rarity",)), SKILL_FILTERS),
         Kind("uma", "ref", "Carte d'uma (tenue) : aptitudes de base, skills propres et rang requis, skill unique "
              "et sa condition, stats par rareté. list : owned = étoiles et éveil si le compte la possède, sinon "
@@ -428,7 +432,8 @@ REF_KINDS: dict[str, Kind] = {
              character_list, _get("character", queries.character),
              _search("character", "ref_characters", "t.name", "NULL"), CHARACTER_FILTERS),
         Kind("support_card", "ref", "Carte support : type, rareté, paliers bruts d'effets (sans interpolation), "
-             "effet unique, indices de skills ; list avec style/distance/surface donne la part d'indices "
+             "effet unique, indices de skills, skills que ses événements peuvent donner en indice (event_skills, "
+             "source GameTora) ; list avec style/distance/surface donne la part d'indices "
              "compatibles ; owned = limit breaks et niveau si le compte la possède, sinon null.",
              support_card_list, _get("support_card", queries.support_card),
              _search("support_card", "ref_support_cards", "t.name", "t.type_label",
@@ -461,3 +466,17 @@ REF_SORTS: dict[str, tuple[Sort, ...]] = {
 
 for _name, _kind in REF_KINDS.items():
     REF_KINDS[_name] = register_kind(replace(_kind, freshness=freshness, sorts=REF_SORTS[_name]))
+
+register_guide_section("Skills d'événements des cartes support", """\
+Les événements d'une carte support peuvent donner des skills en indice, que master.mdb ne relie pas à la carte. Source :
+jeu de données public de GameTora, relevé par l'instance ; statut guide, non vérifié en jeu ; citer la source et la date
+(read_at : lecture des données ; checked_at : dernière vérification).
+- get support_card : event_skills (skills, même règle de compatibilité que hints) ; get skill : event_from (cards) ;
+  cm_brief, rubrique supports : event_skills {total, compatible} par carte ; get run:<id> : event_hints (skills de la
+  règle et des achats, avec les cartes du deck) et, dans deck_check, event_cards de chaque fait keep_skill.
+- state not_fetched (non renseigné) : le relevé n'a jamais abouti, listes à null. Le dire ; ne pas conclure à une
+  absence.
+- Dire « peut donner » ou « indice possible par événement », jamais « donne » : une chaîne d'événements peut ne pas
+  aller au bout, et le skill reste à acheter. Le détail par événement (choix, tirage) n'est pas connu de Paddock.
+- source_field : champ de GameTora qui a servi. event_skills_en est lu comme la liste du serveur Global : hypothèse non
+  vérifiée.""")

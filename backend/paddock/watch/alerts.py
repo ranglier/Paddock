@@ -15,6 +15,7 @@ KIND_LABELS = {
     "game_version_changed": "Version du jeu changée",
     "reference_changed": "Référentiel modifié",
     "reference_doc_changed": "Document de référence modifié",
+    "event_skills_failed": "Relevé des skills d'événements en échec",
 }
 
 
