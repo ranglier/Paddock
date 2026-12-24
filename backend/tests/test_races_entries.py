@@ -101,6 +101,26 @@ class WriteTest(RaceTestCase):
             self.tool("entry_update", {"id": entry["id"], "base_revision": 3, "changes": {"races": []}})
         self.assertEqual(self.get(f"entry:{entry['id']}")["item"]["races_total"], 1)
 
+    def test_null_lists_never_erase(self) -> None:
+        entry = self.create(self.prep(), **full_args())
+        for key in ("races", "opponents"):
+            with self.assertRaisesRegex(ToolError, rf"{key} : .*liste vide \[\] pour vider, ou ne pas envoyer"):
+                self.tool("entry_update", {"id": entry["id"], "base_revision": 1, "changes": {key: None}})
+        self.assertEqual(self.get(f"entry:{entry['id']}")["item"], entry)
+        out = self.tool("entry_update", {"id": entry["id"], "base_revision": 1, "changes": {"opponents": []}})
+        self.assertEqual((out["entry"]["opponents_total"], out["entry"]["races_total"]), (0, 3))
+
+    def test_same_date_and_label_is_reported_not_refused(self) -> None:
+        prep_id = self.prep()
+        args = {"preparation_id": prep_id, "date": "2026-12-01", "label": "Manche 1", "source": "video"}
+        first = self.tool("entry_create", args)
+        self.assertIsNone(first["warning"])
+        again = self.tool("entry_create", {**args, "label": " manche 1 "})
+        self.assertIn(f"entry:{first['entry']['id']}", again["warning"])
+        self.assertIn("même date", again["warning"])
+        self.assertIsNone(self.tool("entry_create", {**args, "label": "manche 2"})["warning"])
+        self.assertIsNone(self.tool("entry_create", {**args, "preparation_id": self.prep("Autre")})["warning"])
+
     def test_remove(self) -> None:
         prep_id = self.prep()
         entry = self.create(prep_id, **full_args())
@@ -145,6 +165,17 @@ class OutcomeTest(RaceTestCase):
             with self.assertRaisesRegex(ToolError, message, msg=str(race)):
                 self.won(race, opponents)
         self.assertEqual(self.count("race_entries"), 0)   # refus : rien n'est écrit
+
+
+    def test_new_sheets_are_checked_against_stored_races(self) -> None:
+        entry = self.create(self.prep(), races=[{"number": 1, "won": True}])
+        with self.assertRaisesRegex(ToolError, "course 1, won"):
+            self.tool("entry_update", {"id": entry["id"], "base_revision": 1, "changes": {
+                "opponents": [sheet(race=1, place=1)]}})
+        self.assertEqual(self.get(f"entry:{entry['id']}")["item"], entry)
+        out = self.tool("entry_update", {"id": entry["id"], "base_revision": 1, "changes": {
+            "races": [{"number": 1}], "opponents": [sheet(race=1, place=1)]}})
+        self.assertFalse(out["entry"]["races"][0]["won"])
 
 
 class ValidationTest(RaceTestCase):
@@ -216,6 +247,19 @@ class ValidationTest(RaceTestCase):
         columns = {r["name"] for t in TABLES for r in self.conn().execute(f"PRAGMA table_info({t})")}
         self.assertFalse([c for c in columns if "player" in c or "name" in c or "viewer" in c])
 
+    def test_grouped_player_numbers_are_refused(self) -> None:
+        prep_id = self.prep()
+        refused = ("123 456 789 012", "123,456,789,012", "123-456-789", "123.456.789", "123\u202f456\u202f789\u202f012",
+                   "contre le joueur 2 123 456 789 012.", "id 123456789")
+        accepted = ("2026-12-19 14000", "temps 2:01.3, score 14 000", "1200 800 900 640 600", "800 700 900 640 500",
+                    "Guts 821 999 775", "821 / 999 / 775 / 640", "score 1 234 567", "19-12-2026")
+        for field in ("label", "note"):
+            for text in refused:
+                with self.assertRaisesRegex(ToolError, "identifiant de joueur", msg=text):
+                    self.create(prep_id, **{field: text})
+            for text in accepted:
+                self.assertEqual(self.create(prep_id, **{field: text})[field], text)
+
     def test_limits_are_announced(self) -> None:
         prep_id = self.prep()
         with self.assertRaisesRegex(ToolError, "5 courses au plus par entrée"):
@@ -246,6 +290,7 @@ class ReadTest(RaceTestCase):
         item = self.tool("entry_list", {"preparation_id": prep_id, "detail": False})["items"][0]
         self.assertNotIn("races", item)
         self.assertNotIn("opponents", item)
+        self.assertNotIn("note", item)
         self.assertEqual((item["wins"], item["races_known"], item["opponents_total"]), (1, 2, 2))
         node = self.get(f"entry:{entry['id']}")
         self.assertEqual((node["node"], node["item"]), ("entry", entry))
@@ -274,6 +319,9 @@ class ReadTest(RaceTestCase):
 
 
 class IsolationTest(RaceTestCase):
+    def test_prep_remove_says_what_it_destroys(self) -> None:
+        self.assertIn("relevés de course", toolkit.TOOLS["prep_remove"].description)
+
     def test_other_account_cannot_read_or_write(self) -> None:
         prep_id = self.prep()
         entry = self.create(prep_id, **full_args())
@@ -334,6 +382,26 @@ class CapturedVeteranTest(RaceTestCase):
         self.assertEqual(self.runner(), (None, 2))
         item = self.get(f"entry:{self.entry['id']}")["item"]
         self.assertEqual(item["races"][0]["team"][0]["card_id"], self.entry["races"][0]["team"][0]["card_id"])
+
+    def test_corrected_capture_corrects_its_races(self) -> None:
+        prep_id = self.prep()
+        won = self.create(prep_id, races=[{"number": 1, "winner_card_id": 900101, "team": [
+            {"veteran_id": self.capture_id, "place": 1}]}])
+        self.tool("capture_update", {"id": self.capture_id, "base_revision": 1, "rank_score": 12001})
+        self.assertEqual(self.runner(), (self.capture_id, 1))    # carte inchangée : entrée intacte
+        self.tool("capture_update", {"id": self.capture_id, "base_revision": 2, "card_id": 900201})
+        item = self.get(f"entry:{won['id']}")["item"]
+        race = item["races"][0]
+        self.assertEqual((item["revision"], race["team"][0]["card_id"], race["winner_card_id"]), (2, 900201, 900201))
+        again = self.tool("entry_update", {"id": won["id"], "base_revision": 2, "changes": {"races": item["races"]}})
+        self.assertEqual(again["entry"]["races"], item["races"])
+
+    def test_confirmed_capture_takes_the_real_card(self) -> None:
+        with db.transaction(self.db_path) as conn:
+            from paddock.roster import captures
+            captures.merge(conn, self.account_id, self.capture_id, 5002)
+        team = self.get(f"entry:{self.entry['id']}")["item"]["races"][0]["team"]
+        self.assertEqual((team[0]["veteran_id"], team[0]["card_id"]), (5002, 900201))
 
     def test_import_keeps_real_veterans(self) -> None:
         entry = self.create(self.prep(), races=[{"number": 1, "team": [{"veteran_id": 5001}]}])

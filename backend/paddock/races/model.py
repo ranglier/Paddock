@@ -45,7 +45,12 @@ SKILL_READ = ("name",)
 
 IDENTITY_KEY = re.compile(r"name|nom|player|joueu|trainer|dresseu|viewer|friend|account|compte|lender|user|owner|"
                           r"pseudo", re.IGNORECASE)
-IDENTITY_NUMBER = re.compile(r"\d{9,}")     # un identifiant de joueur est une longue suite de chiffres
+# Un identifiant de joueur est une longue suite de chiffres, d'un bloc ou par groupes de trois : quatre groupes isolés
+# (une suite de stats en a trois, cinq, ou un nombre à quatre chiffres), ou trois groupes collés par un signe.
+IDENTITY_NUMBER = re.compile(r"\d{9,}"
+                             r"|(?<!\d)(?<!\d{3}[ \u00a0\u202f])\d{3}(?:[ \u00a0\u202f.,-]\d{3}){3}"
+                             r"(?![ \u00a0\u202f]?\d)"
+                             r"|(?<!\d)\d{3}(?:[.,-]\d{3}){2,3}(?!\d)")
 TIME = re.compile(r"(\d{1,2}):([0-5]\d)(?:[.,](\d{1,3}))?")
 RANK = re.compile(r"[A-Z]{1,3}\d{0,2}\+?")
 
@@ -79,7 +84,8 @@ def _list(value: Any, where: str, maximum: int, what: str) -> list[Any]:
 def _free_text(value: Any, field: str, limit: int) -> str:
     text = common.text(value, field, limit)
     if IDENTITY_NUMBER.search(text):
-        raise ToolError(f"{field} : retirer la longue suite de chiffres, un identifiant de joueur n'est jamais stocké")
+        raise ToolError(f"{field} : retirer la longue suite de chiffres, un identifiant de joueur n'est jamais stocké "
+                        "(des stats vont dans stats, ou s'écrivent séparées par « / »)")
     return text
 
 
@@ -269,13 +275,18 @@ def _check_story(entry: dict[str, Any]) -> None:
                             f"placée première (carte {first['card_id']})")
 
 
-def _check_won(races: list[dict[str, Any]], opponents: list[dict[str, Any]]) -> None:
-    """won déclaré dans l'appel face aux places relevées."""
-    for race in races:
+def _check_won(conn: sqlite3.Connection, account_id: int, entry_id: int, entry: dict[str, Any]) -> None:
+    """Résultat déclaré de chaque course enregistrée face aux places relevées, que l'appel ait envoyé les courses, les
+    fiches ou les deux."""
+    declared = {r["number"]: r["team_won"] for r in conn.execute(
+        "SELECT number, team_won FROM race_results WHERE entry_id = ? AND account_id = ?", (entry_id, account_id))}
+    for race in entry["races"]:
+        number = race["number"]
         read = outcome(None, [r["place"] for r in race["team"]],
-                       [o["place"] for o in opponents if o["race"] == race["number"]])
-        if race["team_won"] is not None and read is not None and bool(race["team_won"]) != read:
-            raise ToolError(f"course {race['number']}, won : contredit par les places relevées")
+                       [o["place"] for o in entry["opponents"] if o["race"] == number])
+        if declared[number] is not None and read is not None and bool(declared[number]) != read:
+            raise ToolError(f"course {number}, won : contredit par les places relevées (corriger won dans races, ou "
+                            "la place dans opponents)")
 
 
 # --- Écriture ----------------------------------------------------------------------------------------------
@@ -311,18 +322,29 @@ def _write_children(conn: sqlite3.Connection, account_id: int, entry_id: int, fi
     """Remplace en entier les listes fournies (races, opponents), puis contrôle l'entrée telle qu'enregistrée : une
     contradiction lève ToolError et la transaction annule tout."""
     check = Validator(conn, account_id, kept)
-    races = check.races(fields["races"]) if "races" in fields else []
     if "races" in fields:
-        _write_races(conn, account_id, entry_id, races)
+        _write_races(conn, account_id, entry_id, check.races(fields["races"]))
     if "opponents" in fields:
         _write_opponents(conn, account_id, entry_id, check.opponents(fields["opponents"]))
     entry = Reader(conn, account_id).entry(entry_row(conn, account_id, entry_id))
     _check_story(entry)
-    _check_won(races, entry["opponents"])
+    _check_won(conn, account_id, entry_id, entry)
 
 
-def create(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> tuple[int, int]:
-    """Écrit une entrée complète ; renvoie (entrée, préparation)."""
+def _same_entry(conn: sqlite3.Connection, account_id: int, prep_id: int, values: dict[str, Any]) -> str | None:
+    """Avertissement si la préparation a déjà une entrée de même date et même étiquette (casse ignorée)."""
+    label = values.get("label", "").casefold()
+    same = [r["id"] for r in conn.execute("SELECT id, label FROM race_entries WHERE preparation_id = ? AND "
+                                          "account_id = ? AND held_on = ? ORDER BY id",
+                                          (prep_id, account_id, values["held_on"])) if r["label"].casefold() == label]
+    if not same:
+        return None
+    return (f"Déjà dans cette préparation, même date et même étiquette : {', '.join(f'entry:{i}' for i in same)}. "
+            "Si c'est la même manche, supprimer l'une des deux (entry_remove) : ses fiches compteraient deux fois")
+
+
+def create(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> tuple[int, int, str | None]:
+    """Écrit une entrée complète ; renvoie (entrée, préparation, avertissement de doublon)."""
     args = _fields(args, ("preparation_id", *ENTRY_FIELDS), "entry_create")
     prep_id = prep_model.prep_row(conn, account_id, args.get("preparation_id"))["id"]
     count = conn.execute("SELECT COUNT(*) FROM race_entries WHERE preparation_id = ? AND account_id = ?",
@@ -330,9 +352,10 @@ def create(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> t
     if count >= ENTRIES_MAX:
         raise ToolError(f"{ENTRIES_MAX} entrées au plus par préparation")
     values = _head({"date": None, "source": None, **args})
+    warning = _same_entry(conn, account_id, prep_id, values)
     entry_id = db.insert(conn, "race_entries", {"account_id": account_id, "preparation_id": prep_id, **values})
     _write_children(conn, account_id, entry_id, args)
-    return entry_id, prep_id
+    return entry_id, prep_id, warning
 
 
 def _kept(conn: sqlite3.Connection, entry: dict[str, Any]) -> dict[str, set[int]]:
@@ -352,6 +375,10 @@ def update(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> t
     if not isinstance(changes, dict) or not changes:
         raise ToolError("changes : au moins un champ à modifier")
     changes = _fields(changes, ENTRY_FIELDS, "changes")
+    for key in ("races", "opponents"):
+        if key in changes and changes[key] is None:
+            raise ToolError(f"{key} : null refusé ; liste vide [] pour vider, ou ne pas envoyer le champ pour ne rien "
+                            "changer")
     values = _head(changes)
     sets = "".join(f"{k} = ?, " for k in values)
     conn.execute(f"UPDATE race_entries SET {sets}revision = revision + 1, updated_at = {prep_model.NOW} "
@@ -415,7 +442,7 @@ class Reader:
                 "winner_style": row["winner_style"], "time": time_text(row["time_ms"]), "team": team}
 
     def entry(self, row: sqlite3.Row, detail: bool = True) -> dict[str, Any]:
-        """Entrée ; detail faux : ses comptes seulement. races_known : courses dont le résultat est relevé."""
+        """Entrée ; detail faux : ses comptes seulement, sans la note. races_known : courses au résultat relevé."""
         opponents = [self._opponent(o) for o in self._rows("race_opponents", "entry_id", row["id"])]
         races = [self._race(r, opponents) for r in self._rows("race_results", "entry_id", row["id"], "number")]
         out = {"id": row["id"], "preparation_id": row["preparation_id"], "date": row["held_on"],
@@ -424,7 +451,10 @@ class Reader:
                "created_at": row["created_at"], "updated_at": row["updated_at"], "races_total": len(races),
                "races_known": sum(r["won"] is not None for r in races), "wins": sum(r["won"] is True for r in races),
                "opponents_total": len(opponents)}
-        return {**out, "races": races, "opponents": opponents} if detail else out
+        if not detail:
+            del out["note"]
+            return out
+        return {**out, "races": races, "opponents": opponents}
 
     def entries(self, prep_id: int, offset: int, limit: int, detail: bool) -> dict[str, Any]:
         """Entrées d'une préparation, la plus récente d'abord ; coupées avant LIST_BUDGET caractères."""

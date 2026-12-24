@@ -193,7 +193,8 @@ register_tool(Tool(
 ))
 register_tool(Tool(
     name="prep_remove",
-    description="Supprime un nœud et ses descendants (préparation : candidates, runs et rattachements). "
+    description="Supprime un nœud et ses descendants (préparation : candidates, runs et rattachements, et aussi ses "
+                "relevés de course : entrées, courses et fiches adverses, qui ne se réimportent pas). "
                 "base_revision obligatoire. Les vétérans eux-mêmes ne sont pas touchés.",
     input_schema={"type": "object", "required": ["node", "id", "base_revision"], "additionalProperties": False,
                   "properties": {"node": NODE_SCHEMA, "id": ID, "base_revision": REVISION}},

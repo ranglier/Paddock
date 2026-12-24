@@ -107,6 +107,25 @@ class FieldTest(RaceTestCase):
         blank = self.tool("prep_create", {"title": "Sans cible"})["preparation"]["id"]
         self.assertIsNone(self.get(f"run:{self.run_of(blank)}")["opponents"])
 
+    def test_same_distance_comes_before_a_later_date(self) -> None:
+        exact = self.prep("Même distance", surface="turf", distance=2000)
+        self.create(exact, date="2026-10-01", opponents=[sheet(500)])
+        self.create(self.prep("Plus récente", surface="turf", distance=2400), date="2026-12-09",
+                    opponents=[sheet(800)])
+        got = self.get(f"run:{self.run_of(self.prep('Nouvelle'))}")["opponents"]
+        self.assertEqual((got["preparation_id"], got["note"]), (exact, "autre préparation, même distance"))
+
+    def test_own_unusable_sheets_are_still_counted(self) -> None:
+        prep_id = self.prep("Nouvelle")
+        run_id = self.run_of(prep_id)
+        self.create(prep_id, opponents=[sheet(100, role="debuffer"), sheet()])
+        alone = self.get(f"run:{run_id}")["opponents"]
+        self.assertEqual((alone["count"], alone["by_role_excluded"], alone["without_stats"]), (0, {"debuffer": 1}, 1))
+        self.create(self.prep("Autre"), opponents=[sheet(700)])
+        got = self.get(f"run:{run_id}")["opponents"]
+        self.assertEqual((got["same_preparation"], got["count"], got["by_role_excluded"]), (False, 1, {"debuffer": 0}))
+        self.assertEqual(got["own_unusable"], {"debuffer": 1, "without_stats": 1})
+
     def test_long_titles_stay_short(self) -> None:
         prep_id = self.prep("Coupe " + "longue " * 27)
         self.create(prep_id, opponents=twelve_sheets())

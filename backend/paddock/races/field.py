@@ -104,12 +104,32 @@ def of_target(conn: sqlite3.Connection, account_id: int, target: Any,
 
 
 def for_run(conn: sqlite3.Connection, account_id: int, preparation_id: int) -> dict[str, Any] | None:
-    """Bloc servi avec une run : fiches de sa préparation ; à défaut, celles de la préparation du compte de même
-    surface et même catégorie de distance dont l'entrée est la plus récente, ce que note dit. None sinon."""
+    """Bloc servi avec une run : fiches de sa préparation ; si aucune n'est utilisable, celles d'une autre préparation
+    du compte de même surface et même catégorie de distance (même distance d'abord, puis entrée la plus récente), ce
+    que note dit, avec le décompte des fiches propres écartées. None sans aucune fiche."""
     own = of_preparation(conn, account_id, preparation_id)
     if own["count"]:
         return own
+    unusable = {"debuffer": own["by_role_excluded"]["debuffer"], "without_stats": own.get("without_stats", 0)}
+    has_own = any(unusable.values())
     here = Target(conn, account_id, prep_model.prep_row(conn, account_id, preparation_id))
+    found = _nearest(conn, account_id, preparation_id, here)
+    if found is None:
+        return own if has_own else None
+    other_id, distance = found
+    if here.distance and here.distance == distance:
+        note = "autre préparation, même distance"
+    elif here.distance and distance:
+        note = "autre préparation, autre distance : ordre de grandeur seulement"
+    else:
+        note = "autre préparation, distance non renseignée : ordre de grandeur seulement"
+    out = {**of_preparation(conn, account_id, other_id), "same_preparation": False, "note": note}
+    return {**out, "own_unusable": unusable} if has_own else out
+
+
+def _nearest(conn: sqlite3.Connection, account_id: int, preparation_id: int,
+             here: Target) -> tuple[int, int | None] | None:
+    """Autre préparation à fiches utilisables, de même surface et même catégorie : (identifiant, distance)."""
     if None in here.key.values():
         return None
     others = conn.execute(
@@ -117,15 +137,12 @@ def for_run(conn: sqlite3.Connection, account_id: int, preparation_id: int) -> d
         f"WHERE o.account_id = ? AND e.account_id = ? AND e.preparation_id <> ? AND o.role <> 'debuffer' "
         f"AND {HAS_STATS} GROUP BY e.preparation_id ORDER BY MAX(e.held_on) DESC, e.preparation_id DESC",
         (account_id, account_id, preparation_id)).fetchall()
+    latest = None
     for row in others:
         there = Target(conn, account_id, prep_model.prep_row(conn, account_id, row["preparation_id"]))
         if there.key != here.key:
             continue
-        if here.distance and here.distance == there.distance:
-            note = "autre préparation, même distance"
-        elif here.distance and there.distance:
-            note = "autre préparation, autre distance : ordre de grandeur seulement"
-        else:
-            note = "autre préparation, distance non renseignée : ordre de grandeur seulement"
-        return {**of_preparation(conn, account_id, row["preparation_id"]), "same_preparation": False, "note": note}
-    return None
+        if here.distance and there.distance == here.distance:
+            return row["preparation_id"], there.distance
+        latest = latest or (row["preparation_id"], there.distance)
+    return latest

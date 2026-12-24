@@ -444,7 +444,11 @@ def update(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> d
     problem = _duplicate(conn, account_id, _sig_of_values(values), exclude=row["trained_chara_id"])
     if problem:
         raise ToolError(f"Correction refusée : {problem}")
+    before = _card_of(conn, account_id, row["trained_chara_id"])
     _write_row(conn, account_id, row["trained_chara_id"], values, insert=False)
+    if values["card_id"] != before:
+        _hand_over_races(conn, account_id, row["trained_chara_id"], row["trained_chara_id"],
+                         (before, values["card_id"]))
     conn.execute(f"UPDATE roster_veteran_captures SET captured_at = ?, state = 'pending', matches = '[]', "
                  f"checked_import_id = NULL, checked_at = NULL, revision = revision + 1, updated_at = {NOW} "
                  "WHERE account_id = ? AND trained_chara_id = ?",
@@ -477,14 +481,28 @@ def delete(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> d
     return {"deleted": trained_id, "detached_from_runs": sorted(detached)}
 
 
-def _hand_over_races(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int | None) -> None:
-    """Places relevées en course (race_runners) : passent à la vétérane importée, ou gardent la seule carte d'uma
-    (veteran_id None) ; la révision de l'entrée avance."""
+def _hand_over_races(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int | None,
+                     cards: tuple[int, int] | None = None) -> None:
+    """Places relevées en course (race_runners) : passent à la vétérane veteran_id (None : seule la carte d'uma reste).
+    cards (ancienne, nouvelle) : carte corrigée, reprise aussi comme gagnante des courses que cette vétérane a gagnées.
+    La révision des entrées touchées avance."""
+    key = (account_id, capture_id)
     conn.execute(f"UPDATE race_entries SET revision = revision + 1, updated_at = {NOW} WHERE account_id = ? AND id IN "
                  "(SELECT r.entry_id FROM race_results r JOIN race_runners t ON t.race_id = r.id "
-                 "WHERE t.account_id = ? AND t.trained_chara_id = ?)", (account_id, account_id, capture_id))
+                 "WHERE t.account_id = ? AND t.trained_chara_id = ?)", (account_id, *key))
+    if cards is not None and cards[0] != cards[1]:
+        conn.execute("UPDATE race_results SET winner_card_id = ? WHERE account_id = ? AND winner_card_id = ? AND id IN "
+                     "(SELECT race_id FROM race_runners WHERE account_id = ? AND trained_chara_id = ? AND place = 1)",
+                     (cards[1], account_id, cards[0], *key))
+        conn.execute("UPDATE race_runners SET card_id = ? WHERE account_id = ? AND trained_chara_id = ?",
+                     (cards[1], *key))
     conn.execute("UPDATE race_runners SET trained_chara_id = ? WHERE account_id = ? AND trained_chara_id = ?",
-                 (veteran_id, account_id, capture_id))
+                 (veteran_id, *key))
+
+
+def _card_of(conn: sqlite3.Connection, account_id: int, trained_id: int) -> int:
+    return conn.execute("SELECT card_id FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
+                        (account_id, trained_id)).fetchone()[0]
 
 
 # --- Fusion --------------------------------------------------------------------------------------------------------
@@ -533,7 +551,8 @@ def merge(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id
                          f"revision = revision + 1, updated_at = {NOW} WHERE id = ? AND account_id = ?",
                          (veteran_id, run_id, account_id))
     if write:
-        _hand_over_races(conn, account_id, capture_id, veteran_id)
+        _hand_over_races(conn, account_id, capture_id, veteran_id,
+                         (_card_of(conn, *key_cap), _card_of(conn, *key_real)))
         conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                      (*key_cap, SOURCE))
     return report
