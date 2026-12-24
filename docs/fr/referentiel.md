@@ -109,13 +109,15 @@ Syntaxe (Reference Document, section Skills ; statut : document) : `@` sépare d
 
 `condition_profile` est factuel : liste des variables présentes et drapeaux dérivés de leurs seuls noms.
 
-- `depends_on_position` : order, order_rate, distance_diff_top, distance_diff_rate, `order_rate_*`, `change_order_*`,
-  `bashin_diff_*`
+- `depends_on_position` : order, order_rate, distance_diff_top, distance_diff_top_float, distance_diff_rate,
+  `order_rate_*`, `change_order_*`, `bashin_diff_*`
 - `depends_on_other_runner` : `bashin_diff_*`, `blocked_*`, `overtake_target*`, `behind_near_lane_time*`,
   `temptation_opponent_*`, `running_style_temptation_opponent_*`, `running_style_count_*`, near_count, is_surrounded,
   is_overtake, is_exist_chara_id, same_skill_horse_count, compete_fight_count,
   is_other_character_activate_advantage_skill, running_style_equal_popularity_one, infront_near_lane_time,
   is_temptation
+- `position_in_all_cases`, `other_runner_in_all_cases` : vrai si chaque branche (`@`) de chaque bloc porte une
+  variable de la liste ; faux si un des cas s'en passe, ou si la liste est vide
 - `random_point` : toute variable dont le nom contient `random` (phase_random, corner_random, random_lot…)
 - `track_or_course` : track_id, rotation, is_basis_distance, is_dirtgrade, grade
 - `race_environment` : season, weather, ground_condition, time

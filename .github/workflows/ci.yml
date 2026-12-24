@@ -59,6 +59,9 @@ jobs:
             echo "::warning::frontend/package-lock.json absent : npm install (versions transitives non figées)"
             npm install --no-audit --no-fund
           fi
+      - name: Tests de l'interface (node --test, sans dépendance)
+        working-directory: frontend
+        run: npm test
       - name: Construction de l'interface
         working-directory: frontend
         run: npm run build

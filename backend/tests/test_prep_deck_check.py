@@ -256,6 +256,17 @@ class DeckCheckTest(PrepTestCase):
                           "borrowed_parent")
         self.assertEqual((other["level"], other["state"], other["target_category"]), ("notice", "other", "mile"))
 
+    def test_borrowed_parent_is_the_lender_really_used_and_is_named(self) -> None:
+        parents = {"borrowed": {"lender_id": "123", "lender_name": "Premier factice", "alternates": [
+            {"lender_id": LENDER, "lender_name": "Second factice"}]}}
+        main = self.fact(self.check(self.make_run([(30901, "owned")], parents=parents)), "borrowed_parent")
+        self.assertEqual((main["state"], main["lender"]), ("unknown", "Premier factice (prêteur principal)"))
+        self.assertIn("Premier factice (prêteur principal)", main["text"])
+        parents["borrowed"]["chosen_lender_id"] = LENDER
+        used = self.fact(self.check(self.make_run([(30901, "owned")], parents=parents)), "borrowed_parent")
+        self.assertEqual(used["state"], "match")
+        self.assertIn("Second factice (remplaçant utilisé)", used["text"])
+
     def test_borrowed_parent_unknown_or_absent(self) -> None:
         unknown = self.fact(self.check(self.make_run([(30901, "owned")],
                                                      parents={"borrowed": {"lender_id": "123"}})),

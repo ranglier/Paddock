@@ -161,7 +161,7 @@ export default function App() {
             aria-current={key === tab ? 'page' : undefined}><Icon name={icon} />{label}</a>
         ))}
       </nav>
-      <GlobalSearch key={user.id} open={searching} onClose={() => setSearching(false)} />
+      {searching && <GlobalSearch key={user.id} onClose={() => setSearching(false)} />}
     </div>
   );
 }
