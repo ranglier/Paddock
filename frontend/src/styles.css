@@ -915,3 +915,11 @@ ul.field-lines > li { padding: 6px 0; font-size: 15px; font-variant-numeric: tab
 .entry-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-right: auto; padding: 6px 0;
   overflow-wrap: anywhere; }
 .entry .stat-line { margin-top: 8px; }
+
+/* --- Team Trials (Trials.jsx) : une catégorie par bloc, trois lignes compactes ; aucun accent sur une place. ------ */
+.card.trials-block { margin-bottom: 24px; }
+.trials-block h2 { margin-bottom: 2px; }
+.trials-head { flex-wrap: nowrap; }
+.trials-head strong { min-width: 0; overflow-wrap: anywhere; line-height: 1.3; }
+.trials-queue + button { margin-top: 12px; }
+.row-actions button:disabled { opacity: 0.35; }

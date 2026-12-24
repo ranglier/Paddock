@@ -41,6 +41,8 @@ export default function More({ user, onLogout }) {
       <PageHead title="Plus" subtitle={`Compte ${user.username} (${role}).`} />
       <nav className="card" aria-label="Autres écrans">
         <div className="menu">
+          <a href="#/trials"><Icon name="grid" /><span className="menu-text">Team Trials
+            <span className="muted small">équipe de 15 places, runs à faire</span></span></a>
           <a href="#/import"><Icon name="upload" /><span className="menu-text">Import du roster
             <span className="muted small">fichiers d'export, jeton d'envoi</span></span></a>
           <a href="#/claude"><Icon name="plug" /><span className="menu-text">Connecteur Claude

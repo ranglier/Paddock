@@ -414,6 +414,101 @@ const prepOut = (p) => ({ ...p, entries: { total: prepEntries(p.id).length }, te
   limits: { candidates: 8, runs_per_candidate: 6, veterans_per_run: 60,
   veterans_shown_per_run: PREVIEW },
 candidates: p.candidates.map((c) => ({ ...c, runs: c.runs.map((r) => runOut(r, true)) })) });
+// Team Trials (docs/fr/team-trials.md) : places et file en mémoire, mêmes révisions et mêmes refus que le serveur.
+const TRIALS = { sprint: ['Sprint', 'turf', 'sprint'], mile: ['Mile', 'turf', 'mile'],
+  medium: ['Medium', 'turf', 'medium'], long: ['Long', 'turf', 'long'], dirt: ['Dirt', 'dirt', 'mile'] };
+const SLOTS = {};
+for (const c of Object.keys(TRIALS)) for (const n of [1, 2, 3]) {
+  SLOTS[`${c}:${n}`] = { category: c, position: n, revision: 0, style: null, note: '', updated_at: null, vet: null };
+}
+if (!EMPTY) {
+  const put = (key, vet, style, note = '') => Object.assign(SLOTS[key], { vet, style, note, revision: 1,
+    updated_at: ago(2) });
+  put('medium:1', 102, 'pace', 'Note inventée.');
+  put('medium:2', 101, 'late');
+  put('mile:1', 104, 'front');
+  put('mile:2', 103, null);
+  put('long:3', -1, 'pace');
+}
+const lineOf = (id, title, category, slot, runId = null, reason = '') => ({ id, title, category, slot, reason,
+  run_id: runId, state: 'todo', revision: 1, created_at: ago(2), updated_at: ago(2), closed_at: null });
+let QUEUE = EMPTY ? [] : [
+  lineOf(1, 'Refaire le Mile 1', 'mile', 1, null, 'Raison inventée, assez longue pour vérifier le retour à la ligne '
+    + 'puis la coupure du texte sur un écran étroit de téléphone.'),
+  lineOf(2, 'Run Pace pour le Medium', 'medium', 3, 77), lineOf(3, 'Essai sur terre', 'dirt', null)];
+const CLOSED = EMPTY ? [] : [{ ...lineOf(4, 'Run déjà faite', 'long', 3), state: 'done', closed_at: ago(3) }];
+const trialsSlot = ({ vet, ...slot }) => {
+  const v = vet === null ? null : VETERANS.find((x) => x.id === vet);
+  if (!v) return { ...slot, veteran: null };
+  const all = vetSummary(v.id).aptitudes;
+  const keys = [...TRIALS[slot.category].slice(1), slot.style].filter(Boolean);
+  const aptitudes = Object.fromEntries(keys.map((k) => [k, all[k]]));
+  return { ...slot, veteran: { id: v.id, card_id: v.card_id, chara_id: CHARA[v.card_id], name: v.name, title: null,
+    rank_score: v.rank_score, stats: v.stats, aptitudes, below_a: keys.filter((k) => !'SA'.includes(all[k])),
+    skills: { white: 9, gold: 1, unique: 1, other: 0 }, scenario: { id: v.scenario_id, name: v.scenario_name },
+    created_at: v.created_at, status: v.status, left_at: v.left_at, provenance: v.provenance,
+    capture: v.capture || null } };
+};
+const trialsLine = ({ run_id: runId, ...line }) => {
+  const run = RUNS.find((r) => r.id === runId);
+  const rank = QUEUE.findIndex((l) => l.id === line.id);
+  return { ...line, position: rank < 0 ? null : rank + 1, reason_cut: false,
+    run: run ? { id: run.id, label: run.label, kind: run.kind, preparation_id: 1, preparation_title: 'CM inventé',
+      card_id: run.card_id, uma: umaName(run.card_id) } : null };
+};
+function trialsTeam() {
+  const slots = Object.values(SLOTS).map(trialsSlot);
+  const byChara = {};
+  slots.filter((s) => s.veteran).forEach((s) => (byChara[s.veteran.chara_id] ||= []).push(s));
+  return {
+    categories: Object.entries(TRIALS).map(([key, [label, surface, distance]], i) => ({ category: key, label, surface,
+      distance, slots: slots.filter((s) => s.category === key),
+      coverage: { veteran_characters: i, owned_characters: 2 * i } })),
+    filled: slots.filter((s) => s.veteran).length, empty: slots.filter((s) => !s.veteran).length,
+    duplicates: Object.entries(byChara).filter(([, g]) => g.length > 1).map(([id, g]) => ({ chara_id: Number(id),
+      name: g[0].veteran.name.replace(/^\[.*\] /, ''),
+      places: g.map((s) => ({ category: s.category, position: s.position, veteran_id: s.veteran.id })) })),
+    chara_unknown: [], queue: { items: QUEUE.map(trialsLine), total: QUEUE.length, limit: 30 },
+    closed: { items: CLOSED.map(trialsLine), total: CLOSED.length, offset: 0, limit: 10 },
+    rule: 'Texte du serveur.', scoring: 'Texte du serveur.', freshness: rosterFresh('veterans'),
+  };
+}
+function trialsTool(name, args) {
+  const check = (row) => {
+    if (args.base_revision !== row.revision) {
+      throw Object.assign(new Error('Révision périmée : relire puis réessayer.'), { status: 409 });
+    }
+    row.revision += 1;
+    row.updated_at = new Date().toISOString();
+  };
+  if (name === 'trials_team') return trialsTeam();
+  if (name === 'trials_slot_set') {
+    const slot = SLOTS[`${args.category}:${args.position}`];
+    check(slot);
+    if ('veteran_id' in args) slot.vet = args.veteran_id;
+    for (const k of ['style', 'note']) if (k in args) slot[k] = args[k];
+    return { slot: trialsSlot(slot), duplicates: trialsTeam().duplicates };
+  }
+  if (name === 'trials_queue_add') {
+    QUEUE.push(lineOf(Date.now(), args.title, args.category, args.slot, args.run_id, args.reason));
+    return { item: trialsLine(QUEUE.at(-1)) };
+  }
+  if (name === 'trials_queue_update') {
+    const line = [...QUEUE, ...CLOSED].find((l) => l.id === args.id);
+    check(line);
+    Object.assign(line, args.changes);
+    if (args.changes.state) {
+      QUEUE = QUEUE.filter((l) => l !== line);
+      if (CLOSED.includes(line)) CLOSED.splice(CLOSED.indexOf(line), 1);
+      line.closed_at = line.state === 'todo' ? null : line.updated_at;
+      if (line.state === 'todo') QUEUE.push(line);
+      else CLOSED.unshift(line);
+    }
+    return { item: trialsLine(line) };
+  }
+  QUEUE = args.lines.map((l) => QUEUE.find((x) => x.id === l.id));
+  return { order: QUEUE.map(trialsLine) };
+}
 const PREPS = EMPTY ? [] : [{
   id: 1, title: 'CM inventé, Pace', state: 'in_progress', state_label: 'en cours',
   notes: 'Notes libres de la préparation.', revision: 3, created_at: ago(6), updated_at: ago(1),
@@ -562,6 +657,7 @@ function listKindRaw(kind, url) {
         && (!f.provenance || f.provenance === 'all' || v.provenance === f.provenance)
         && (!f.tag || v.annotation.tags.includes(f.tag))
         && (!f.distance || order.indexOf(v.aptitudes[f.distance]) >= order.indexOf(f.distance_min || 'A'))
+        && (!f.ground || order.indexOf(v.aptitudes[f.ground]) >= order.indexOf(f.ground_min || 'A'))
         && (!f.style || order.indexOf(v.aptitudes[f.style]) >= order.indexOf(f.style_min || 'A')));
       return page(items, url, { freshness: rosterFresh('veterans') });
     }
@@ -686,6 +782,8 @@ function tool(name, args) {
       v.annotation.updated_at = new Date().toISOString();
       return { id: v.id, annotation: v.annotation, freshness: rosterFresh('veterans') };
     }
+    case 'trials_team': case 'trials_slot_set': case 'trials_queue_add': case 'trials_queue_update':
+    case 'trials_queue_reorder': return trialsTool(name, args);
     default: return prepTool(name, args);
   }
 }
