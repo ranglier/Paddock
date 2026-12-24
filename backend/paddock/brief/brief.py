@@ -409,7 +409,7 @@ def affinities_section(conn: sqlite3.Connection, account_id: int, target: Target
 
 # --- Chaîne de l'unique des runs préparées pour ce CM ------------------------------------------------------------
 
-UNIQUE_CHAINS_RULE = ("Runs des préparations rattachées à ce CM dont l'unique dépend de déclenchements de skills. "
+UNIQUE_CHAINS_RULE = ("Runs build des préparations rattachées à ce CM dont l'unique compte des déclenchements. "
                       + unique_chain.RULE + " Condition de l'unique : get (kind preparation, id run:<run_id>).")
 
 
@@ -420,17 +420,18 @@ def unique_chains_section(conn: sqlite3.Connection, account_id: int, target: Tar
     offset, limit = page
     cm_id = (target.cm or {}).get("id")
     if cm_id is None:
-        return _paged([], 0, offset, limit, rule=UNIQUE_CHAINS_RULE,
+        return _paged([], 0, offset, limit, rule=UNIQUE_CHAINS_RULE, status=unique_chain.STATUS,
                       note="Cible libre : seules les préparations rattachées à un CM (cm_id) sont reprises.")
     reader = prep_model.Reader(conn, account_id)
     items = []
     for row in _prepared_runs(conn, account_id, cm_id):
-        card = row["candidate_card"] if row["kind"] == "build" else row["run_card"]
+        card = row["candidate_card"]      # runs build seulement : une run parent n'a pas de chaîne
         chain = reader.unique_chain(row, card, brief=True)
         if chain:
             items.append({"preparation_id": row["preparation_id"], "run_id": row["run_id"], "label": row["label"],
                           "card_id": card, "unique_chain": chain})
-    return _paged(items[offset:offset + limit], len(items), offset, limit, rule=UNIQUE_CHAINS_RULE)
+    return _paged(items[offset:offset + limit], len(items), offset, limit, rule=UNIQUE_CHAINS_RULE,
+                  status=unique_chain.STATUS)
 
 
 def _size(value: Any) -> int:

@@ -268,14 +268,17 @@ Lecture d'une run entière (get run:<id>) : chaque skill de keep_rule et de purc
 base, hors indices), conditions (condition brute, par bloc) et flags (depends_on_position, depends_on_other_runner, \
 random_point : variables de la condition ; position_in_all_cases, other_runner_in_all_cases : false si une branche \
 « @ » ou un bloc s'en passe). Des faits, pas une fiabilité ; get d'une préparation ne les reprend pas.
-unique_chain (get run:<id>, run_compare, cm_brief rubrique unique_chains) : ce que la condition de l'unique demande \
-en déclenchements de skills ; null si elle n'en demande pas ou si l'unique est inconnu. counter et needs (compteur et \
-minimum demandé), planned (skills prévus par keep_rule et purchases qui ont une récupération d'endurance), spare \
-(planned - needs), counted_skills, position_dependent (ceux dont la condition porte sur la position), wit_only_chance \
-(heuristique : needs skills donnés partent tous au seul test de Wit, cible wit_used ; ignores rappelle que la position \
-n'est pas modélisée). planned null : compteur dont les skills comptés ne sont pas établis. Présents seulement s'il y a \
-lieu : unverified (ce dont le compte n'est pas établi), other_needs (autres minimums de la condition), in_all_cases \
-false (un des cas de la condition s'en passe), unparsed (termes non lus, bruts), position_dependent_total.
+unique_chain (runs build : get run:<id>, run_compare, cm_brief rubrique unique_chains) : ce que la condition de \
+l'unique demande en déclenchements de skills ; null si elle ne porte aucun compteur activate_count_* ou si \
+l'unique est inconnu. counter et needs (compteur, minimum) ; planned : récupérations prévues d'office (obligatoires \
+de keep_rule, purchases, et ce qu'une liste skills_count impose au minimum) ; planned_max : listes prises en entier ; spare (planned \
+- needs) ; counted_skills (choice : ne vient que d'une liste au choix) ; counts : combien dépendent de la position \
+(position), dans un des cas de leur condition (position_some_cases), ont une condition inconnue (position_unknown) ou \
+un compte par le jeu non établi (unverified). wit_only_chance (heuristique) : needs skills donnés partent tous au seul \
+test de Wit, cible wit_used ; ignores : la position n'est pas modélisée. Selon le cas : needs_by_case (minimums \
+différents d'une branche à l'autre ; needs, spare null), in_all_cases false (un des cas s'en passe ; spare null), \
+other_counters (autres compteurs exigés), unverified, unparsed (termes non lus, bruts). planned null : compteur dont \
+les skills comptés ne sont pas établis.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
 weather, ground_condition, start_at, end_at (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ), date_status \

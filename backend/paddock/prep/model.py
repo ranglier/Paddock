@@ -611,7 +611,10 @@ class Reader:
         return out
 
     def unique_chain(self, row: sqlite3.Row, card_id: int | None, brief: bool = False) -> dict[str, Any] | None:
-        """Skills exigés par la condition de l'unique face aux skills prévus (paddock.prep.unique_chain)."""
+        """Skills exigés par la condition de l'unique face aux skills prévus (paddock.prep.unique_chain) ;
+        None pour une run parent, qui ne court pas en CM."""
+        if row["kind"] != "build":
+            return None
         return unique_chain.build(self.conn, self.names, card_id, json.loads(row["keep_rule_json"]),
                                   json.loads(row["purchases_json"]), json.loads(row["stat_targets_json"]), brief)
 

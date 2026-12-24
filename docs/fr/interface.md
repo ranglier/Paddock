@@ -221,7 +221,8 @@ points, sans couleur ni pictogramme ; au toucher, la condition brute et le lien 
 servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si le serveur ne le donne pas.
 
 Unique qui dépend de skills déclenchés : une ligne en haut de « Acheter les skills » (`UniqueChain`, bloc
-`unique_chain`) : « Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position ». Au toucher :
+`unique_chain`) : « Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position », ou « 1 prévue
+d'office, jusqu'à 3 selon une liste au choix ». Au toucher :
 condition brute, skills comptés, chance au seul test de Wit et ce qui n'est pas établi. Même habillage que le repère de
 condition, sans couleur ; rien si l'unique ne demande aucun déclenchement.
 

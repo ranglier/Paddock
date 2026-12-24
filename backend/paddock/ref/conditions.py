@@ -134,28 +134,33 @@ def in_all_cases(blocks: Iterable[tuple[str | None, str | None]], belongs: Calla
 
 
 def counter_requirements(blocks: Iterable[tuple[str | None, str | None]]) -> dict[str, Any]:
-    """Nombres de déclenchements de skills exigés par une condition (termes activate_count_* avec >= ou >).
+    """Déclenchements de skills exigés par une condition (termes activate_count_*).
 
-    needs : (compteur, minimum), dans l'ordre de lecture, sans doublon ; in_all_cases : faux si une branche « @ » ou
-    un bloc s'en passe ; unparsed : termes illisibles, et termes de déclenchement qui ne donnent pas un minimum."""
-    blocks = list(blocks)
-    needs: list[tuple[str, int]] = []
+    counters : par compteur, dans l'ordre de lecture, needs (minimums distincts d'une branche ou d'un bloc à l'autre,
+    termes >= ou > ; vide si aucun terme ne donne un minimum) et in_all_cases (faux si une branche ou un bloc n'en donne
+    pas) ; unparsed : termes illisibles, et termes de déclenchement qui ne donnent pas un minimum."""
+    cases: list[dict[str, int]] = []
+    names: list[str] = []
     unparsed: list[str] = []
-    for pre, cond in blocks:
-        for term in (t for branch in effective_branches(pre, cond) for t in branch):
+    for branch in (b for pre, cond in blocks for b in effective_branches(pre, cond)):
+        case: dict[str, int] = {}
+        for term in branch:
             raw = term if isinstance(term, str) else f"{term[0]}{term[1]}{term[2]}"
             if isinstance(term, tuple):
                 if not term[0].startswith(ACTIVATION_PREFIXES):
                     continue
-                minimum = {">=": term[2], ">": term[2] + 1}.get(term[1], 0)
-                if term[0].startswith(COUNTER_PREFIX) and minimum >= 1:
-                    if (term[0], minimum) not in needs:
-                        needs.append((term[0], minimum))
-                    continue
+                if term[0].startswith(COUNTER_PREFIX):
+                    if term[0] not in names:
+                        names.append(term[0])
+                    minimum = {">=": term[2], ">": term[2] + 1}.get(term[1], 0)
+                    if minimum >= 1:
+                        case[term[0]] = max(minimum, case.get(term[0], 0))
+                        continue
             if raw not in unparsed:
                 unparsed.append(raw)
-    counters = {name for name, _ in needs}
-    return {"needs": needs, "in_all_cases": in_all_cases(blocks, counters.__contains__), "unparsed": unparsed}
+        cases.append(case)
+    return {"counters": [{"counter": name, "needs": list(dict.fromkeys(c[name] for c in cases if name in c)),
+                          "in_all_cases": all(name in c for c in cases)} for name in names], "unparsed": unparsed}
 
 
 def profile(blocks: list[tuple[str | None, str | None]]) -> dict[str, Any]:

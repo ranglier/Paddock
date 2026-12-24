@@ -326,33 +326,45 @@ Certains uniques ne partent qu'après un nombre de skills déclenchés (par exem
 rapproche ce nombre des skills prévus par la run (`backend/paddock/prep/unique_chain.py`), sans appréciation :
 
 ```json
-{"unique": "Fake Miracle", "counter": "activate_count_heal", "needs": 3, "planned": 3, "spare": 0,
- "counted_skills": [{"skill_id": 291010, "name": "Calm Front Half", "position_dependent": true},
-                    {"skill_id": 291020, "name": "Random Breather", "position_dependent": false},
-                    {"skill_id": 291030, "name": "Corner Breather", "position_dependent": false}],
- "position_dependent": ["Calm Front Half"], "wit_only_chance": 0.774, "wit_used": 1100, "status": "heuristique",
- "ignores": "position", "conditions": ["activate_count_heal>=3&distance_rate>=50"], "rule": "planned : …"}
+{"unique": "Fake Miracle", "counter": "activate_count_heal", "needs": 3, "planned": 1, "planned_max": 3, "spare": -2,
+ "counted_skills": [{"skill_id": 291010, "name": "Calm Front Half", "position_dependent": true, "choice": true},
+                    {"skill_id": 291020, "name": "Random Breather", "position_dependent": false, "choice": true},
+                    {"skill_id": 291030, "name": "Corner Breather", "position_dependent": false, "choice": true}],
+ "position_dependent": ["Calm Front Half"], "counts": {"position": 1}, "wit_only_chance": null, "wit_used": 1100,
+ "ignores": "position", "conditions": ["activate_count_heal>=3&distance_rate>=50"],
+ "status": {"counts": "données du jeu", "wit_only_chance": "heuristique"}, "rule": "planned : …"}
 ```
 
-- `null` si la condition de l'unique ne dépend d'aucun déclenchement de skill, ou si l'unique est inconnu.
-- `counter`, `needs` : premier minimum lu dans la condition (`counter_requirements`, `referentiel.md`).
-- `planned` : skills de `keep_rule` puis de `purchases`, sans doublon, dont un effet est une récupération d'endurance
-  (`ability_type` 9, valeur positive : une baisse d'endurance n'en est pas une). Quand deux niveaux d'un même skill sont
-  prévus, seul le plus haut compte (même règle que `run_compare`). `spare` = `planned` - `needs`.
+(Règle de conservation de l'exemple : au moins 1 parmi ces trois skills, sans achat.)
+
+- `null` si la condition de l'unique ne porte aucun compteur `activate_count_*`, si l'unique est inconnu, ou pour une
+  run `parent` (elle ne court pas en CM).
+- `counter`, `needs` : compteur et minimum lus dans la condition (`counter_requirements`, `referentiel.md`) ; les
+  récupérations d'abord quand plusieurs compteurs sont exigés, les autres dans `other_counters` (`counter`, `needs`).
+- Selon les cas de la condition (branches « @ » ou blocs) : `needs_by_case` (`[3, 1]`) quand les minimums diffèrent,
+  `needs` vaut alors `null` ; `in_all_cases: false` quand un des cas n'en donne pas. Dans ces deux situations, `spare`
+  et `wit_only_chance` valent `null`.
+- `planned` : récupérations prévues d'office : skills obligatoires de `keep_rule` (`skills_all`, ou `skills_count` dont
+  `min` est la liste entière), `purchases`, et ce qu'une liste « au moins n » impose au minimum une fois ses autres
+  skills pris (deux listes qui partagent une récupération ne s'ajoutent pas). `planned_max` : listes prises en entier.
+  `spare` = `planned` - `needs`.
+- Récupération : `ability_type` 9, valeur positive (une baisse d'endurance n'en est pas une). Quand deux niveaux d'un
+  même skill sont prévus, un seul compte (même règle que `run_compare`).
 - Seul `activate_count_heal` est rapproché de skills prévus. Pour un autre compteur (`activate_count_middle`…), les
-  skills qu'il compte ne sont pas établis : `planned` et `spare` valent `null`, `unverified` le dit.
-- `counted_skills` : 12 au plus (`planned` donne le nombre entier). `position_dependent` : drapeau
-  `depends_on_position` du skill, `null` si sa condition est inconnue ; `position_in_all_cases: false` si un des cas de
-  sa condition s'en passe ; `unverified: true` si le compte par le jeu n'est pas établi.
+  skills qu'il compte ne sont pas établis : `planned`, `planned_max` et `spare` valent `null`, `unverified` le dit.
+- `counted_skills` : 12 au plus. `choice: true` : ne vient que d'une liste au choix. `position_dependent` : d'après les
+  seuls blocs de condition qui portent la récupération, `null` si la condition est inconnue ;
+  `position_in_all_cases: false` si un des cas s'en passe ; `unverified: true` si le compte par le jeu n'est pas établi.
+- `counts` : calculé sur la liste entière (`planned_max`), clés nulles omises : `position` (dépend de la position),
+  `position_some_cases` (dans un des cas), `position_unknown` (condition inconnue), `unverified`.
 - `wit_only_chance` : chance que `needs` skills donnés partent tous au seul test de Wit, d'après la formule de
-  `calculs.md` (statut : heuristique) et la cible de Wit de la run (`wit_used`). Avec des skills en plus, la chance d'en
-  voir partir au moins `needs` est plus haute : ce n'est pas ce nombre. `null` sans cible, ou si `planned` est inconnu
-  ou inférieur à `needs`. `ignores` : la position n'est pas modélisée, ni aucune autre condition.
-- Clés présentes seulement s'il y a lieu : `unverified` (effet mixte ou autre cible, skill pris dans une liste « au
-  moins n », skill absent du référentiel), `other_needs` (autres minimums de la condition), `in_all_cases: false` (un
-  des cas de la condition de l'unique s'en passe), `unparsed` (termes non lus, laissés bruts ; si aucun minimum n'est
-  lu, `counter`, `needs` et `planned` valent `null`), `position_dependent_total` (au-delà de 12).
-- `get` d'une préparation ne le reprend pas ; `cm_brief` l'allège de `conditions` et de `rule` (environ 450 à 500
+  `calculs.md` et la cible de Wit de la run (`wit_used`). Avec des skills en plus, la chance d'en voir partir au moins
+  `needs` est plus haute : ce n'est pas ce nombre. `null` sans cible, ou si `spare` est `null` ou négatif. `ignores` :
+  la position n'est pas modélisée, ni aucune autre condition.
+- `status` : les comptes viennent des données du jeu, la chance est une heuristique.
+- `unverified` (effet mixte ou autre cible, skill absent du référentiel) et `unparsed` (termes non lus, bruts) :
+  présents seulement s'il y a lieu.
+- `get` d'une préparation ne le reprend pas ; `cm_brief` l'allège de `conditions`, `status` et `rule` (environ 500 à 550
   caractères pour trois skills comptés).
 
 ### Prêteurs (`parents.borrowed`)
@@ -851,9 +863,9 @@ Détails :
   `label`, `card_id` (uma de la run), `owned_veteran_id`, `borrowed` (`lender_id`, `card_id`,
   `chosen_lender_id`) et `affinity` (forme
   de `parents.affinity`). Aucun appel réseau. Cible libre : rubrique vide avec une note.
-- `unique_chains` : runs des préparations rattachées à ce CM dont l'unique dépend de déclenchements de skills, même
-  ordre : `preparation_id`, `run_id`, `label`, `card_id`, `unique_chain` (section 2 ; `rule` est donnée une fois pour la
-  rubrique). Cible libre : rubrique vide avec une note.
+- `unique_chains` : runs `build` des préparations rattachées à ce CM dont l'unique compte des déclenchements de skills,
+  même ordre : `preparation_id`, `run_id`, `label`, `card_id`, `unique_chain` (section 2 ; `rule` et `status` sont
+  donnés une fois pour la rubrique). Cible libre : rubrique vide avec une note.
 - `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
   (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles
   (niveau `rule`). Tri de l'hygiène (état, statut, échéance, âge), texte coupé à 400 caractères (`truncated`).

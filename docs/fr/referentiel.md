@@ -125,9 +125,9 @@ Syntaxe (Reference Document, section Skills ; statut : document) : `@` sépare d
   exigées (`==`) par toutes les branches ; null sinon
 
 `conditions.counter_requirements` lit les déclenchements de skills exigés : un terme `activate_count_*` avec `>=` ou `>`
-donne un minimum (`needs`), `in_all_cases` dit si chaque branche et chaque bloc en porte un. Les autres termes de
-déclenchement (`==`, `<=`, `is_activate_*`) et les termes illisibles restent bruts (`unparsed`). Le nom du compteur
-n'établit pas quels skills il compte (voir « Bloc unique_chain » dans `preparations.md`).
+donne un minimum. Par compteur : `needs` (minimums distincts d'une branche ou d'un bloc à l'autre) et `in_all_cases`.
+Les autres termes de déclenchement (`==`, `<=`, `is_activate_*`) et les termes illisibles restent bruts (`unparsed`). Le
+nom du compteur n'établit pas quels skills il compte (voir « Bloc unique_chain » dans `preparations.md`).
 
 Ces listes classent des noms ; elles ne disent pas qu'un skill est bon ou mauvais. Une variable absente des listes
 n'est classée nulle part mais figure dans `variables`.
