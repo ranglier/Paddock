@@ -17,6 +17,9 @@
   la colonne `parents_json` les porte, une run déjà enregistrée se lit telle quelle (section « Prêteurs »).
 - `get` de `run:<id>` : chaque skill des achats et de la règle de conservation porte son coût de base, sa condition
   brute et trois drapeaux (section « Faits des skills ») ; fait `keep_position` dans `deck_check`.
+- Relevés de course : `get` d'une préparation porte `entries` (`total`, `opponents_total`, `more`) ; `get` accepte
+  `entry:<id>` ; `get` de `run:<id>` (à côté de `item`) et `run_compare` portent `opponents`, les stats des fiches
+  adverses relevées, ou `null`. Formats, outils `entry_*` et `opponent_stats` : `releves-course.md`.
 
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
@@ -98,7 +101,7 @@ que les 5 premiers rattachements de chaque run (`veterans`), avec `veterans_tota
 comment lire la suite, `null` si tout est là). Au-delà de 55 000 octets de runs, les runs suivantes sont réduites
 (`detail` : `false` ; identifiant, kind, label, uma, révision, `veterans_total`) et `trimmed` le signale (sinon
 `null`). Une run entière (tous ses rattachements) : `get` avec l'identifiant `run:<id>` ; une candidate :
-`candidate:<id>` ; réponse `{"node", "item", "freshness"}`. `limits` rappelle ces plafonds. `run_compare` pagine
+`candidate:<id>` ; réponse `{"node", "item", "freshness"}`, plus `opponents` pour une run. `limits` rappelle ces plafonds. `run_compare` pagine
 les rattachements et donne leur `revision`.
 
 ## 2. Objets renvoyés
@@ -621,6 +624,7 @@ Entrée : `{"run_id": 77, "offset": 0, "limit": 25}` (limite 50 au plus).
   "run": {"id": 77, "kind": "build", "label": "run principale", "card_id": 900101,
           "uma": {"name": "…", "title": "…"}, "candidate_id": 40, "preparation_id": 12},
   "stat_targets": {"speed": 1200, "stamina": 800},
+  "opponents": "<bloc « face au peloton », releves-course.md, ou null>",
   "keep_rule": ["<conditions, comme dans la run>"],
   "expected_skills": [{"skill_id": 290001, "name": "Front Push", "from": ["purchases", "keep_rule"]}],
   "veterans": {
