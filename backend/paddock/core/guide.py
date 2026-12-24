@@ -19,13 +19,19 @@ RULES = (
     "- Raisonner sur le serveur Global, jamais sur le serveur japonais.\n"
     "- Citer la source de chaque affirmation et donner son statut : vérifié en jeu, document, guide ou "
     "heuristique ; signaler ce qui n'est pas vérifié.\n"
-    "- Avant de proposer des skills : lire la condition de l'unique de l'uma et la section concernée du "
-    "Reference Document.\n"
+    "- Avant de proposer des skills ou d'écrire une règle de conservation : lire la condition de l'unique de l'uma, "
+    "celle de chaque skill et la section concernée du Reference Document.\n"
     "- Paddock fournit des faits datés et des calculs ; Claude fait la synthèse et rédige ; le joueur décide. "
     "Dire la date de mise à jour des données utilisées."
 )
 
-# Méthode de préparation : dans le guide seulement (les instructions du serveur restent courtes).
+# Méthode de préparation : version courte dans les instructions du serveur (la lecture des conditions est déjà dans
+# RULES), version longue dans le guide.
+METHOD_SHORT = (
+    "- Cibles de stats : deux sources datées pour chacune, dont les fiches adverses si elles existent.\n"
+    "- CM Data de uma.moe (cm_data) : à lire au début d'une préparation.\n"
+    "- Un risque relevé change la fiche de run, ou la fiche dit pourquoi on l'accepte."
+)
 METHOD = (
     "- Lire la condition de l'unique et celle de chaque skill avant d'écrire une règle de conservation.\n"
     "- Appuyer chaque cible de stat sur deux sources datées, dont les fiches adverses quand elles existent.\n"
@@ -39,7 +45,7 @@ INSTRUCTIONS = (
     "Outils : overview (état du compte, familles de données, volumes), search (plein texte), list (une famille, "
     "filtres, offset, limit), get (un objet complet), ping (compte connecté), plus les outils propres listés par "
     f"tools/list. Guide détaillé : ressource {GUIDE_URI}.\n"
-    f"{RULES}\n"
+    f"{RULES}\n{METHOD_SHORT}\n"
     "Répondre dans la langue du joueur (français par défaut)."
 )
 

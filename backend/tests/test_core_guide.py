@@ -41,6 +41,14 @@ class GuideTest(unittest.TestCase):
             for word in words:
                 self.assertIn(word, line)
 
+    def test_method_rules_are_in_the_instructions(self) -> None:
+        for words in (("condition de l'unique", "celle de chaque skill", "règle de conservation"),
+                      ("deux sources datées",), ("CM Data", "début"), ("risque relevé change la fiche",)):
+            found = [x for x in guide.INSTRUCTIONS.splitlines() if words[0] in x]
+            self.assertEqual(len(found), 1, words[0])
+            for word in words:
+                self.assertIn(word, found[0])
+
     def test_unique_chain_format_is_published(self) -> None:
         text = guide.guide_text()
         for word in ("unique_chain", "spare", "wit_only_chance", "unverified", "unparsed"):
