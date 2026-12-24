@@ -64,7 +64,8 @@ Dates : les horodatages Unix du jeu sont convertis en ISO 8601 UTC ; 0 devient N
 
 `queries.py` sert les outils et les autres domaines : `skill`, `uma_card`, `support_card`, `support_card_hints`,
 `cards_giving_hint`, `umas_with_skill`, `umas_with_unique`, `find_skill_ids`, `factor`, `character`, `race`,
-`race_instance`, `cm`, `scenario`, `scenario_cards`, `scenario_restricted_cards`, `last_import`.
+`race_instance`, `cm`, `scenario`, `support_card_event_skills`, `cards_with_event_skill`, `scenario_cards`,
+`scenario_restricted_cards`, `last_import`.
 
 Kinds (`tools.py`) : `skill`, `uma`, `character`, `support_card`, `factor`, `race`, `cm`, `scenario`. `list` est
 paginé (`offset`, `limit` borné à 100) et refuse un filtre inconnu ; `get` renvoie l'objet complet ; `search`
@@ -97,8 +98,8 @@ compte ; absent sans compte (tâche du serveur).
 
 - `skill` : `get` accepte l'identifiant ou le nom exact ; un nom porté par plusieurs skills (unique et sa version
   héritée) renvoie la liste `matches`. La réponse ajoute `own_skill_of` (umas qui l'ont en propre, avec le rang),
-  `unique_of` et `hint_from` (cartes qui le donnent en indice). Filtres `style`, `distance`, `surface` : la
-  condition exige cette valeur (seule ou parmi d'autres).
+  `unique_of`, `hint_from` (cartes qui le donnent en indice) et `event_from` (section « Skills d'événements »). Filtres
+  `style`, `distance`, `surface` : la condition exige cette valeur (seule ou parmi d'autres).
 - `support_card` : avec `style`, `distance` ou `surface`, chaque carte listée porte `hints_total`,
   `hints_compatible` et les indices incompatibles avec le terme contraire.
 
@@ -204,6 +205,65 @@ de type Pal ou Group. Tolérance : sans `single_mode_special_chara`, la table n'
 
 Lecture : `queries.scenario_cards`, `queries.scenario_restricted_cards` ; `get` du kind `scenario` ajoute `cards`,
 `cards_rule` et `restricted_cards`. Le bloc `deck_check` des préparations s'en sert.
+
+## Skills d'événements des cartes support (GameTora, migration 023)
+
+Les événements d'une carte support peuvent donner des skills en indice. Le jeu en montre la liste sur la fiche de la
+carte, mais l'import de master.mdb ne lit que les indices d'entraînement (`single_mode_hint_gain`). En complément,
+Paddock relève le jeu de données public « support-cards » de GameTora (`ref/event_skills.py`). Statut : « guide ».
+
+- Adresses : `https://gametora.com/data/manifests/umamusume.json` (objet clé > empreinte), puis, seulement si
+  l'empreinte de `support-cards` ou la version du lecteur a changé,
+  `https://gametora.com/data/umamusume/support-cards.<empreinte>.json`.
+- Champs lus : `support_id`, `event_skills`, `event_skills_en`. Rien d'autre n'est lu ni gardé.
+- `ref_support_card_event_skills` (carte, skill, `source_field`) : couples dont la carte et le skill sont au
+  référentiel, seuls servis. Remplacée en une transaction. Les couples écartés vont dans
+  `ref_support_card_event_skills_unknown`, jamais servie : ils entrent quand un import de master.mdb apporte la carte et
+  le skill, sans nouvel appel (l'empreinte de GameTora peut ne pas changer ce jour-là).
+- `ref_support_card_event_skills_replaced` : liste `event_skills` des cartes où `event_skills_en` l'a remplacée, gardée
+  pour comparaison, jamais servie.
+- `ref_event_skill_reads` : une ligne par jeu de données lu (date, empreinte, version du lecteur, couples lus, gardés,
+  écartés ; les écartés comptent aussi les cartes illisibles). Dates, échéance et dernière erreur : `watch_schedule`,
+  tâche `event_skills:gametora` ; résultat du dernier essai : `ref_event_skill_attempt`.
+- Version du lecteur (`READER_VERSION`) : à augmenter à chaque changement des règles de lecture. Des données déjà lues
+  par une autre version sont relues au relevé suivant, même à empreinte identique.
+
+Relevé :
+
+- automatique une fois par semaine, dans la boucle des documents de référence, si un administrateur l'a activé
+  (**Administration > Réglages > Skills d'événements** ; coupé par défaut, comme la veille : aucun appel automatique à
+  un tiers sans décision d'un administrateur) ;
+- à la demande par le bouton « Actualiser », même quand le relevé automatique est coupé ;
+- un relevé (deux requêtes) par 24 h au plus, manuel ou automatique, même après un échec. Deux exceptions : une heure
+  d'attente si GameTora n'a rien répondu (nom, pare-feu) ; un seul essai anticipé, sans attendre l'échéance, si le
+  dernier a échoué sur le format et que la version du lecteur a augmenté depuis. L'essai est réservé en base avant
+  l'appel, donc tenu entre processus ; une requête à la fois,
+  aucune relance, `Retry-After` respecté, aucune redirection suivie, adresses internes refusées, 30 s et 5 Mio au plus,
+  `User-Agent` de Paddock. Appels notés dans `outbound_calls` (service `gametora`) ;
+- réponse illisible ou format changé (liste absente, plus d'une carte sur dix illisible, moins de la moitié des
+  couples du relevé précédent, aucun couple connu) ou erreur de la base : la table précédente reste, une alerte
+  `event_skills_failed` est créée et notifiée, une fois par série d'échecs.
+
+Lecture (faits, aucun classement) :
+
+- `get` de `support_card` : `event_skills` : `state` (`fetched`, ou `not_fetched` « non renseigné » : `skills` vaut
+  alors `null`), `source`, `status`, `read_at` (lecture des données), `checked_at` (dernière vérification réussie),
+  `source_field`, `skills` (`skill_id`, `name`, `rarity`, `need_skill_point`, `compatible`, `conflicts`, même règle que
+  `hints`), `note` ;
+- `get` de `skill` : `event_from` : même provenance, `cards` (cartes dont un événement peut donner le skill) ;
+- préparations et `cm_brief` : `preparations.md` (`event_hints`, `event_cards`, `event_skills`).
+
+Limites :
+
+- source tierce sans conditions d'utilisation publiées : d'où la légèreté du relevé et l'interrupteur ;
+- format interne à GameTora, qui peut changer sans préavis ;
+- `event_skills_en`, présent sur certaines cartes seulement, est lu comme la liste du serveur Global et remplace
+  `event_skills` s'il n'est pas vide : hypothèse non vérifiée. `source_field` garde le champ qui a servi ;
+- les seuils (une carte sur dix, la moitié des couples) sont des choix de prudence, pas des mesures ;
+- quatre cartes seulement ont été comparées à la fiche du jeu Global (24 décembre 2026, listes identiques) ;
+- « peut donner », jamais « donne » : une chaîne d'événements peut ne pas aller au bout, et le skill reste à acheter ;
+- le détail par événement (choix, tirage) est hors périmètre ;
+- une liste vide veut dire « aucun dans ce relevé » : une carte absente de GameTora ne s'en distingue pas.
 
 ## Écart avec le relevé manuel des indices
 

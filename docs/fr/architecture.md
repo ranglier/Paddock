@@ -66,6 +66,7 @@ Dates : texte ISO 8601 en UTC (`strftime('%Y-%m-%dT%H:%M:%SZ', 'now')`).
 | 019 | `019_ref_scenario_cards` | référentiel : cartes Pal ou Group d'un scénario, cartes interdites par scénario |
 | 021 | `021_race_entries` | relevés de course : entrées, courses, coureuses alignées, fiches adverses, leurs skills |
 | 022 | `022_trials` | Team Trials : places de l'équipe (`trials_slots`) et file de runs (`trials_queue`) |
+| 023 | `023_ref_event_skills` | référentiel : skills d'événements des cartes support, relevés sur GameTora |
 
 Les numéros suivants sont pris dans l'ordre des fusions, sans trou ni doublon.
 
@@ -216,7 +217,9 @@ Trois voies, un seul traitement (`roster.api.process`) :
    fichier mal formé donne 400 et rien n'est écrit.
 4. `master.mdb`, si le compte peut l'envoyer (administrateur, ou tout compte avec `PADDOCK_REF_UPLOAD=any`) :
    `ref.pipeline.install_master` :
-   1. `ref.importer.import_master` charge le fichier dans les tables `ref_*` ;
+   1. `ref.importer.import_master` charge le fichier dans les tables `ref_*`, puis `ref.event_skills.promote` fait
+      entrer les skills d'événements dont la carte et le skill sont désormais connus (un échec y est journalisé, sans
+      interrompre l'import) ;
    2. la copie courante devient `<données>/reference/master.previous.mdb`, le fichier reçu `master.mdb` ;
    3. s'il y avait une copie : `watch.diff.compare(ancienne, nouvelle)`, `watch.diff.record_reference_change`
       (alerte « référentiel modifié »), `knowledge.hygiene.flag_after_reference_change` sur les objets modifiés ;
@@ -272,23 +275,28 @@ rafraîchissement du connecteur ne sert qu'une fois ; son empreinte est gardée 
 ## Réglages de l'instance (`settings/`)
 
 Valeurs ordinaires et secrets réglés par un administrateur, hors de la base, dans `<données>/settings/` (dossier
-0700) : `instance.json` (veille, intervalle, adresse de notification, recherche uma.moe, plafonds) et un fichier par
-secret (`umamoe_api_key`, `notify_token`), en 0600, écrits par renommage atomique, effacés par suppression. Hors de
-la base, donc hors de la sauvegarde ; aucune migration. `settings.store.resolve` donne la valeur effective et son
-origine : la configuration du serveur (variable d'environnement, secret Docker) prime et fixe le réglage, sauf une
-valeur vide ou égale au défaut. Lus à chaque usage : `watch.settings.load(db_path)`, `umamoe.tools.usage_guard`,
-`store.read_secret` (seul accès à la valeur d'un secret, réservé à l'envoi au service).
+0700) : `instance.json` (veille, intervalle, adresse de notification, recherche uma.moe, plafonds, relevé des skills
+d'événements) et un fichier par secret (`umamoe_api_key`, `notify_token`), en 0600, écrits par renommage atomique,
+effacés par suppression. Hors de la base, donc hors de la sauvegarde ; aucune migration. `settings.store.resolve` donne
+la valeur effective et son origine : la configuration du serveur (variable d'environnement, secret Docker) prime et fixe
+le réglage, sauf une valeur vide ou égale au défaut. Lus à chaque usage : `watch.settings.load(db_path)`,
+`umamoe.tools.usage_guard`, `store.read_secret` (seul accès à la valeur d'un secret, réservé à l'envoi au service).
 
 Routes, réservées aux administrateurs (session et contrôle d'origine comme toute route modifiante) :
 
 | Route | Effet |
 |---|---|
-| `GET /api/admin/settings` | sections `watch`, `notify`, `umamoe` : chaque réglage (`value`, `source`, `locked`, `env`, limites), état des secrets sans leur valeur (`defined`, `set_at`, `locked`), état de la veille, compteurs d'appels uma.moe |
+| `GET /api/admin/settings` | sections `watch`, `notify`, `umamoe`, `event_skills` (contenu sous le tableau) |
 | `PATCH /api/admin/settings` | réglages ordinaires ; 400 hors limites (rien n'est écrit), 409 si fixé par la configuration |
 | `PUT`, `DELETE /api/admin/settings/secrets/{umamoe_api_key,notify_token}` | remplace ou efface un secret ; la réponse ne le contient jamais |
 | `POST /api/admin/settings/watch/check` | relevé manuel (`versions.check_now`) |
 | `POST /api/admin/settings/notify/test` | notification d'essai (`notify.send_test`) |
 | `POST /api/admin/settings/umamoe/test` | un appel d'essai de la clé (`UmamoeClient.test_key`) |
+| `POST /api/admin/settings/event-skills/check` | relevé des skills d'événements (`ref.event_skills.check`) |
+
+`GET /api/admin/settings` donne pour chaque section : chaque réglage (`value`, `source`, `locked`, `env`, limites),
+l'état des secrets sans leur valeur (`defined`, `set_at`, `locked`), l'état de la veille et du relevé des skills
+d'événements, les compteurs d'appels uma.moe.
 
 Aucun outil du connecteur ni du pont ne lit ou ne change un réglage.
 
@@ -297,7 +305,8 @@ Aucun outil du connecteur ni du pont ne lit ou ne change un réglage.
 Le cycle de vie de l'application lance `watch.versions.run_forever` (relevé de la version du jeu ; relit son
 réglage à chaque réveil, chaque minute quand la veille est coupée, au plus tard toutes les cinq minutes sinon : activer
 ou couper la veille ne demande aucun redémarrage) et `knowledge.fetch.run_forever` (vérification des sources de textes
-de référence activées ; sans source, une lecture de la base par quart d'heure) et `art.images.run_preload`
+de référence activées, et relevé hebdomadaire des skills d'événements s'il est activé ; sinon, une lecture de la base
+par quart d'heure) et `art.images.run_preload`
 (préchargement lent des illustrations, sans effet avec `PADDOCK_ART_PRELOAD=false`), les garde dans
 `app.state.background_tasks` et les annule à l'arrêt.
 

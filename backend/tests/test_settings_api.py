@@ -16,11 +16,13 @@ from unittest import mock
 
 from paddock.core import accounts, backup, throttle
 from paddock.core.config import load_settings
+from paddock.ref import event_skills
 from paddock.settings import api as settings_api, store
 from paddock.umamoe import client as umamoe_client, tools as umamoe_tools
-from paddock.watch import versions
+from paddock.watch import http, versions
 from paddock.watch.http import Response, TransportError
 from tests.test_core_harness import Server, call_tool, mcp, oauth_tokens
+from tests.test_knowledge_fetch import FakeTransport as knowledge_transport
 from tests.test_umamoe_client import search_answer
 from tests.test_watch_versions import FakeTransport, version_answer
 
@@ -88,7 +90,8 @@ class RightsTest(SettingsApiTestCase):
               ("PUT", "/api/admin/settings/secrets/umamoe_api_key", {"value": KEY}),
               ("DELETE", "/api/admin/settings/secrets/umamoe_api_key", None),
               ("POST", "/api/admin/settings/watch/check", {}), ("POST", "/api/admin/settings/notify/test", {}),
-              ("POST", "/api/admin/settings/umamoe/test", {})]
+              ("POST", "/api/admin/settings/umamoe/test", {}),
+              ("POST", "/api/admin/settings/event-skills/check", {})]
 
     def test_ordinary_account_refused(self):
         for method, path, body in self.ROUTES:
@@ -110,7 +113,7 @@ class RightsTest(SettingsApiTestCase):
 class ValuesTest(SettingsApiTestCase):
     def test_state_and_update(self):
         out = self.get()
-        self.assertEqual(out["sections"], ["watch", "notify", "umamoe"])
+        self.assertEqual(out["sections"], ["watch", "notify", "umamoe", "event_skills"])
         self.assertFalse(out["watch"]["enabled"]["value"])
         self.assertEqual(out["watch"]["interval_hours"]["min"], 1)
         self.assertEqual(out["umamoe"]["max_per_day"]["max"], 100)
@@ -293,6 +296,27 @@ class ButtonsTest(SettingsApiTestCase):
         self.assertEqual(out["check"]["status"], "error")
         self.assertIn("injoignable", out["check"]["message"])
         self.assertEqual(out["watch"]["status"]["last_error"], "network")
+
+
+class EventSkillsSettingsTest(SettingsApiTestCase):
+    def test_off_by_default_then_enabled(self):
+        section = self.get()["event_skills"]
+        self.assertEqual((section["enabled"]["value"], section["enabled"]["source"]), (False, "default"))
+        self.assertEqual((section["interval_days"], section["manual_spacing_hours"]), (7, 24))
+        self.assertIsNone(section["status"]["read_at"])
+        out = self.patch({"event_skills_enabled": True})[1]
+        self.assertTrue(out["event_skills"]["enabled"]["value"])
+
+    def test_refresh_now_once_a_day(self):
+        transport = knowledge_transport(http.Response(500))
+        with mock.patch.object(event_skills, "TRANSPORT", transport):
+            status, out, _ = self.admin.call("POST", "/api/admin/settings/event-skills/check", {})
+            self.assertEqual((status, out["check"]["status"]), (200, "error"))
+            self.assertIn("500", out["event_skills"]["status"]["last_error"])
+            out = self.admin.call("POST", "/api/admin/settings/event-skills/check", {})[1]
+            self.assertEqual(out["check"]["status"], "deferred")
+            self.assertEqual(self.alice.call("POST", "/api/admin/settings/event-skills/check", {})[0], 403)
+        self.assertEqual(len(transport.calls), 1)
 
 
 class ConnectorTest(SettingsApiTestCase):

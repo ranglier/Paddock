@@ -4,12 +4,14 @@ réglage, et ne voit jamais un secret.
 
 - GET    /api/admin/settings                  : état des sections (veille, notification, uma.moe), sans secret ;
 - PATCH  /api/admin/settings                  : {watch_enabled?, watch_interval_hours?, notify_url?,
-                                                 umamoe_search_enabled?, umamoe_max_per_day?, umamoe_max_per_minute?} ;
+                                                 umamoe_search_enabled?, umamoe_max_per_day?, umamoe_max_per_minute?,
+                                                 event_skills_enabled?} ;
 - PUT    /api/admin/settings/secrets/{name}   : {value} (umamoe_api_key, notify_token), jamais renvoyée ;
 - DELETE /api/admin/settings/secrets/{name}   : efface le fichier du secret ;
 - POST   /api/admin/settings/watch/check      : relevé de version immédiat (espacement minimal, Retry-After) ;
 - POST   /api/admin/settings/notify/test      : notification d'essai ;
-- POST   /api/admin/settings/umamoe/test      : un appel d'essai de la clé uma.moe (plafonds compris).
+- POST   /api/admin/settings/umamoe/test      : un appel d'essai de la clé uma.moe (plafonds compris) ;
+- POST   /api/admin/settings/event-skills/check : relevé des skills d'événements (GameTora), un par 24 h au plus.
 
 Réponses 400 (valeur invalide ou hors limites), 404 (secret inconnu), 409 (fixé par la configuration du serveur),
 429 (essai trop rapproché). Aucun message ne contient la valeur reçue.
@@ -31,6 +33,7 @@ from starlette.routing import Route
 
 from paddock.core import auth, db
 from paddock.core.web import loads, settings
+from paddock.ref import event_skills
 from paddock.settings import store
 from paddock.umamoe import client as umamoe_client, cm_data as umamoe_cm_data, tools as umamoe_tools
 from paddock.watch import http, notify, settings as watch_settings, versions
@@ -42,7 +45,7 @@ NOTIFY_TRANSPORT: Transport | None = None
 NOTIFY_TEST_SPACING = 30.0
 _notify_test_at = 0.0
 _notify_lock = threading.Lock()
-SECTIONS = ("watch", "notify", "umamoe")
+SECTIONS = ("watch", "notify", "umamoe", "event_skills")
 
 
 def _field(values: dict[str, dict[str, Any]], key: str) -> dict[str, Any]:
@@ -60,6 +63,7 @@ def state(db_path: Path) -> dict[str, Any]:
     with db.transaction(db_path, write=False) as conn:
         schedule = versions.schedule_state(conn)
         version = versions.latest_version(conn)
+        events = event_skills.state(conn)
     schedule.pop("task", None)
     guard = umamoe_tools.usage_guard(db_path, values)
     return {
@@ -85,6 +89,13 @@ def state(db_path: Path) -> dict[str, Any]:
             "usage": guard.usage(now),
             "status": guard.state(),
             "cm_data": umamoe_cm_data.cache_state(db_path),
+        },
+        "event_skills": {
+            "enabled": _field(values, event_skills.SETTING),
+            "status": events,
+            "source": event_skills.MANIFEST_URL,
+            "interval_days": event_skills.INTERVAL.days,
+            "manual_spacing_hours": int(event_skills.SPACING.total_seconds() // 3600),
         },
     }
 
@@ -168,6 +179,16 @@ async def watch_check(request: Request) -> Response:
     return JSONResponse(await _offload(work))
 
 
+async def event_skills_check(request: Request) -> Response:
+    auth.require_admin(request)
+    db_path = settings(request).db_path
+
+    def work() -> dict[str, Any]:
+        result = event_skills.check(db_path, manual=True, notify_transport=NOTIFY_TRANSPORT)
+        return {"check": result, **state(db_path)}
+    return JSONResponse(await _offload(work))
+
+
 async def notify_test(request: Request) -> Response:
     global _notify_test_at
     auth.require_admin(request)
@@ -222,4 +243,5 @@ routes = [
     Route("/api/admin/settings/watch/check", watch_check, methods=["POST"]),
     Route("/api/admin/settings/notify/test", notify_test, methods=["POST"]),
     Route("/api/admin/settings/umamoe/test", umamoe_test, methods=["POST"]),
+    Route("/api/admin/settings/event-skills/check", event_skills_check, methods=["POST"]),
 ]

@@ -197,9 +197,13 @@ Réglages** (ou le lien « L'activer » de l'Accueil quand la veille est coupée
 3. **uma.moe** : coller la clé d'API, « Enregistrer », puis « Tester la clé » (un seul appel, compté dans les
    plafonds). La recherche de parents (outil `parent_search` de Claude) fonctionne dès qu'une clé est acceptée.
 
-Le serveur doit pouvoir joindre `uma.moe` en HTTPS (port 443), et le service de notification s'il y en a un. Les
-secrets ne sont jamais réaffichés ; ils se remplacent ou s'effacent. Plafonds, règles de bon usage et variables
-d'environnement facultatives : `docs/fr/veille.md`.
+4. **Skills d'événements** (facultatif) : « Actualiser » relève sur GameTora les skills que les événements des cartes
+   support peuvent donner en indice (un relevé par 24 h au plus) ; cocher « Relever chaque semaine » pour l'automatique,
+   coupé par défaut. Limites de cette source : `docs/fr/referentiel.md`.
+
+Le serveur doit pouvoir joindre `uma.moe` en HTTPS (port 443), `gametora.com` pour le point 4, et le service de
+notification s'il y en a un. Les secrets ne sont jamais réaffichés ; ils se remplacent ou s'effacent. Plafonds, règles
+de bon usage et variables d'environnement facultatives : `docs/fr/veille.md`.
 
 ## 7. Sauvegarde
 
@@ -232,7 +236,8 @@ rien d'autre), `reference/master.mdb` (copie du dernier import ; perdue, le proc
 ce qui a changé) et `settings/` (réglages de l'administration et secrets : clé uma.moe, jeton de notification ;
 volontairement hors de la sauvegarde, pour qu'aucun secret ne quitte la machine avec elle). Pour restaurer sur une
 autre machine, recopier aussi ces fichiers si possible ; à défaut, ressaisir dans Administration > Réglages la clé
-uma.moe, le jeton et l'adresse de notification, l'activation et l'intervalle de la veille, les plafonds uma.moe.
+uma.moe, le jeton et l'adresse de notification, l'activation et l'intervalle de la veille, les plafonds uma.moe, le
+relevé des skills d'événements.
 Vérifié par l'essai de bout en bout : une base restaurée seule dans un dossier de données vide redémarre avec toutes
 les données ; seule une nouvelle connexion est demandée. Le nom du fichier porte l'heure UTC
 (`paddock-AAAAMMJJ-HHMMSS.db`). Les sauvegardes faites avant une mise à jour (`paddock-…-maj.db`, section 8)

@@ -21,6 +21,9 @@ le texte des annonces : cette lecture reste humaine.
   (vérification d'une adresse déclarée ou envoi d'un fichier), une alerte « document de référence modifié »
   (`reference_doc_changed`) donne le titre, la version et le nombre de sections ajoutées, modifiées et disparues
   (`docs/fr/connaissance.md`). Le premier chargement d'un document ne crée pas d'alerte.
+- **Relevé des skills d'événements en échec** (`paddock.ref.event_skills`) : alerte `event_skills_failed` quand le
+  relevé de GameTora échoue après un succès (ou au premier essai) ; une seule par série d'échecs. Règles du relevé :
+  `docs/fr/referentiel.md`, section « Skills d'événements ».
 - **Notification** (`paddock.watch.notify`), facultative : chaque nouvelle alerte peut être envoyée une fois à une
   adresse réglée dans **Administration > Réglages** (bouton « Envoyer un essai »).
 - **Outils du connecteur** : `watch_status` (dernière version, état du relevé, alertes non traitées) et `watch_ack`
@@ -286,6 +289,8 @@ Voie normale : **Administration > Réglages**, avec un compte administrateur, sa
 | | plafond par 24 h | 30 | 1 à 100 |
 | | plafond par minute | 2 | 1 à 5 |
 | | bouton « Tester la clé » | | un appel `/api/v3/search` d'un seul résultat, compté dans les plafonds |
+| Skills d'événements | relevé hebdomadaire sur GameTora | désactivé | |
+| | bouton « Actualiser » | | un relevé par 24 h (une heure sans réponse), `Retry-After` respecté |
 
 L'écran montre aussi le dernier succès, la dernière erreur et la version connue de la veille, et pour uma.moe le nombre
 d'appels avec la clé sur 24 h et sur 7 jours, les relevés de version sur 7 jours, l'attente demandée par uma.moe, et le

@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import {
-  buyList, conditionMarks, conditionText, homePreps, lendersOf, readBought, runTitles, settledPreps, splitCardName,
-  uniqueChain, writeBought,
+  buyList, conditionMarks, conditionText, eventHint, eventNote, homePreps, lendersOf, readBought, runTitles,
+  settledPreps, splitCardName, uniqueChain, writeBought,
 } from '../src/screens/runModel.js';
 import { setStorageAccount } from '../src/storage.js';
 
@@ -211,4 +211,30 @@ test('titres : deux runs de même nom se distinguent, une run sans nom a son num
 test('nom de carte : tenue et personnage séparés', () => {
   assert.deepEqual(splitCardName('[Tenue] Nom Long'), { title: '[Tenue]', name: 'Nom Long' });
   assert.deepEqual(splitCardName('Nom seul'), { title: null, name: 'Nom seul' });
+});
+
+test('indice possible par événement : cartes du deck nommées, jamais une promesse, rien sans donnée', () => {
+  const run = { deck: [{ support_card_id: 1, name: '[Tenue] Alpha' }, { support_card_id: 2, name: '[Robe] Beta' }],
+    event_hints: { state: 'fetched', source: 'GameTora', status: 'guide', read_at: '2026-12-24T10:00:00Z',
+      skills: [{ skill_id: 7, cards: [1] }, { skill_id: 8, cards: [1, 2] }] } };
+  const one = eventHint(run, 7);
+  assert.equal(one.label, 'indice possible par événement');
+  assert.deepEqual(one.cards, [{ id: 1, name: '[Tenue] Alpha' }]);
+  assert.equal(eventHint(run, 8).cards.length, 2);
+  assert.match(one.note, /GameTora/);
+  assert.match(one.note, /guide/);
+  assert.doesNotMatch(one.label + one.note, /donne /);
+  assert.equal(eventHint(run, 9), null);
+  assert.equal(eventHint({ deck: [], event_hints: { state: 'not_fetched', skills: null } }, 7), null);
+  assert.equal(eventHint({}, 7), null);
+});
+
+test('événements de carte : jamais relevés ou liste raccourcie, une ligne le dit', () => {
+  assert.equal(eventNote({ event_hints: { state: 'not_fetched', skills: null } }),
+    'Événements de carte non renseignés.');
+  assert.equal(eventNote({ event_hints: { state: 'fetched', skills: [{ skill_id: 1, cards: [2] }], skills_total: 9,
+    trimmed: 'texte du serveur' } }),
+  'Indices possibles par événement montrés pour 1 skill sur 9 ; les autres sont sur leur fiche.');
+  assert.equal(eventNote({ event_hints: { state: 'fetched', skills: [], skills_total: 0, trimmed: null } }), null);
+  assert.equal(eventNote({}), null);
 });

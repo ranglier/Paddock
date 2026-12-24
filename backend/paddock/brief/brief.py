@@ -212,25 +212,30 @@ def supports_section(conn: sqlite3.Connection, account_id: int, target: Target, 
     rows = conn.execute("SELECT * FROM roster_supports WHERE account_id = ? ORDER BY support_card_id "
                         "LIMIT ? OFFSET ?", (account_id, limit, offset)).fetchall()
     items = []
+    meta = ref_queries.event_skills_meta(conn)
+    aims = {"style": codes.get(conditions.STYLE_VAR), "distance": codes.get(conditions.DISTANCE_VAR),
+            "surface": codes.get(conditions.GROUND_VAR)}
     for row in rows:
         info = names.support(row["support_card_id"])
-        hints = None
+        hints = events = None
         if info is not None:
-            found = ref_queries.support_card_hints(conn, row["support_card_id"],
-                                                   style=codes.get(conditions.STYLE_VAR),
-                                                   distance=codes.get(conditions.DISTANCE_VAR),
-                                                   surface=codes.get(conditions.GROUND_VAR))
+            if meta["state"] == "fetched":
+                found = ref_queries.support_card_event_skills(conn, row["support_card_id"], **aims)
+                events = {"total": found["total"], "compatible": found["compatible"]}
+            found = ref_queries.support_card_hints(conn, row["support_card_id"], **aims)
             hints = {"total": found["total"], "compatible": found["compatible"],
                      "incompatible": [{"skill_id": h["skill_id"], "name": h["name"], "conflicts": h["conflicts"]}
                                       for h in found["hints"] if not h["compatible"]]}
         items.append({"support_card_id": row["support_card_id"], "name": (info or {}).get("name"),
                       "title": (info or {}).get("title"), "type_label": (info or {}).get("type_label"),
                       "rarity": (info or {}).get("rarity"), "level": row["level"],
-                      "limit_break_count": row["limit_break_count"], "hints": hints})
-    return _paged(items, total, offset, limit, constraints=codes,
+                      "limit_break_count": row["limit_break_count"], "hints": hints,
+                      "event_skills": events})
+    return _paged(items, total, offset, limit, constraints=codes, event_skills=meta,
                   rule="compatible : une branche de la condition n'est contredite ni par le style, ni par la "
                        "distance, ni par la surface de la cible ; les autres variables ne comptent pas. Fait "
-                       "mécanique, pas un jugement.")
+                       "mécanique, pas un jugement. event_skills : skills que les événements de la carte peuvent "
+                       "donner en indice (GameTora, guide) ; null si non renseigné.")
 
 
 # --- Vétérans ------------------------------------------------------------------------------------------------
