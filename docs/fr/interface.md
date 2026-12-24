@@ -220,6 +220,12 @@ cas » quand une branche de la condition s'en passe (même libellé sur la fiche
 points, sans couleur ni pictogramme ; au toucher, la condition brute et le lien vers la fiche du skill. C'est le fait
 servi dans `flags` (docs/fr/preparations.md), jamais une appréciation ; rien si le serveur ne le donne pas.
 
+Repère « indice possible par événement » (`EventMark`, bloc `event_hints`) : même habillage, à côté du skill dans la
+règle et dans les achats, quand un événement d'une carte du deck peut le donner ; au toucher, les cartes, la source et
+sa date. Jamais « donne ». Rien si aucune carte, ou si le relevé n'a jamais abouti (le contrôle du deck le dit).
+Fiche d'une carte support : section « Indices possibles par événement (n) » sous les indices, ou « Non renseigné ».
+Fiche d'un skill : « Indice possible par événement » dans « Où l'obtenir ».
+
 Unique qui dépend de skills déclenchés : une ligne en haut de « Acheter les skills » (`UniqueChain`, bloc
 `unique_chain`) : « Unique : 3 récupérations demandées, 3 prévues, dont 1 dépend de la position », ou « 1 prévue
 d'office, jusqu'à 3 selon une liste au choix ». Au toucher :
