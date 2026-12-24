@@ -1,4 +1,5 @@
-// Réglages de l'instance (administrateurs) : veille de la version du jeu, notification, uma.moe.
+// Réglages de l'instance (administrateurs) : veille de la version du jeu, notification, uma.moe,
+// skills d'événements.
 // Sections repliables, une par domaine : en ajouter une = une entrée de SECTIONS (titre, état replié, contenu).
 // Les secrets se saisissent en écriture seule : le serveur n'en renvoie jamais la valeur, seulement « définie le … ».
 // Un réglage fixé par la configuration du serveur (variable d'environnement, secret Docker) est affiché désactivé.
@@ -251,6 +252,55 @@ function UmamoeSection({ s, save, busy, setState, setError }) {
   );
 }
 
+function EventSkillsSection({ s, save, busy, setState, setError }) {
+  const e = s.event_skills;
+  const st = e.status;
+  const [check, setCheck] = useState(null);
+  const [checking, setChecking] = useState(false);
+  const refresh = async () => {
+    setChecking(true);
+    setError('');
+    try {
+      const out = await settingsAdmin.checkEventSkills();
+      setState(out);
+      const c = out.check;
+      const text = { ok: `Relevé fait : ${c.kept} indice(s) possible(s) gardé(s), ${c.discarded} écarté(s).`,
+        unchanged: 'Données inchangées depuis le dernier relevé.' }[c.status];
+      setCheck({ outcome: text ? 'ok' : (c.status === 'deferred' ? 'cap' : 'error'), message: text || c.message });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChecking(false);
+    }
+  };
+  return (
+    <>
+      <p className="small">Skills que les événements des cartes support peuvent donner en indice, lus sur GameTora.</p>
+      <Toggle field={e.enabled} label="Relever chaque semaine" busy={busy}
+        onChange={(v) => save({ event_skills_enabled: v })} />
+      <dl className="facts settings-facts">
+        <dt>Données du</dt><dd>{st.read_at ? formatDate(st.read_at) : 'jamais relevées'}</dd>
+        {st.read_at && (
+          <><dt>Vérifiées le</dt><dd>{formatDate(st.checked_at)}</dd>
+            <dt>Indices possibles</dt>
+            <dd>{st.kept} gardé(s), {st.discarded} écarté(s) (carte ou skill absent du référentiel)</dd></>
+        )}
+        {st.last_error && <><dt>Dernière erreur</dt><dd className="error">{st.last_error}</dd></>}
+        {e.enabled.value && st.next_due_at && (
+          <><dt>Prochain relevé</dt><dd>vers {formatDate(st.next_due_at)}</dd></>
+        )}
+        {st.retry_after_until && (
+          <><dt>Attente demandée</dt><dd>jusqu'au {formatDate(st.retry_after_until)}</dd></>
+        )}
+      </dl>
+      <button type="button" className="small" disabled={checking} onClick={refresh}>
+        {checking ? 'Relevé…' : 'Actualiser'}</button>
+      <p className="field-note">Un relevé toutes les {e.manual_spacing_hours} heures au plus, même après un échec.</p>
+      <Result result={check} />
+    </>
+  );
+}
+
 function watchState(s) {
   const w = s.watch;
   if (!w.enabled.value) return 'désactivée';
@@ -265,6 +315,9 @@ const SECTIONS = [
   { id: 'umamoe', title: 'uma.moe',
     state: (s) => (!s.umamoe.api_key.defined ? 'clé absente'
       : (s.umamoe.search_enabled.value ? 'recherche active' : 'recherche coupée')), Body: UmamoeSection },
+  { id: 'event_skills', title: 'Skills d\'événements',
+    state: (s) => (s.event_skills.enabled.value ? 'chaque semaine'
+      : (s.event_skills.status.read_at ? 'à la demande' : 'jamais relevés')), Body: EventSkillsSection },
 ];
 
 function openSection() {
@@ -296,7 +349,7 @@ export default function Settings() {
   return (
     <>
       <PageHead back={<Back href="#/admin">Administration</Back>} title="Réglages"
-        subtitle="Veille, notification et uma.moe, sans redémarrage." />
+        subtitle="Veille, notification, uma.moe et skills d'événements, sans redémarrage." />
       {error && <p className="error" role="alert">{error}</p>}
       {load.error && <ErrorBox error={load.error} onRetry={load.reload} />}
       {load.loading && !s && <Loading />}

@@ -8,7 +8,7 @@ import {
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 import { CardTypeBadge, EffectBadge, RarityBadge, SkillRarityBadge } from '../badges.jsx';
 import { SupportArt, UmaArt } from '../art.jsx';
-import { dependencies } from './runModel.js';
+import { dependencies, eventSource } from './runModel.js';
 
 const DURATION = { permanent: 'permanente', instant: 'instantanée', unknown: 'inconnue' };
 const FLAG_LABELS = {
@@ -211,6 +211,48 @@ function HintFrom({ skill }) {
   );
 }
 
+// Cartes dont un événement peut donner le skill en indice (relevé de GameTora) ; rien si le relevé n'a pas abouti.
+function EventFrom({ from }) {
+  if (!from?.cards?.length) return null;
+  return (
+    <>
+      <RefLinks title="Indice possible par événement" items={from.cards} kind="support_card" />
+      <p className="muted small">{eventSource(from)}</p>
+    </>
+  );
+}
+
+// Indices possibles par événement d'une carte : jamais relevés, aucun, ou la liste.
+function EventSkills({ events }) {
+  if (!events) return null;
+  const { skills } = events;
+  return (
+    <section className="card">
+      <h2>Indices possibles par événement{skills ? ` (${skills.length})` : ''}</h2>
+      {!skills && <p className="muted">Non renseigné : le relevé n'a pas encore été fait sur cette instance.</p>}
+      {skills?.length === 0 && <p className="muted">Aucun dans ce relevé.</p>}
+      {skills?.length > 0 && <SkillCosts label="Indices possibles par événement" skills={skills} />}
+      {skills && <p className="muted small">{eventSource(events)}</p>}
+    </section>
+  );
+}
+
+function SkillCosts({ label, skills }) {
+  return (
+    <TableWrap label={label}>
+      <thead><tr><th scope="col">Skill</th><th scope="col" className="num">Coût</th></tr></thead>
+      <tbody>
+        {skills.map((h) => (
+          <tr key={h.skill_id}>
+            <td><a href={`#/ref/skill/${h.skill_id}`}>{h.name || `skill ${h.skill_id}`}</a></td>
+            <td className="num">{h.need_skill_point ?? '-'}</td>
+          </tr>
+        ))}
+      </tbody>
+    </TableWrap>
+  );
+}
+
 // Carte du roster du compte : niveau et limit breaks, ou « non possédée ».
 function OwnedLine({ id }) {
   const owned = useLoad(() => bridge.list('owned_support', { support_card_id: id }, 0, 1), [id]);
@@ -297,8 +339,13 @@ function SkillSheet({ id, back }) {
             <RefLinks title="Skill propre de" items={s.own_skill_of} kind="uma"
               extra={(u) => (u.need_rank ? ` (rang ${u.need_rank})` : '')} />
             <HintFrom skill={s} />
-            {!s.unique_of?.length && !s.own_skill_of?.length && !s.hint_from?.length && (
+            <EventFrom from={s.event_from} />
+            {!s.unique_of?.length && !s.own_skill_of?.length && !s.hint_from?.length
+              && !s.event_from?.cards?.length && (
               <p className="muted small">Aucune uma ni carte enregistrée.</p>
+            )}
+            {s.event_from?.state === 'not_fetched' && (
+              <p className="muted small">Événements de carte non renseignés.</p>
             )}
           </section>
           <LinkedNotes type="skill" id={s.id} />
@@ -390,20 +437,10 @@ function SupportSheet({ id, back }) {
           </section>
           <section className="card">
             <h2>Indices de skills ({c.hints?.length || 0})</h2>
-            {c.hints?.length ? (
-              <TableWrap label="Indices">
-                <thead><tr><th scope="col">Skill</th><th scope="col" className="num">Coût</th></tr></thead>
-                <tbody>
-                  {c.hints.map((h) => (
-                    <tr key={h.skill_id}>
-                      <td><a href={`#/ref/skill/${h.skill_id}`}>{h.name || `skill ${h.skill_id}`}</a></td>
-                      <td className="num">{h.need_skill_point ?? '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </TableWrap>
-            ) : <p className="muted">Aucun indice.</p>}
+            {c.hints?.length ? <SkillCosts label="Indices" skills={c.hints} />
+              : <p className="muted">Aucun indice.</p>}
           </section>
+          <EventSkills events={c.event_skills} />
           <section className="card">
             <h2>Effets par palier</h2>
             {c.effects?.length ? (

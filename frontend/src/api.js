@@ -160,6 +160,7 @@ export const settingsAdmin = {
   eraseSecret: (name) => request('DELETE', `/api/admin/settings/secrets/${name}`),
   checkWatch: () => request('POST', '/api/admin/settings/watch/check', {}),
   testNotify: () => request('POST', '/api/admin/settings/notify/test', {}),
+  checkEventSkills: () => request('POST', '/api/admin/settings/event-skills/check', {}),
   testUmamoe: () => request('POST', '/api/admin/settings/umamoe/test', {}),
 };
 
