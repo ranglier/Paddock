@@ -20,6 +20,8 @@
 - Relevés de course : `get` d'une préparation porte `entries` (`total`, `opponents_total`, `more`) ; `get` accepte
   `entry:<id>` ; `get` de `run:<id>` (à côté de `item`) et `run_compare` portent `opponents`, les stats des fiches
   adverses relevées, ou `null`. Formats, outils `entry_*` et `opponent_stats` : `releves-course.md`.
+- `unique_chain` : déclenchements de skills demandés par la condition de l'unique, face aux skills prévus (section
+  « Bloc unique_chain »), dans `get` de `run:<id>`, `run_compare` et `cm_brief` (rubrique `unique_chains`).
 
 Code : `backend/paddock/prep/` (modèle, kind `preparation`, outils d'écriture, `run_compare`) et
 `backend/paddock/brief/` (outil `cm_brief`). Migration `008_prep.sql`. Cadrage : sections 2, 4.4 et 6.
@@ -317,6 +319,41 @@ conditions `skills_all` et `skills_count` de `keep_rule` porte en plus :
   `flags` valent `null` et `skills_trimmed` (sinon `null`) dit où les lire.
 - `get` d'une préparation ou de `candidate:<id>` ne les reprend pas (budget de la réponse), comme le détail de
   `deck_check`.
+
+### Bloc `unique_chain` (chaîne de l'unique)
+
+Certains uniques ne partent qu'après un nombre de skills déclenchés (par exemple `activate_count_heal>=3`). Le bloc
+rapproche ce nombre des skills prévus par la run (`backend/paddock/prep/unique_chain.py`), sans appréciation :
+
+```json
+{"unique": "Fake Miracle", "counter": "activate_count_heal", "needs": 3, "planned": 3, "spare": 0,
+ "counted_skills": [{"skill_id": 291010, "name": "Calm Front Half", "position_dependent": true},
+                    {"skill_id": 291020, "name": "Random Breather", "position_dependent": false},
+                    {"skill_id": 291030, "name": "Corner Breather", "position_dependent": false}],
+ "position_dependent": ["Calm Front Half"], "wit_only_chance": 0.774, "wit_used": 1100, "status": "heuristique",
+ "ignores": "position", "conditions": ["activate_count_heal>=3&distance_rate>=50"], "rule": "planned : …"}
+```
+
+- `null` si la condition de l'unique ne dépend d'aucun déclenchement de skill, ou si l'unique est inconnu.
+- `counter`, `needs` : premier minimum lu dans la condition (`counter_requirements`, `referentiel.md`).
+- `planned` : skills de `keep_rule` puis de `purchases`, sans doublon, dont un effet est une récupération d'endurance
+  (`ability_type` 9, valeur positive : une baisse d'endurance n'en est pas une). Quand deux niveaux d'un même skill sont
+  prévus, seul le plus haut compte (même règle que `run_compare`). `spare` = `planned` - `needs`.
+- Seul `activate_count_heal` est rapproché de skills prévus. Pour un autre compteur (`activate_count_middle`…), les
+  skills qu'il compte ne sont pas établis : `planned` et `spare` valent `null`, `unverified` le dit.
+- `counted_skills` : 12 au plus (`planned` donne le nombre entier). `position_dependent` : drapeau
+  `depends_on_position` du skill, `null` si sa condition est inconnue ; `position_in_all_cases: false` si un des cas de
+  sa condition s'en passe ; `unverified: true` si le compte par le jeu n'est pas établi.
+- `wit_only_chance` : chance que `needs` skills donnés partent tous au seul test de Wit, d'après la formule de
+  `calculs.md` (statut : heuristique) et la cible de Wit de la run (`wit_used`). Avec des skills en plus, la chance d'en
+  voir partir au moins `needs` est plus haute : ce n'est pas ce nombre. `null` sans cible, ou si `planned` est inconnu
+  ou inférieur à `needs`. `ignores` : la position n'est pas modélisée, ni aucune autre condition.
+- Clés présentes seulement s'il y a lieu : `unverified` (effet mixte ou autre cible, skill pris dans une liste « au
+  moins n », skill absent du référentiel), `other_needs` (autres minimums de la condition), `in_all_cases: false` (un
+  des cas de la condition de l'unique s'en passe), `unparsed` (termes non lus, laissés bruts ; si aucun minimum n'est
+  lu, `counter`, `needs` et `planned` valent `null`), `position_dependent_total` (au-delà de 12).
+- `get` d'une préparation ne le reprend pas ; `cm_brief` l'allège de `conditions` et de `rule` (environ 450 à 500
+  caractères pour trois skills comptés).
 
 ### Prêteurs (`parents.borrowed`)
 
@@ -662,6 +699,8 @@ Entrée : `{"run_id": 77, "offset": 0, "limit": 25}` (limite 50 au plus).
 - `rule_satisfied` : `true` si toutes les conditions sont `met`, `false` si l'une est `not_met`, sinon `null`. C'est
   l'application de la règle saisie, pas une note ; règle vide : `null`.
 - `expected_skills` : skills des achats et des conditions `skills_all` et `skills_count`, dans l'ordre d'apparition.
+- `unique_chain` : le bloc de la run (section 2, « Bloc unique_chain »), `null` si l'unique ne demande rien ; il porte
+  sur les skills prévus, pas sur ceux des vétérans rattachés.
 - Ordre des vétérans : date de rattachement, puis ordre d'insertion. Aucun tri par valeur.
 - Niveaux d'un skill : un skill attendu compte comme présent quand le vétéran en tient un niveau strictement
   supérieur (simple et double, blanc et doré). Les niveaux d'un skill partagent un `group_id` dans `master.mdb` et
@@ -687,13 +726,13 @@ Le dossier d'une cible en un appel (cadrage, section 6 ; étapes 1 à 3 de la m�
 | `target` | `surface` et `distance` (mètres, 1000 à 4000) obligatoires, `distance_category` facultative |
 | `style` | style visé, facultatif (`front`, `pace`, `late`, `end` ; `Pace Chaser` et autres noms anglais acceptés) |
 | `min_aptitude` | lettre minimale des vétérans retenus (`A` par défaut) |
-| `sections` | parmi `target`, `umas`, `supports`, `veterans`, `knowledge`, `affinities` (toutes par défaut) |
-| `page` | `{"<rubrique>": {"offset": 0, "limit": n}}` pour `umas`, `supports`, `veterans`, `knowledge`, `affinities` |
+| `sections` | parmi `target`, `umas`, `supports`, `veterans`, `knowledge`, `affinities`, `unique_chains` (défaut : toutes) |
+| `page` | `{"<rubrique>": {"offset": 0, "limit": n}}` pour chaque rubrique paginée (plafonds ci-dessous) |
 
 `freshness` et `missing` sont toujours renvoyés.
 
 Plafonds par page (défaut / maximum) : `umas` 10 / 30, `supports` 20 / 60, `veterans` 6 / 15, `knowledge` 10 / 30,
-`affinities` 10 / 30.
+`affinities` 10 / 30, `unique_chains` 10 / 30.
 Chaque rubrique se lit seule (`sections`) et page par page. La réponse entière tient dans 60 000 octets (le
 connecteur refuse au-delà de 80 000 caractères) : sinon les rubriques les plus lourdes sont raccourcies
 (`size_trimmed: true`, `limit` = éléments rendus, `next_offset` au premier élément retiré). Mesures sur un roster
@@ -812,6 +851,9 @@ Détails :
   `label`, `card_id` (uma de la run), `owned_veteran_id`, `borrowed` (`lender_id`, `card_id`,
   `chosen_lender_id`) et `affinity` (forme
   de `parents.affinity`). Aucun appel réseau. Cible libre : rubrique vide avec une note.
+- `unique_chains` : runs des préparations rattachées à ce CM dont l'unique dépend de déclenchements de skills, même
+  ordre : `preparation_id`, `run_id`, `label`, `card_id`, `unique_chain` (section 2 ; `rule` est donnée une fois pour la
+  rubrique). Cible libre : rubrique vide avec une note.
 - `knowledge` : notes visibles du compte (communes et propres) rattachées au CM, à la piste, aux umas possédées
   (clé : identifiant de carte et identifiant de personnage), plus les notes de type `general` et toutes les règles
   (niveau `rule`). Tri de l'hygiène (état, statut, échéance, âge), texte coupé à 400 caractères (`truncated`).
