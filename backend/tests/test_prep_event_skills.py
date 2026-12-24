@@ -4,11 +4,13 @@ prudentes (« possible », jamais « donne »), source et date toujours servies.
 from __future__ import annotations
 
 import json
+from unittest import mock
 
 from paddock.brief import tools as brief_tools  # noqa: F401  (déclare cm_brief)
 from paddock.core import db, guide
+from paddock.core.mcp import RESULT_MAX, _text_result
 from paddock.core.toolkit import NotFound
-from paddock.prep import deck_check
+from paddock.prep import deck_check, model
 from tests.test_prep_deck_check import DeckCheckCase
 from tests.test_ref_event_skills import fill
 
@@ -76,6 +78,38 @@ class EventSkillsPrepTest(DeckCheckCase):
                                            {"skill_id": 290007, "cards": [30901, 30902]}])
         prep_id = self.get(f"run:{run_id}")["item"]["preparation_id"]
         self.assertNotIn("event_hints", self.get(prep_id)["candidates"][0]["runs"][0])
+
+    def test_run_list_is_bounded_and_says_so(self) -> None:
+        fill(self.db_path, [{"support_id": 30901, "event_skills": [290002, 290003, 290007]}])
+        run_id = self.make_run(DECK, keep_rule=KEEP)
+        full = self.get(f"run:{run_id}")["item"]["event_hints"]
+        self.assertEqual((full["skills_total"], full["trimmed"]), (3, None))
+        with mock.patch.object(model, "EVENT_HINTS_BUDGET", 70):
+            short = self.get(f"run:{run_id}")["item"]["event_hints"]
+        self.assertEqual((len(short["skills"]), short["skills_total"]), (1, 3))
+        self.assertIn("1 skill(s) sur 3", short["trimmed"])
+        self.assertIn("event_from", short["trimmed"])
+
+    def test_heavy_run_stays_under_the_connector_limit(self) -> None:
+        cards = [30901, 30902, 30903, 30904, 30905, 10901]
+        skills = list(range(291001, 291401))
+        with db.transaction(self.db_path) as conn:
+            for skill_id in skills:
+                conn.execute("INSERT INTO ref_skills (id, name, rarity, import_id, updated_at) VALUES (?, ?, 1, 1, ?)",
+                             (skill_id, f"Invented Skill With A Long Name {skill_id}", "2026-12-24T00:00:00Z"))
+        run_id = self.make_run([(c, "borrowed" if c == 30903 else "owned") for c in cards],
+                               keep_rule=[{"type": "skills_all", "skill_ids": skills[:20]}])
+        self.tool("prep_update", {"node": "run", "id": run_id, "base_revision": 1, "changes": {"purchases": [
+            {"category": f"c{i}", "skills": [{"skill_id": s} for s in skills[i * 50:(i + 1) * 50]]}
+            for i in range(8)]}})
+        fill(self.db_path, [{"support_id": c, "event_skills": skills} for c in cards])
+        out = self.get(f"run:{run_id}")
+        self.assertLessEqual(len(_text_result(out)["content"][0]["text"]), RESULT_MAX)
+        self.assertEqual(out["item"]["event_hints"]["skills_total"], 400)
+        self.assertIn("sur 400", out["item"]["event_hints"]["trimmed"])
+        fact = self.facts(out["item"]["deck_check"], "keep_skill")[0]
+        self.assertIsNone(fact["event_cards"])
+        self.assertIn("événements de carte non repris", fact["text"])
 
     def test_brief_counts_next_to_hints(self) -> None:
         args = {"target": {"surface": "turf", "distance": 1600}, "style": "pace", "sections": ["supports"]}

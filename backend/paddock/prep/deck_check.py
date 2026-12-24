@@ -242,11 +242,13 @@ class DeckChecker:
         return f" ; indice possible par événement sur {len(cards)} carte{'s' if len(cards) > 1 else ''}{named}"
 
     def keep_skills(self, keep_rule: list[dict[str, Any]], deck_ids: list[int], talent: int | None,
-                    own: dict[int, int]) -> list[dict[str, Any]]:
+                    own: dict[int, int], with_events: bool = True) -> list[dict[str, Any]]:
         out = []
         skill_ids = keep_skill_ids(keep_rule)
         meta = ref_queries.event_skills_meta(self.conn)
-        fetched = meta["state"] == "fetched"
+        fetched = with_events and meta["state"] == "fetched"
+        absent = (" (événements de carte non renseignés)" if meta["state"] != "fetched"
+                  else " (événements de carte non repris)")
         events = ref_queries.deck_event_skills(self.conn, deck_ids, skill_ids) if fetched else {}
         source = SRC_HINTS
         if fetched:
@@ -260,7 +262,7 @@ class DeckChecker:
             name = self.names.skill(skill_id) or f"skill {skill_id}"
             text = f"{name} : indice sur {len(cards)} carte{'s' if len(cards) > 1 else ''} du deck"
             event_cards = events.get(skill_id, []) if fetched else None
-            text += self._event_text(event_cards) if fetched else " (événements de carte non renseignés)"
+            text += self._event_text(event_cards) if fetched else absent
             own_skill = None
             if skill_id in own:
                 rank = own[skill_id]
@@ -356,8 +358,10 @@ class DeckChecker:
 
     # --- Bloc ------------------------------------------------------------------------------------------------
 
-    def check(self, run: dict[str, Any], card_id: int | None, distance_category: str | None) -> dict[str, Any]:
-        """run : scenario_id, deck, keep_rule (stockés), parents ; card_id : uma entraînée par la run."""
+    def check(self, run: dict[str, Any], card_id: int | None, distance_category: str | None,
+              with_events: bool = True) -> dict[str, Any]:
+        """run : scenario_id, deck, keep_rule (stockés), parents ; card_id : uma entraînée par la run. with_events :
+        faux pour une run trop lourde, les skills d'événements ne sont alors pas repris (et le texte le dit)."""
         deck = run["deck"]
         deck_ids = [d["support_card_id"] for d in deck]
         infos = {c: self._card(c) for c in deck_ids}
@@ -372,7 +376,7 @@ class DeckChecker:
         facts += [self.card(item, infos[item["support_card_id"]]) for item in deck]
         facts.append(self.types(deck_ids, infos))
         facts += self.keep_skills(run["keep_rule"], deck_ids, talent,
-                                  {r["skill_id"]: r["need_rank"] for r in own_rows})
+                                  {r["skill_id"]: r["need_rank"] for r in own_rows}, with_events)
         position = self.keep_position(run["keep_rule"])
         if position:
             facts.append(position)

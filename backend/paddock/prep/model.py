@@ -50,6 +50,8 @@ GET_BUDGET = 55_000
 SKILL_FACTS_BUDGET = 15_000
 # Taille visée pour une run entière, sous la limite du connecteur (80 000) : le reste va à l'enveloppe de la réponse.
 RUN_BUDGET = 77_000
+# Liste event_hints d'une run (caractères) : une centaine de skills ; une run réelle en montre une vingtaine.
+EVENT_HINTS_BUDGET = 6_000
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2})?Z?)?")
 NOW = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 
@@ -566,12 +568,13 @@ class Reader:
             self._categories[prep_id] = prep_team.team_target(self.target(prep))["distance_category"]
         return self._categories[prep_id]
 
-    def deck_check(self, row: sqlite3.Row, card_id: int | None, prep_id: int, preview: bool) -> dict[str, Any]:
+    def deck_check(self, row: sqlite3.Row, card_id: int | None, prep_id: int, preview: bool,
+                   with_events: bool = True) -> dict[str, Any]:
         """Contrôles du deck ; preview (lecture de la préparation) : faits notice seulement."""
         stored = {"scenario_id": row["scenario_id"], "deck": json.loads(row["deck_json"]),
                   "keep_rule": json.loads(row["keep_rule_json"]), "parents": json.loads(row["parents_json"]) or {}}
         block = deck_check.DeckChecker(self.conn, self.account_id, self.names).check(
-            stored, card_id, self.distance_category(prep_id))
+            stored, card_id, self.distance_category(prep_id), with_events)
         return deck_check.shorten(block, row["id"]) if preview else block
 
     def run(self, row: sqlite3.Row, candidate_card: int, prep_id: int, preview: bool = False) -> dict[str, Any]:
@@ -607,20 +610,31 @@ class Reader:
         }
         if not preview:
             out["unique_chain"] = self.unique_chain(row, card_id)
-            out["event_hints"] = self.event_hints(out)
             self.skill_facts(out)
+            if len(json.dumps(out, ensure_ascii=False, default=str)) > RUN_BUDGET:
+                out["deck_check"] = self.deck_check(row, card_id, prep_id, preview, with_events=False)
         return out
 
-    def event_hints(self, run: dict[str, Any]) -> dict[str, Any]:
+    def event_hints(self, run: dict[str, Any], budget: int) -> dict[str, Any]:
         """Skills de la règle et des achats qu'un événement d'une carte du deck peut donner en indice, avec la
-        provenance (GameTora) ; skills vaut None si le relevé n'a jamais abouti."""
+        provenance (GameTora) ; skills vaut None si le relevé n'a jamais abouti. budget (caractères) : au-delà, la
+        liste est coupée et trimmed le dit."""
         meta = ref_queries.event_skills_meta(self.conn)
         if meta["state"] != "fetched":
-            return {**meta, "skills": None}
+            return {**meta, "skills": None, "skills_total": None, "trimmed": None}
         ids = dict.fromkeys(s["skill_id"] for block in (*run["keep_rule"], *run["purchases"])
                             for s in block.get("skills") or [])
         found = ref_queries.deck_event_skills(self.conn, [d["support_card_id"] for d in run["deck"]], list(ids))
-        return {**meta, "skills": [{"skill_id": s, "cards": cards} for s, cards in found.items()]}
+        shown = []
+        for skill_id, cards in found.items():
+            item = {"skill_id": skill_id, "cards": cards}
+            budget -= len(json.dumps(item)) + 2
+            if budget < 0:
+                break
+            shown.append(item)
+        trimmed = None if len(shown) == len(found) else (
+            f"{len(shown)} skill(s) sur {len(found)}, réponse trop grosse : event_from de get (kind skill)")
+        return {**meta, "skills": shown, "skills_total": len(found), "trimmed": trimmed}
 
     def unique_chain(self, row: sqlite3.Row, card_id: int | None, brief: bool = False) -> dict[str, Any] | None:
         """Skills exigés par la condition de l'unique face aux skills prévus (paddock.prep.unique_chain) ;
@@ -631,7 +645,8 @@ class Reader:
                                   json.loads(row["purchases_json"]), json.loads(row["stat_targets_json"]), brief)
 
     def skill_facts(self, run: dict[str, Any]) -> None:
-        """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux.
+        """Complète sur place chaque skill de la règle puis des achats : coût de base, condition brute, drapeaux ;
+        ajoute event_hints, borné avant les conditions.
         Budget : SKILL_FACTS_BUDGET caractères, moins si le reste de la run (vétérans, textes) approche RUN_BUDGET ;
         au-delà, conditions et flags valent None et skills_trimmed le dit."""
         skills = [s for block in (*run["keep_rule"], *run["purchases"]) for s in block.get("skills") or []]
@@ -639,6 +654,8 @@ class Reader:
             skill.update(need_skill_point=self.names.skill_cost(skill["skill_id"]), **common.NO_SKILL_CONDITION)
         run["skills_trimmed"] = None
         rest = len(json.dumps(run, ensure_ascii=False, default=str))
+        run["event_hints"] = self.event_hints(run, min(EVENT_HINTS_BUDGET, max(0, RUN_BUDGET - rest)))
+        rest += len(json.dumps(run["event_hints"], ensure_ascii=False))
         left, trimmed = min(SKILL_FACTS_BUDGET, max(0, RUN_BUDGET - rest)), 0
         for skill in skills:
             facts = self.names.skill_condition(skill["skill_id"])

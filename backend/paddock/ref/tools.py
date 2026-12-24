@@ -478,5 +478,6 @@ jeu de données public de GameTora, relevé par l'instance ; statut guide, non v
   absence.
 - Dire « peut donner » ou « indice possible par événement », jamais « donne » : une chaîne d'événements peut ne pas
   aller au bout, et le skill reste à acheter. Le détail par événement (choix, tirage) n'est pas connu de Paddock.
-- source_field : champ de GameTora qui a servi. event_skills_en est lu comme la liste du serveur Global : hypothèse non
-  vérifiée.""")
+- source_field : champ de GameTora qui a servi. event_skills_en, s'il n'est pas vide, est lu comme la liste du serveur
+  Global : hypothèse non vérifiée.
+- event_hints.trimmed : liste coupée (skills_total en donne le compte) ; lire alors event_from de chaque skill.""")
