@@ -3,6 +3,7 @@
 // Pas de formulaire de saisie : la saisie passe par Claude (docs/fr/roster.md).
 import { useState } from 'react';
 import { bridge, formatDay } from './api.js';
+import { captureHelp } from './messages.js';
 import { ErrorBox, Loaded, nameOf, useLoad } from './ui.jsx';
 
 export const UNKNOWN_TEXT = 'inconnu (capture)';
@@ -127,13 +128,13 @@ export function CaptureQueue({ version = 0 }) {
   return (
     <section className="card">
       <h2>Vétéranes saisies par capture</h2>
-      <p className="muted small">Saisies par Claude depuis des captures d'écran. Remplacées automatiquement au
-        prochain import seulement si une vétérane a exactement la même signature (carte, score, stats, aptitudes,
-        skills) ; sinon, choisir ici.</p>
       <Loaded load={load}>{(data) => (
-        <ul className="rows">
-          {data.items.map((item) => <CaptureItem key={item.id} item={item} onDone={load.reload} />)}
-        </ul>
+        <>
+          <p className="muted small">{captureHelp(data.items)}</p>
+          <ul className="rows">
+            {data.items.map((item) => <CaptureItem key={item.id} item={item} onDone={load.reload} />)}
+          </ul>
+        </>
       )}</Loaded>
     </section>
   );

@@ -79,9 +79,10 @@ plusieurs), `declared` (parent décrit), `refresh` (nouveau relevé uma.moe, sur
    trois (`roster_veteran_saddles`). Aucun appel réseau. Si le prêteur a changé de parent entre deux runs (versions
    différentes pour la même carte), la plus récente (date de la run du vétéran) est retenue et signalée. Statut des
    données : export du jeu. Date : celle de la run qui a utilisé le parent.
-2. **uma.moe** (`source: umamoe`, statut `guide`) : parent partagé actuel du prêteur, relevé sur son profil public
-   et gardé (`umamoe_lender_parents`) ; voir `docs/fr/veille.md`. Seul l'outil `calc` peut faire l'appel, une fois
-   par prêteur. Carte inconnue du référentiel, autre carte que `card_id`, réponse inexploitable : source écartée,
+2. **uma.moe** (`source: umamoe`, statut `guide`) : parent partagé du prêteur, relevé gardé
+   (`umamoe_lender_parents`), tiré d'une recherche `parent_search` ou du profil public du prêteur ; voir
+   `docs/fr/veille.md`. Seul l'outil `calc` peut appeler le profil, une fois par prêteur, et seulement sans relevé
+   gardé. Carte inconnue du référentiel, autre carte que `card_id`, réponse inexploitable : source écartée,
    raison donnée dans `tried`.
 3. **Déclaration** (`source: declared`, « déclaré, non vérifié ») : `declared {card_id, wins, grandparents: [{card_id,
    wins}, {card_id, wins}]}`, victoires en identifiants `win_saddle`. Champ omis : inconnu ; liste vide : aucune

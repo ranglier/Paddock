@@ -8,10 +8,10 @@ import {
 import { FilterBar, SORT_DEFAULTS, useFilters, useSortedList } from '../filters.jsx';
 import { CardTypeBadge, EffectBadge, RarityBadge, SkillRarityBadge } from '../badges.jsx';
 import { SupportArt, UmaArt } from '../art.jsx';
+import { dependencies } from './runModel.js';
 
 const DURATION = { permanent: 'permanente', instant: 'instantanée', unknown: 'inconnue' };
 const FLAG_LABELS = {
-  depends_on_position: 'dépend de la position', depends_on_other_runner: 'dépend d\'une autre coureuse',
   random_point: 'point aléatoire', track_or_course: 'dépend de la piste', race_environment: 'dépend des conditions',
 };
 
@@ -264,7 +264,8 @@ function SkillSheet({ id, back }) {
         );
       }
       const profile = s.condition_profile || {};
-      const flags = Object.keys(FLAG_LABELS).filter((k) => profile[k]?.length);
+      const flags = [...dependencies(profile),
+        ...Object.entries(FLAG_LABELS).filter(([k]) => profile[k]?.length)];
       return (
         <>
           <PageHead back={back} title={s.name || `Skill ${s.id}`}
@@ -280,7 +281,7 @@ function SkillSheet({ id, back }) {
               <>
                 <h3>Classe de la condition</h3>
                 <ul className="plain small">
-                  {flags.map((k) => <li key={k}>{FLAG_LABELS[k]} : <code>{profile[k].join(', ')}</code></li>)}
+                  {flags.map(([k, label]) => <li key={k}>{label} : <code>{profile[k].join(', ')}</code></li>)}
                 </ul>
               </>
             )}

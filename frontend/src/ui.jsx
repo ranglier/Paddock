@@ -175,6 +175,16 @@ export function Pager({ offset, limit, total, onChange }) {
 
 // Valeur à copier (identifiant, jeton) : bouton Copier, la valeur reste sélectionnable.
 export function Copy({ value }) {
+  return (
+    <div className="copy">
+      <code>{value}</code>
+      <CopyButton value={value} />
+    </div>
+  );
+}
+
+// Bouton Copier seul ; label : ce qui est copié, pour les lecteurs d'écran, quand l'écran en montre plusieurs.
+export function CopyButton({ value, label }) {
   const [done, setDone] = useState(false);
   const copy = async () => {
     try {
@@ -184,9 +194,7 @@ export function Copy({ value }) {
     } catch { /* presse-papiers indisponible : la valeur reste sélectionnable */ }
   };
   return (
-    <div className="copy">
-      <code>{value}</code>
-      <button type="button" className="small" onClick={copy}>{done ? 'Copié' : 'Copier'}</button>
-    </div>
+    <button type="button" className="small" onClick={copy} aria-label={label && !done ? label : undefined}>
+      {done ? 'Copié' : 'Copier'}</button>
   );
 }

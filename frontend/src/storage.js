@@ -14,7 +14,11 @@ function fullKey(key) {
   return `${PREFIX}:${account}:${key}`;
 }
 
+// Valeurs que le navigateur a refusé d'écrire : gardées pour la page, elles priment sur ce qui est stocké.
+const unsaved = new Map();
+
 export function readStore(key, fallback = null) {
+  if (unsaved.has(fullKey(key))) return unsaved.get(fullKey(key)) ?? fallback;
   try {
     const raw = window.localStorage.getItem(fullKey(key));
     return raw === null ? fallback : JSON.parse(raw);
@@ -27,5 +31,6 @@ export function writeStore(key, value) {
   try {
     if (value === undefined || value === null) window.localStorage.removeItem(fullKey(key));
     else window.localStorage.setItem(fullKey(key), JSON.stringify(value));
-  } catch { /* stockage indisponible : l'état reste celui de la page */ }
+    unsaved.delete(fullKey(key));
+  } catch { unsaved.set(fullKey(key), value); }
 }

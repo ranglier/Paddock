@@ -11,14 +11,15 @@ from unittest import mock
 
 from paddock.brief import brief
 from paddock.brief import tools as brief_tools  # noqa: F401  (déclare cm_brief)
+from paddock.calc import borrowed
 from paddock.core import db
 from paddock.core.toolkit import TOOLS, ToolContext, ToolError
 from paddock.umamoe import client as umamoe_client
 from paddock.umamoe import lender
 from paddock.umamoe import tools as umamoe_tools
 from paddock.watch.http import Response
-from tests.test_prep_support import PrepTestCase
-from tests.test_roster_support import LENDER_A
+from tests.test_prep_support import PrepTestCase, account_export, custom_veteran
+from tests.test_roster_support import LENDER_A, ancestor
 from tests.test_watch_versions import FakeTransport
 
 KEY = "cle-factice-0123456789"
@@ -56,6 +57,76 @@ class RunSheetAffinityTest(PrepTestCase):
         self.assertFalse(block["available"])
         self.assertTrue(block["missing"])
         self.assertEqual(self.transport.requests, [])
+        # Le message est lu par le joueur sur la fiche de run : ni nom de paramètre, ni nom interne de source.
+        for text in block["missing"]:
+            for word in ("borrowed", "declared", "card_id", "roster :", "umamoe", "grandparents"):
+                self.assertNotIn(word, text)
+        self.assertIn("lignée", block["missing"][0].lower())
+        self.assertIn("borrowed.declared", block["detail"])     # le détail technique reste lisible par Claude
+
+    def test_lender_with_several_parents_is_said_in_plain_words(self) -> None:
+        lineage = [ancestor(10, 900101), ancestor(20, 900101, owner=LENDER_A)]
+        self.import_roster(account_export([custom_veteran(5002, card_id=900201), custom_veteran(5003),
+                                           custom_veteran(5001, succession_chara_array=lineage),
+                                           custom_veteran(5004, succession_chara_array=[
+                                               ancestor(10, 900101), ancestor(20, 900201, owner=LENDER_A)])]))
+        with db.transaction(self.db_path, write=False) as conn:
+            block = borrowed.trio(conn, self.account_id, 900101, 5002, {"lender_id": str(LENDER_A), "card_id": None})
+        self.assertFalse(block["available"])
+        self.assertNotIn("card_id", block["missing"][0])
+        self.assertIn("plusieurs parents", block["missing"][0].lower())
+        self.assertIn("card_id", block["detail"])
+
+    def run_with(self, borrowed_fields: dict, owned: int = 5002) -> dict:
+        self.run_id = self.build_tree()["run"]
+        self.tool("prep_update", {"node": "run", "id": self.run_id, "base_revision": 1, "changes": {
+            "parents": {"owned": {"veteran_id": owned}, "borrowed": borrowed_fields}}})
+        return self.get(f"run:{self.run_id}")["item"]
+
+    def test_affinity_follows_the_lender_really_used(self) -> None:
+        unknown = {"lender_id": "618204773951", "lender_name": "Premier factice", "card_id": 900201}
+        known = {"lender_id": str(LENDER_A), "lender_name": "Second factice"}
+        block = self.run_with({**unknown, "alternates": [known], "chosen_lender_id": str(LENDER_A)})[
+            "parents"]["affinity"]
+        self.assertTrue(block["available"])
+        self.assertEqual(block["lender"], {"lender_id": str(LENDER_A), "name": "Second factice", "role": "alternate",
+                                           "label": "Second factice (remplaçant utilisé)"})
+        # Dossier du CM : même prêteur, et le choix est renvoyé.
+        item = self.tool("cm_brief", {"cm_id": 22, "sections": ["affinities"]})["affinities"]["items"][0]
+        self.assertEqual(item["borrowed"]["chosen_lender_id"], str(LENDER_A))
+        self.assertEqual(item["affinity"], block)
+
+    def test_unknown_alternate_is_said_and_never_shows_the_main_affinity(self) -> None:
+        run = self.run_with({"lender_id": str(LENDER_A), "alternates": [
+            {"lender_id": "618204773951", "lender_name": "Second factice", "affinity": 151}],
+            "chosen_lender_id": "618204773951"})
+        block = run["parents"]["affinity"]
+        self.assertFalse(block["available"])
+        self.assertNotIn("value", block)
+        self.assertIn("Second factice (remplaçant utilisé)", block["missing"][0])
+        self.assertEqual(self.transport.requests, [])
+
+    def test_main_lender_is_named_when_nobody_was_chosen(self) -> None:
+        block = self.run_with({"lender_id": str(LENDER_A)})["parents"]["affinity"]
+        self.assertTrue(block["available"])
+        self.assertEqual((block["lender"]["role"], block["lender"]["label"]), ("main", "prêteur principal"))
+
+    def assert_for_the_player(self, block: dict) -> None:
+        self.assertFalse(block["available"])
+        for word in ("parent1_id", "parent_id", "card_id", "borrowed"):
+            self.assertNotIn(word, " ".join(block["missing"]))
+        self.assertIn("parent possédé", block["missing"][0])
+        self.assertIn("parent1_id", block["detail"])
+
+    def test_owned_parent_from_a_capture_or_gone_is_said_in_plain_words(self) -> None:
+        run = self.run_with({"lender_id": str(LENDER_A)})
+        self.assertTrue(run["parents"]["affinity"]["available"])
+        with db.transaction(self.db_path) as conn:
+            conn.execute("UPDATE roster_veterans SET source = 'capture' WHERE trained_chara_id = 5002")
+        self.assert_for_the_player(self.get(f"run:{self.run_id}")["item"]["parents"]["affinity"])
+        with db.transaction(self.db_path, write=False) as conn:
+            self.assert_for_the_player(borrowed.trio(conn, self.account_id, 900101, 99999,
+                                                     {"lender_id": str(LENDER_A), "card_id": None}))
 
     def lender_record(self, card_id: int = 900201, **fields) -> None:
         record = {"lender_id": "618204773951", "outcome": "ok", "card_id": card_id, "left_card_id": None,

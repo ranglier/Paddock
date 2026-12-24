@@ -112,9 +112,10 @@ calc {"name": "affinity", "args": {"trainee_card_id": <carte de l'uma>, "parent1
 "borrowed": {"lender_id": "<identifiant du prêteur>", "card_id": <carte du parent emprunté>}}}
 - card_id est facultatif, obligatoire si le prêteur a prêté plusieurs parents différents (l'erreur liste les cartes).
 - Résolution dans l'ordre : lignée d'un vétéran du compte déjà entraîné avec ce parent (source roster, aucun appel) ; \
-relevé uma.moe du profil du prêteur (source umamoe, statut guide, un appel au plus par prêteur, gardé ; champs de \
-victoires non documentés) ; borrowed.declared {card_id, wins: [identifiants win_saddle], grandparents: [{card_id, \
-wins}, {card_id, wins}]} (source declared, non vérifié). Champ omis = inconnu ; liste vide = aucune victoire.
+relevé uma.moe gardé pour ce compte, fait par une recherche parent_search ou par le profil du prêteur (source \
+umamoe, statut guide ; sinon un appel au profil au plus par prêteur, gardé ; champs de victoires non documentés) ; \
+borrowed.declared {card_id, wins: [identifiants win_saddle], grandparents: [{card_id, wins}, {card_id, wins}]} \
+(source declared, non vérifié). Champ omis = inconnu ; liste vide = aucune victoire.
 - refresh: true redemande uma.moe (seulement si le joueur le demande) ; fetch: false interdit tout appel.
 - Réponse : borrowed (source, date, statut, cartes, notes, tried : sources essayées), missing (ce qui manque). Si \
 des éléments manquent, value est nulle : citer detail.total_min et detail.total_max, le palier sûr \

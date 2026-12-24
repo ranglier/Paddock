@@ -61,15 +61,26 @@ def _saddles(conn: sqlite3.Connection, key: tuple[int, int], position: int) -> l
         "AND position_id = ? ORDER BY rowid", (*key, position))]
 
 
+class OwnedParentError(LookupError):
+    """Parent possédé inutilisable. player : phrase pour le joueur, le message reste technique (Claude)."""
+
+    def __init__(self, message: str, player: str) -> None:
+        super().__init__(message)
+        self.player = player
+
+
 def _parent(conn: sqlite3.Connection, account_id: int, trained_id: int, label: str) -> dict[str, Any]:
     key = (account_id, trained_id)
     row = conn.execute("SELECT card_id, source FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ?",
                        key).fetchone()
     if row is None:
-        raise LookupError(f"{label} : vétéran {trained_id} introuvable dans ce compte")
+        raise OwnedParentError(f"{label} : vétéran {trained_id} introuvable dans ce compte",
+                               "Le parent possédé n'est plus dans le roster : l'affinité ne peut pas être calculée.")
     if row["source"] == "capture":
-        raise LookupError(f"{label} : vétérane {trained_id} saisie depuis une capture, lignée et victoires "
-                          "inconnues : affinité incalculable avant l'import de l'export du PC")
+        raise OwnedParentError(f"{label} : vétérane {trained_id} saisie depuis une capture, lignée et victoires "
+                               "inconnues : affinité incalculable avant l'import de l'export du PC",
+                               "Lignée du parent possédé inconnue (saisie par capture) : l'affinité sera calculée "
+                               "après l'import de l'export du PC.")
     ancestors = {r["position_id"]: r["card_id"] for r in conn.execute(
         "SELECT position_id, card_id FROM roster_veteran_ancestors WHERE account_id = ? AND trained_chara_id = ?",
         key)}

@@ -123,6 +123,7 @@ def run_compare(ctx: ToolContext, args: dict[str, Any]) -> dict[str, Any]:
 
 ID = {"type": "integer", "minimum": 1}
 REVISION = {"type": "integer", "minimum": 1, "description": "révision du nœud lue par get (contrôle de concurrence)"}
+DATE_HELP = "date ISO : AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ"
 TARGET_SCHEMA = {
     "type": "object", "description": "cible libre ; en modification, chaque clé fournie remplace, null efface",
     "properties": {
@@ -134,7 +135,8 @@ TARGET_SCHEMA = {
         "season": {"type": ["string", "null"], "enum": [*model.SEASONS, None]},
         "weather": {"type": ["string", "null"], "enum": [*model.WEATHERS, None]},
         "ground_condition": {"type": ["string", "null"], "enum": [*model.GROUND_CONDITIONS, None]},
-        "start_at": {"type": ["string", "null"]}, "end_at": {"type": ["string", "null"]},
+        "start_at": {"type": ["string", "null"], "description": DATE_HELP},
+        "end_at": {"type": ["string", "null"], "description": DATE_HELP},
         "date_status": {"type": ["string", "null"], "enum": [*model.DATE_STATUSES, None]},
     },
     "additionalProperties": False,
@@ -143,7 +145,8 @@ FIELDS_HELP = ("préparation : title, cm_id, target, state, notes ; candidate : 
                "run : kind, label, card_id (parent), scenario_id, deck [{support_card_id, source owned|borrowed}], "
                "stat_targets {stat: valeur}, keep_rule [{type aptitude_min|stat_min|skills_all|skills_count|"
                "factor_min, …, label}], purchases [{category, label, rank, reason, skills [{skill_id, note}]}], "
-               "parents {owned {veteran_id}, borrowed {lender_id, description}}, reasons, position. "
+               "parents {owned {veteran_id}, borrowed {lender_id, lender_name, card_id, score, description, alternates "
+               "[{lender_id, lender_name, card_id, score, affinity, note}], chosen_lender_id}}, reasons, position. "
                "Formats détaillés : ressource paddock://guide, section « Préparations : formats des champs ».")
 
 register_tool(Tool(
@@ -235,12 +238,26 @@ borrowed.
   Skills comparés par identifiant exact : version dorée, blanche et unique héritée sont des skills distincts.
 - purchases : achats par type, {model.PURCHASES_MAX} au plus : {{category (clé libre courte), label, rank (ordre \
 d'achat, entier), reason, skills: [{{skill_id, note}}]}}.
-- parents : {{owned: {{veteran_id}}, borrowed: {{lender_id (identifiant du prêteur, chiffres), card_id, \
-description}}}} ; chaque clé facultative. En lecture, borrowed.lender donne le nom du prêteur et le score de son \
-parent partagé (relevé gardé de uma.moe, fait par calc affinity avec borrowed) : ne pas les recopier dans description.
+- parents : {{owned: {{veteran_id}}, borrowed: {{lender_id (identifiant du prêteur, chiffres), lender_name (nom du \
+dresseur), card_id (uma du parent), score (score du parent dans le jeu), description, alternates, \
+chosen_lender_id}}}} ; chaque clé facultative ; parents est remplacé en entier.
+  alternates : remplaçants dans l'ordre d'essai, {model.ALTERNATES_MAX} au plus : [{{lender_id (obligatoire), \
+lender_name, card_id, score, affinity (entier donné par calc affinity ou parent_search), note \
+({model.LENDER_NOTE} caractères)}}]. Un prêteur par entrée, jamais dans description : la fiche de run donne à chacun \
+sa ligne et son bouton Copier.
+  chosen_lender_id : prêteur réellement utilisé, le principal ou l'un des alternates ; à écrire quand le joueur le dit.
+  En lecture s'ajoutent uma (nom de la carte) et lender (nom et score du parent partagé, relevé gardé de uma.moe) : \
+jamais stockés, ignorés en écriture. parents.affinity et l'étincelle rose de deck_check portent sur le prêteur de \
+chosen_lender_id, sinon sur le principal ; affinity.lender dit lequel.
+  Ne jamais écrire l'identifiant du compte de jeu du joueur lui-même.
+Lecture d'une run entière (get run:<id>) : chaque skill de keep_rule et de purchases porte need_skill_point (coût de \
+base, hors indices), conditions (condition brute, par bloc) et flags (depends_on_position, depends_on_other_runner, \
+random_point : variables de la condition ; position_in_all_cases, other_runner_in_all_cases : false si une branche \
+« @ » ou un bloc s'en passe). Des faits, pas une fiabilité ; get d'une préparation ne les reprend pas.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
-weather, ground_condition, start_at, end_at, date_status estimated|confirmed}}, state draft|in_progress|done, notes.
+weather, ground_condition, start_at, end_at (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ), date_status \
+estimated|confirmed}}, state draft|in_progress|done, notes.
 Rattachement : prep_attach_veteran {{run_id, veteran_id, label candidate|reserve|discarded, note}} ; run_compare \
 confronte les vétérans rattachés aux cibles et à la règle.
 Équipe (team dans get d'une préparation) : déduite, sans saisie. members : les trois premières candidates (ordre \
