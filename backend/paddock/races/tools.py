@@ -177,8 +177,8 @@ ou card_id, place}}]}}] ; tout est facultatif sauf number. won : true, false, ou
 ; en lecture, il est tiré des places quand elles suffisent.
 - opponents : [{{card_id (obligatoire), race (numéro de la course), style, role ace|debuffer|unknown, stats {{speed, \
 stamina, power, guts, wiz}}, rank, rank_score, place, scenario_id, unique {{skill_id, activation}}, skills \
-[{{skill_id, activation}}] ({model.SKILLS_MAX} au plus)}}]. Une fiche par adversaire vue : ne pas la répéter à chaque course, elle \
-compterait plusieurs fois.
+[{{skill_id, activation}}] ({model.SKILLS_MAX} au plus)}}]. Une fiche par adversaire vue : ne pas la \
+répéter à chaque course, elle compterait plusieurs fois.
 - Non relevé = null ou champ absent, partout. activation : seen (vu se déclencher), not_seen (regardé, non vu), null \
 (non relevé). Une stat illisible n'est jamais 0.
 - Jamais de nom ni d'identifiant de joueur, y compris dans label et note.
