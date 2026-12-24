@@ -222,7 +222,8 @@ register_tool(Tool(
     name="run_compare",
     description="Pour une run, les vétérans rattachés face aux cibles et à la règle de conservation : stats et "
                 "écart à chaque cible, chaque condition remplie, non remplie ou inconnue avec la valeur constatée, "
-                "skills attendus présents et absents. Des faits seulement : aucun score, aucun classement ; ordre "
+                "skills attendus présents et absents ; unique_chain : déclenchements de skills demandés par l'unique "
+                "et skills prévus qui comptent. Des faits seulement : aucun score, aucun classement ; ordre "
                 "de rattachement. opponents : stats des fiches adverses relevées en course, avec leur biais (null sans "
                 "fiche). À Claude de comparer et de dire ce qu'il en tire, sources à l'appui.",
     input_schema={"type": "object", "required": ["run_id"], "additionalProperties": False, "properties": {
@@ -267,6 +268,14 @@ Lecture d'une run entière (get run:<id>) : chaque skill de keep_rule et de purc
 base, hors indices), conditions (condition brute, par bloc) et flags (depends_on_position, depends_on_other_runner, \
 random_point : variables de la condition ; position_in_all_cases, other_runner_in_all_cases : false si une branche \
 « @ » ou un bloc s'en passe). Des faits, pas une fiabilité ; get d'une préparation ne les reprend pas.
+unique_chain (get run:<id>, run_compare, cm_brief rubrique unique_chains) : ce que la condition de l'unique demande \
+en déclenchements de skills ; null si elle n'en demande pas ou si l'unique est inconnu. counter et needs (compteur et \
+minimum demandé), planned (skills prévus par keep_rule et purchases qui ont une récupération d'endurance), spare \
+(planned - needs), counted_skills, position_dependent (ceux dont la condition porte sur la position), wit_only_chance \
+(heuristique : needs skills donnés partent tous au seul test de Wit, cible wit_used ; ignores rappelle que la position \
+n'est pas modélisée). planned null : compteur dont les skills comptés ne sont pas établis. Présents seulement s'il y a \
+lieu : unverified (ce dont le compte n'est pas établi), other_needs (autres minimums de la condition), in_all_cases \
+false (un des cas de la condition s'en passe), unparsed (termes non lus, bruts), position_dependent_total.
 Candidate : card_id (carte d'uma), role (texte libre), style (front, pace, late, end), position.
 Préparation : title, cm_id (kind cm), target {{racecourse, surface, distance, distance_category, direction, season, \
 weather, ground_condition, start_at, end_at (AAAA-MM-JJ ou AAAA-MM-JJTHH:MM:SSZ), date_status \

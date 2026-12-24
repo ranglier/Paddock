@@ -25,6 +25,14 @@ RULES = (
     "Dire la date de mise à jour des données utilisées."
 )
 
+# Méthode de préparation : dans le guide seulement (les instructions du serveur restent courtes).
+METHOD = (
+    "- Lire la condition de l'unique et celle de chaque skill avant d'écrire une règle de conservation.\n"
+    "- Appuyer chaque cible de stat sur deux sources datées, dont les fiches adverses quand elles existent.\n"
+    "- Lire les CM Data de uma.moe (cm_data) au début d'une préparation, pas après les premières courses.\n"
+    "- Un risque relevé change la fiche de run, ou la fiche dit pourquoi on l'accepte (reasons)."
+)
+
 INSTRUCTIONS = (
     "Paddock : roster Umamusume Pretty Derby (serveur Global) du compte connecté et préparation des Champions "
     "Meetings. Les données servies sont celles du seul compte qui a autorisé ce connecteur.\n"
@@ -38,7 +46,8 @@ INSTRUCTIONS = (
 
 def guide_text() -> str:
     """Guide complet : règles, familles de données (kinds) et leurs filtres, outils propres des domaines."""
-    lines = ["# Guide du connecteur Paddock", "", RULES, "", "## Familles de données (kind)"]
+    lines = ["# Guide du connecteur Paddock", "", RULES, "", "## Méthode de préparation", METHOD, "",
+             "## Familles de données (kind)"]
     if not toolkit.KINDS:
         lines.append("Aucune pour l'instant.")
     for kind in sorted(toolkit.KINDS.values(), key=lambda k: k.name):

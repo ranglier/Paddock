@@ -23,8 +23,9 @@ SELF_TARGET = 1
 SHOWN_MAX = 12        # skills comptés listés ; planned donne toujours le nombre entier
 
 RULE = ("planned : skills de la règle de conservation et des achats dont un effet est une récupération d'endurance "
-        "(valeur positive), sans doublon, le plus haut niveau seulement quand deux niveaux d'un même skill sont prévus. "
-        "wit_only_chance : chance que needs skills donnés partent tous au seul test de Wit, (1 - 90 / Wit)^needs "
+        "(valeur positive), sans doublon ; de deux niveaux d'un même skill, le plus haut seulement. "
+        "wit_only_chance : chance que needs skills donnés partent tous au seul test de Wit, "
+        "max(0,20 ; 1 - 90 / Wit)^needs, null sans cible de Wit ou si planned est inférieur à needs "
         "(heuristique) ; ni la position ni les autres conditions n'y entrent.")
 
 

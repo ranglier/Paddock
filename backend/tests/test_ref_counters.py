@@ -1,4 +1,4 @@
-"""Compteurs de déclenchements de skills lus dans une condition (activate_count_*) : lecture mécanique, sans déduction."""
+"""Compteurs de déclenchements lus dans une condition (activate_count_*) : lecture mécanique, sans déduction."""
 
 from __future__ import annotations
 

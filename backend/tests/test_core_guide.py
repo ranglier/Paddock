@@ -29,6 +29,23 @@ class GuideTest(unittest.TestCase):
         for word in ("skill_ids", "factor_group_id", "min_stars", "lender_id", "rank", "run:<id>"):
             self.assertIn(word, text)
 
+    def test_method_rules_are_served(self) -> None:
+        text = guide.guide_text()
+        rules = text.split("## Méthode de préparation", 1)[1].split("\n## ", 1)[0]
+        self.assertLess(text.index("## Méthode de préparation"), text.index("## Familles de données"))
+        for words in (("condition de l'unique", "chaque skill", "règle de conservation"),
+                      ("deux sources datées", "cible de stat", "fiches adverses"),
+                      ("CM Data", "début", "premières courses"),
+                      ("risque relevé change la fiche", "pourquoi on l'accepte")):
+            line = next((x for x in rules.splitlines() if words[0] in x), "")
+            for word in words:
+                self.assertIn(word, line)
+
+    def test_unique_chain_format_is_published(self) -> None:
+        text = guide.guide_text()
+        for word in ("unique_chain", "spare", "wit_only_chance", "unverified", "unparsed"):
+            self.assertIn(word, text)
+
     def test_section_registration(self) -> None:
         with self.assertRaises(ValueError):
             toolkit.register_guide_section("Préparations : formats des champs", "doublon")
