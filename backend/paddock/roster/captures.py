@@ -13,8 +13,9 @@ aptitudes, ensemble des skills) :
 - plusieurs (ou une vraie visée par deux provisoires) : état « ambiguous », aucune fusion.
 Jamais de fusion sur une ressemblance approximative : le joueur confirme à la main (confirm) ou supprime.
 
-Le module touche aussi deux tables du domaine prep (prep_run_veterans, prep_runs.parents_json) pour transmettre les
-rattachements lors d'une fusion, par du SQL simple : pas d'import du domaine prep (pas de dépendance circulaire).
+Le module touche aussi des tables des domaines prep et races (prep_run_veterans, prep_runs.parents_json,
+race_runners) pour transmettre les rattachements et les places en course lors d'une fusion, par du SQL simple : pas
+d'import de ces domaines (pas de dépendance circulaire).
 """
 
 from __future__ import annotations
@@ -468,11 +469,22 @@ def delete(conn: sqlite3.Connection, account_id: int, args: dict[str, Any]) -> d
                         f"{', '.join(map(str, runs))} : changer ces parents (prep_update) avant de la supprimer")
     detached = [r[0] for r in conn.execute("SELECT run_id FROM prep_run_veterans WHERE account_id = ? "
                                            "AND trained_chara_id = ?", (account_id, trained_id))]
+    _hand_over_races(conn, account_id, trained_id, None)
     conn.execute("DELETE FROM roster_veteran_notes WHERE account_id = ? AND trained_chara_id = ?",
                  (account_id, trained_id))
     conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                  (account_id, trained_id, SOURCE))
     return {"deleted": trained_id, "detached_from_runs": sorted(detached)}
+
+
+def _hand_over_races(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id: int | None) -> None:
+    """Places relevées en course (race_runners) : passent à la vétérane importée, ou gardent la seule carte d'uma
+    (veteran_id None) ; la révision de l'entrée avance."""
+    conn.execute(f"UPDATE race_entries SET revision = revision + 1, updated_at = {NOW} WHERE account_id = ? AND id IN "
+                 "(SELECT r.entry_id FROM race_results r JOIN race_runners t ON t.race_id = r.id "
+                 "WHERE t.account_id = ? AND t.trained_chara_id = ?)", (account_id, account_id, capture_id))
+    conn.execute("UPDATE race_runners SET trained_chara_id = ? WHERE account_id = ? AND trained_chara_id = ?",
+                 (veteran_id, account_id, capture_id))
 
 
 # --- Fusion --------------------------------------------------------------------------------------------------------
@@ -521,6 +533,7 @@ def merge(conn: sqlite3.Connection, account_id: int, capture_id: int, veteran_id
                          f"revision = revision + 1, updated_at = {NOW} WHERE id = ? AND account_id = ?",
                          (veteran_id, run_id, account_id))
     if write:
+        _hand_over_races(conn, account_id, capture_id, veteran_id)
         conn.execute("DELETE FROM roster_veterans WHERE account_id = ? AND trained_chara_id = ? AND source = ?",
                      (*key_cap, SOURCE))
     return report
